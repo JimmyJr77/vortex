@@ -79,6 +79,7 @@ test('ensureStripeCustomer serializes first creation and uses a deterministic St
       billing_email: 'payer@example.com',
       stripe_customer_id: null,
       is_active: true,
+      payer_name: ' Alex   Parent ',
     },
     async (sql, params) => {
       if (sql.includes('stripe-customer-create:prior-local-owners')) {
@@ -96,6 +97,7 @@ test('ensureStripeCustomer serializes first creation and uses a deterministic St
     customers: {
       retrieve: async (id) => ({
         id,
+        name: 'Alex Parent',
         deleted: false,
         metadata: { familyBillingAccountId: '461', familyId: '21' },
       }),
@@ -111,6 +113,7 @@ test('ensureStripeCustomer serializes first creation and uses a deterministic St
   assert.equal(await ensureStripeCustomer(pool, stripe, account), 'cus_new')
   assert.equal(account.stripe_customer_id, 'cus_new')
   assert.equal(createPayload.email, 'payer@example.com')
+  assert.equal(createPayload.name, 'Alex Parent')
   assert.equal(createPayload.metadata.familyBillingAccountId, '461')
   assert.equal(
     createOptions.idempotencyKey,
@@ -184,6 +187,7 @@ test('ensureStripeCustomer reuses an existing live customer under the account lo
     customers: {
       retrieve: async (id) => ({
         id,
+        name: 'Custom household name',
         deleted: false,
         metadata: { familyBillingAccountId: '1' },
       }),
@@ -288,4 +292,62 @@ test('ensureStripeCustomer rejects a retrieved Stripe object with a different ID
       && /retrieval returned a different Stripe object/.test(error.message)
     ),
   )
+})
+
+test('a blank Stripe name is filled from the canonical payer and never from caller input', async () => {
+  const updates = []
+  const pool = mockPool({ id: 1, family_id: 2, payer_name: '  Alex   Parent ', family_name: 'Parent Family',
+    stripe_customer_id: 'cus_ok', is_active: true })
+  const stripe = { customers: {
+    retrieve: async () => ({ id: 'cus_ok', name: null, metadata: { familyBillingAccountId: '1' } }),
+    update: async (id, params) => { updates.push({ id, params }); return { id, ...params } },
+  } }
+  await ensureStripeCustomer(pool, stripe, { id: 1, payer_name: 'Untrusted request name' })
+  assert.deepEqual(updates, [{ id: 'cus_ok', params: { name: 'Alex Parent' } }])
+  const query = pool.queries.find(q => q.sql.includes('AS payer_name')).sql
+  assert.match(query, /payer\.id = account\.payer_member_id/)
+  assert.match(query, /household_membership\.family_id = account\.family_id/)
+})
+
+test('a customer without an active payer receives the household name', async () => {
+  const pool = mockPool({ id: 1, family_id: 2, payer_name: null, family_name: '  Parent  Family ',
+    stripe_customer_id: 'cus_ok', is_active: true })
+  const stripe = { customers: {
+    retrieve: async () => ({ id: 'cus_ok', name: '', metadata: {} }),
+    update: async (id, params) => { assert.equal(id, 'cus_ok'); assert.deepEqual(params, { name: 'Parent Family' }) },
+  } }
+  await ensureStripeCustomer(pool, stripe, { id: 1 })
+})
+
+test('name update failure stops checkout preparation without changing the customer link', async () => {
+  const pool = mockPool({ id: 1, family_id: 2, stripe_customer_id: 'cus_ok', is_active: true })
+  await assert.rejects(ensureStripeCustomer(pool, { customers: {
+    retrieve: async () => ({ id: 'cus_ok', name: null, metadata: {} }),
+    update: async () => { throw new Error('name update unavailable') },
+  } }, { id: 1 }), /name update unavailable/)
+  assert.ok(pool.queries.some(q => q.sql === 'ROLLBACK'))
+  assert.ok(!pool.queries.some(q => q.sql.includes('UPDATE family_billing_account')))
+})
+
+test('an interrupted legacy customer creation reuses the original key before filling its name', async () => {
+  const requests = []
+  const pool = mockPool({ id: 1, family_id: 2, payer_name: 'Alex Parent', billing_email: 'payer@example.com',
+    stripe_customer_id: null, is_active: true }, async sql => {
+    if (sql.includes('stripe-customer-create:prior-local-owners')) return { rows: [] }
+    if (sql.includes('UPDATE family_billing_account')) return { rows: [{ stripe_customer_id: 'cus_legacy' }] }
+    throw new Error(`Unexpected query: ${sql}`)
+  })
+  const stripe = { customers: {
+    create: async (params, options) => {
+      requests.push({ params, options })
+      if (params.name) throw Object.assign(new Error('same key with different parameters'), { type: 'StripeIdempotencyError' })
+      return { id: 'cus_legacy' }
+    },
+    retrieve: async () => ({ id: 'cus_legacy', name: null, metadata: { familyBillingAccountId: '1' } }),
+    update: async (id, params) => { assert.equal(id, 'cus_legacy'); assert.deepEqual(params, { name: 'Alex Parent' }) },
+  } }
+  assert.equal(await ensureStripeCustomer(pool, stripe, { id: 1 }), 'cus_legacy')
+  assert.equal(requests.length, 2)
+  assert.deepEqual(requests[0].options, requests[1].options)
+  assert.equal(requests[1].params.name, undefined)
 })

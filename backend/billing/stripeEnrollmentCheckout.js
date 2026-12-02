@@ -1,5 +1,6 @@
 import { buildFamilyEnrollmentOrderPreview } from './familyEnrollmentOrder.js'
 import { assertNoOutstandingAnnualMembershipCharge } from './annualMembershipChargeGuard.js'
+import { stripeBillingPaymentDescription } from './stripeDisplayDetails.js'
 import { recordBillingActivity } from './billingActivity.js'
 /**
  * Stripe Checkout for member enrollment — pay-then-commit flow.
@@ -1188,6 +1189,7 @@ export async function createAndBindEnrollmentCheckoutSession(
       // the authoritative snapshot before the first remote create so a lost
       // response can be replayed byte-for-byte even if catalog mappings move.
       preview = { ...preview, stripeCheckoutLineItems: lineItems,
+        stripeCheckoutPaymentDescription: stripeBillingPaymentDescription('Enrollment', accountId),
         stripeCheckoutPaymentMethods: mode === 'setup' ? ['card'] : ['card', 'link'] }
     }
 
@@ -1372,7 +1374,11 @@ export async function createAndBindEnrollmentCheckoutSession(
       sessionParams.currency = 'usd'
     } else {
       sessionParams.line_items = lineItems
-      sessionParams.payment_intent_data = { setup_future_usage: 'off_session' }
+      sessionParams.payment_intent_data = {
+        setup_future_usage: 'off_session',
+        ...(preview.stripeCheckoutPaymentDescription
+          ? { description: preview.stripeCheckoutPaymentDescription } : {}),
+      }
     }
     if (hasRecurring && shouldShowEnrollmentCheckoutSubmitMessage(preview)) {
       sessionParams.custom_text = {

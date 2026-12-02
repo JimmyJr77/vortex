@@ -1,4 +1,5 @@
 import { assertNoOutstandingAnnualMembershipCharge } from './annualMembershipChargeGuard.js'
+import { stripeBillingPaymentDescription } from './stripeDisplayDetails.js'
 /**
  * Standalone annual membership purchase (access-only — no class signup).
  * Year 1 collected at Checkout; yearly renewal remains on the local ledger.
@@ -1414,6 +1415,7 @@ export async function createAnnualMembershipCheckoutSession(
       promoCodesByMemberId,
     })
     const snapshot = annualCheckoutSnapshot(fee, pricedMembers)
+    snapshot.stripePaymentDescription = stripeBillingPaymentDescription('Annual membership', account.id)
     request = await createAnnualRequestAndActivateWaived(pool, {
       account,
       payerMemberId,
@@ -1560,7 +1562,10 @@ export async function createAnnualMembershipCheckoutSession(
     line_items: lineItems,
     success_url: resolvedSuccessUrl,
     cancel_url: resolvedCancelUrl,
-    payment_intent_data: { setup_future_usage: 'off_session' },
+    payment_intent_data: {
+      setup_future_usage: 'off_session',
+      ...(storedSnapshot.stripePaymentDescription ? { description: storedSnapshot.stripePaymentDescription } : {}),
+    },
     metadata: {
       checkoutType: 'annual_membership',
       familyBillingAccountId: String(account.id),
