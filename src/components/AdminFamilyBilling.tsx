@@ -148,6 +148,8 @@ interface BillingStatement {
 }
 
 interface StripeAlert {
+  email_status?: string | null
+  email_error?: string | null
   id: number
   alert_type: string
   severity: 'info' | 'warning' | 'critical'
@@ -645,6 +647,7 @@ export default function AdminFamilyBilling() {
                       <div className={alert.severity === 'critical' ? 'font-semibold text-red-700' : 'font-semibold text-amber-700'}>{alert.message}</div>
                       <div className="text-xs text-gray-700">{alert.payer_name || alert.family_name || 'Customer not identified'}{alert.payer_email ? ` · ${alert.payer_email}` : ''}{alert.attempted_amount != null ? ` · Attempted ${money(Number(alert.attempted_amount))}` : ''}</div>
                       <div className="text-xs text-gray-500">{alert.alert_type.replaceAll('_', ' ')} · {new Date(alert.created_at).toLocaleString()}{alert.stripe_object_id ? ` · ${alert.stripe_object_id}` : ''}{alert.attempt_count ? ` · ${alert.attempt_count} attempts` : ''}</div>
+                      {alert.email_status && <div className="text-xs text-gray-600">Staff notification · {alert.email_status}{alert.email_error ? ` · ${alert.email_error}` : ''}</div>}
                       {alert.failure_reason && <div className="text-xs text-red-700">Reason: {alert.failure_reason}</div>}
                       {!alert.payer_name && !alert.family_name && alert.attempted_amount == null && <div className="text-xs text-gray-500">Historical webhook delivery failure: no customer or payment amount was attached to this event.</div>}
                     </div>

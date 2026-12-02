@@ -1,3 +1,4 @@
+import { reviewMonthlyCollection } from './monthlyCollectionReview.js'
 import { previewEnrollmentStartDateAdjustment, applyEnrollmentStartDateAdjustment } from './enrollmentStartDateAdjustment.js'
 import { createCustomerBillingCredit } from './customerBillingCredits.js'
 import { previewChargeEnrollmentDeletion, previewCustomerBillingEnrollmentDeletion, deleteCustomerBillingEnrollment } from './customerBillingEnrollmentDeletion.js'
@@ -138,6 +139,23 @@ function transactionFilters(req, accountId) {
 }
 
 export function registerCustomerBillingRoutes(app, pool, { jwtSecret, requirePermission }) {
+  app.get('/api/admin/customer-billing/collection-households', ...requirePermission(pool,jwtSecret,'billing.manage'), async(req,res)=>{
+    try {
+      const result=await pool.query(`SELECT a.id::int, f.family_name AS name FROM family_billing_account a
+        JOIN family f ON f.id=a.family_id WHERE f.facility_id=$1 AND a.is_active ORDER BY f.family_name,a.id`,[facilityId(req)])
+      res.setHeader('Cache-Control','no-store')
+      res.json({success:true,data:result.rows})
+    } catch(error){res.status(errorStatus(error)).json({success:false,message:'Unable to load households.'})}
+  })
+  app.post('/api/admin/customer-billing/monthly-collection', ...requirePermission(pool,jwtSecret,'billing.manage'), async(req,res)=>{
+    try {
+      const {action,month,selections,reason}=req.body ?? {}
+      const data=await reviewMonthlyCollection(pool,{action,month,selections,reason,facilityId:facilityId(req),actorUserId:actorId(req)})
+      res.setHeader('Cache-Control','no-store')
+      res.json({success:true,data})
+    } catch(error){res.status(errorStatus(error)).json({success:false,message:error.message})}
+  })
+
   registerAccountingRoutes(app,pool,{jwtSecret,requirePermission})
   app.get(
     '/api/admin/customer-billing/anomalies',

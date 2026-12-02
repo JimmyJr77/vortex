@@ -1,3 +1,5 @@
+import { enrollmentCoverage } from '../billing/enrollmentCoverage.js'
+import { registerEmailPool } from '../email/emailDeliveryStore.js'
 import { prepareUpcomingBilling } from '../billing/upcomingBillingPreparation.js'
 import { recurringBillingOutcome, recordRecurringBillingExceptions, isRecurringBillingReviewHold } from '../billing/recurringBillingOutcome.js'
 /**
@@ -14,7 +16,7 @@ import { expirePassCredits } from '../programs/multiClassPass.js'
 import { assertRequiredBillingSchema } from '../billing/billingSchemaReadiness.js'
 import { configureBillingWorkerPool } from '../billing/billingDatabaseRecovery.js'
 import { createRecurringBillingProgress } from '../billing/recurringBillingProgress.js'
-import { facilityDate } from '../billing/canonicalBillingMigrationState.js'
+import { facilityDate, nextBillingMonth } from '../billing/canonicalBillingMigrationState.js'
 import { householdCollectionWindow } from '../billing/householdCollectionSchedule.js'
 
 const { Pool } = pg
@@ -48,6 +50,7 @@ async function main() {
     connectionTimeoutMillis: 15000,
     keepAlive: true,
   }))
+  registerEmailPool(pool)
   const stopping = new AbortController()
   const stop = () => stopping.abort(new Error('Recurring billing interrupted by process shutdown.'))
   process.once('SIGTERM', stop)
@@ -86,7 +89,8 @@ async function main() {
       }
     }
     const preparation = await prepareUpcomingBilling(pool, { now: asOf, onProgress: progress.record, signal: stopping.signal })
-    const result = await generateRecurringCharges(pool, { asOf, collectPayments, onProgress: progress.record, signal: stopping.signal })
+    const preparedAccountIds=new Set(preparation.map(row=>Number(row.accountId)))
+    const result = await generateRecurringCharges(pool, { asOf, collectPayments, preparedAccountIds, onProgress: progress.record, signal: stopping.signal })
     const heldAccountIds = new Set([
       ...preparation.filter((row) => row.status === 'blocked').map((row) => Number(row.accountId)),
       ...(result.blockedAccountIds ?? []),
@@ -113,7 +117,9 @@ async function main() {
           AND charge.stripe_checkout_session_id IS NULL`, [asOf])
       for (const candidate of candidates.rows) {
         stopping.signal.throwIfAborted()
-        if (heldAccountIds.has(Number(candidate.id))) continue
+        if (result.blockedAccountIds?.includes(Number(candidate.id))) continue
+        if (preparation.some(row=>Number(row.accountId)===Number(candidate.id) && row.status==='blocked'
+            && row.billingMonth !== nextBillingMonth(facilityDate(asOf,candidate.timezone).slice(0,7)+'-01'))) continue
         if (!householdCollectionWindow(facilityDate(asOf, candidate.timezone), candidate.collection_day)) continue
         await progress.record({ accountId: Number(candidate.id), phase: 'enrollment_recovery', status: 'running' })
         let recoveryResult
@@ -138,6 +144,17 @@ async function main() {
     }
     const review = await reviewBillingTurnover(pool)
     await recordBillingTurnoverReview(pool, review)
+    const gaps=(await enrollmentCoverage(pool)).filter(row=>row.issue)
+    for (const gap of gaps) {
+      await pool.query(`INSERT INTO stripe_billing_alert(stripe_event_id,family_billing_account_id,alert_type,severity,message,details)
+        VALUES($1,$2,'enrollment_billing_gap','warning',$3,$4::jsonb)
+        ON CONFLICT(stripe_event_id) DO UPDATE SET message=excluded.message,details=excluded.details,
+          family_billing_account_id=excluded.family_billing_account_id,resolved_at=NULL,action_status='open'`,
+        [`enrollment-billing-gap:${gap.signupId}`,gap.accountId,gap.issue,JSON.stringify(gap)])
+    }
+    await pool.query(`UPDATE stripe_billing_alert SET resolved_at=now(),action_status='resolved'
+      WHERE alert_type='enrollment_billing_gap' AND resolved_at IS NULL AND NOT(stripe_event_id=ANY($1::text[]))`,
+      [gaps.map(g=>`enrollment-billing-gap:${g.signupId}`)])
     const outcome = recurringBillingOutcome({ preparation, enrollmentRecovery, result, review, operationalFailure: Boolean(process.exitCode) })
     if (outcome.exitCode) process.exitCode = outcome.exitCode
     const status = await progress.finish(outcome.status, outcome)

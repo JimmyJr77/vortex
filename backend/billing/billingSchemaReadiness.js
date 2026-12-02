@@ -42,6 +42,8 @@ export const DEPLOY_BILLING_MIGRATIONS = Object.freeze([
   '846_lead_registration_invitations.sql',
   '864_household_collection_day.sql',
   '870_billing_terminal_payment_attempt.sql',
+  '886_billing_collection_holds.sql',
+  '887_billing_alert_delivery.sql',
 ])
 
 // Every migration previously executed lazily by a billing request is part of
@@ -107,9 +109,13 @@ export const REQUIRED_BILLING_MIGRATIONS = Object.freeze([
   '846_lead_registration_invitations.sql',
   '864_household_collection_day.sql',
   '870_billing_terminal_payment_attempt.sql',
+  '886_billing_collection_holds.sql',
+  '887_billing_alert_delivery.sql',
 ])
 
 export const DEPLOY_BILLING_RELATIONS = Object.freeze([
+  'billing_collection_hold',
+  'idx_billing_alert_email_pending',
   'stripe_customer_projection',
   'idx_stripe_customer_projection_method',
   'idx_stripe_customer_projection_attempt',
@@ -313,6 +319,8 @@ export const DEPLOY_BILLING_DEFAULTS = Object.freeze([
 // migration filename alone is insufficient readiness evidence because a
 // trigger or constraint can be dropped after the migration was recorded.
 export const DEPLOY_BILLING_TRIGGERS = Object.freeze([
+  { tableName: 'billing_payment_attempt', triggerName: 'billing_attempt_hold_guard' },
+  { tableName: 'billing_monthly_invoice', triggerName: 'billing_invoice_hold_guard' },
   { tableName: 'billing_payment_attempt', triggerName: 'trg_enrollment_deletion_attempt' },
   { tableName: 'billing_monthly_invoice', triggerName: 'trg_enrollment_deletion_invoice' },
   { tableName: 'billing_migration_run', triggerName: 'trg_billing_migration_run_contract_immutable' },

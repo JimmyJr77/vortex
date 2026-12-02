@@ -6,6 +6,7 @@ const REVIEW_CODES = new Set([
   'target_month_invoice_precedes_recurring_charges',
   'payment_method_required',
   'migration_review_required',
+  'invoice_amount_changed',
 ])
 
 export function isRecurringBillingReviewHold(code) {

@@ -73,6 +73,7 @@ function recurringAccountFixture({
     async query(sql, params = []) {
       const text = String(sql)
       calls.push({ text, params })
+      if (text.includes("missed-first-collection")) return { rows: state.account?.firstRunMissed ? [{}] : [] }
       if (/FROM family_billing_account account/.test(text) && /billing_account_migration/.test(text)) {
         return { rows: state.account ? [{ ...state.account }] : [] }
       }
@@ -403,13 +404,13 @@ test('custom schedules use the current account setting and never use the default
     { date: '2026-02-12', day: 12, expected: 'initial' },
     { date: '2026-02-12', day: 12, invoice: failed },
     { date: '2026-02-12', day: 12, invoice: { id: 802, status: 'paid', automatic_attempt_count: 1 } },
-    { date: '2026-02-13', day: 12 },
+    { date: '2026-02-13', day: 12, expected: 'missed_initial' },
     { date: '2026-02-27', day: 31 },
     { date: '2026-02-28', day: 31, expected: 'initial' },
   ]
   for (const { date, day, invoice, expected } of cases) {
     const fixture = recurringAccountFixture({
-      account: { ...ACCOUNT, collection_day: day, verified_collection_month: '2026-01-01' },
+      account: { ...ACCOUNT, collection_day: day, firstRunMissed: date==='2026-02-13', verified_collection_month: '2026-01-01' },
       due: [], invoice,
     })
     const attempts = []

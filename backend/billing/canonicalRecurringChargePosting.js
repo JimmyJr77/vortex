@@ -12,7 +12,7 @@ import {
   sanitizeBillingMigrationSnapshot,
 } from './canonicalBillingMigrationState.js'
 import { BillingMigrationSafetyError } from './canonicalBillingMigrationStripe.js'
-import { recordBillingActivityBestEffort } from './billingActivity.js'
+import { recordBillingActivity, recordBillingActivityBestEffort } from './billingActivity.js'
 import { activeLedgerChargePredicate } from './billingLedgerSql.js'
 
 function cents(value) {
@@ -843,6 +843,32 @@ export async function reconcileCanonicalRecurringChargesForMonth(db, {
       })
       charges = await loadTargetCharges(client, { accountId, period, facilityTimeZone })
       comparison = compareTargetCharges(expected.lines, charges, period, options)
+    }
+    // Repair only an exact, already posted month on a locally owned, ongoing
+    // enrollment. Missing coverage, future coverage and terminal schedules
+    // require separate evidence and must never be guessed.
+    if (apply && recurringRun && !expected.issues.length && !comparison.issues.length) {
+      for (const line of expected.lines) {
+        const sub = line.subscription
+        if (sub.next_bill_date != null || sub.status !== 'active' || !sub.auto_renewal ||
+            sub.stripe_subscription_id || line.lifecycle?.allowsNoNextBill ||
+            comparison.missing.includes(line) || !line.lifecycle?.billable) continue
+        const next = classifyEnrollmentBillingPeriod(sub, period.next, { requireSubscriptionMapping: true })
+        if (!next.valid || !next.billable) continue
+        const restored = await client.query(
+          `UPDATE billing_subscription SET next_bill_date=$2::date, updated_at=now()
+           WHERE id=$1 AND next_bill_date IS NULL AND NOT EXISTS (
+             SELECT 1 FROM billing_charge WHERE subscription_id=$1 AND service_period_start >= $2::date
+               AND COALESCE(metadata->>'provisionalBillingVoided','false') <> 'true'
+           ) RETURNING id`, [line.subscriptionId, period.next])
+        if (restored.rowCount) {
+          sub.next_bill_date = period.next
+          await recordBillingActivity(client, {accountId, actorType:'system',
+            eventKey:`renewal-restored:${line.subscriptionId}:${period.next}`,
+            eventType:'billing_schedule_corrected', summary:'Restored renewal after verified monthly tuition.',
+            afterValue:{subscriptionId:line.subscriptionId,nextBillDate:period.next}})
+        }
+      }
     }
     const issues = [
       ...expected.issues,

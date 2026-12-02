@@ -1,3 +1,4 @@
+import { monthlyAccounting } from '../billing/monthlyAccounting.js'
 import { processDueEnrollmentActions } from './datedEnrollmentActions.js'
 /**
  * Monthly recurring-charge generator (Billing Overhaul Phase 2b).
@@ -25,7 +26,7 @@ import { autoCompleteEndedEnrollments } from './adminEnrollmentsView.js'
 import { allocateHouseholdPayments } from '../billing/paymentAllocation.js'
 import { createHouseholdMonthlyInvoice } from '../billing/householdMonthlyInvoice.js'
 import { facilityDate } from '../billing/canonicalBillingMigrationState.js'
-import { householdCollectionWindow } from '../billing/householdCollectionSchedule.js'
+import { monthlyInvoiceCollectionWindow, missedFirstCollection } from '../billing/householdCollectionSchedule.js'
 import { withBillingAccountCollectionLock } from '../billing/billingAccountCollectionLock.js'
 import { isBillingDatabaseConnectionError } from '../billing/billingDatabaseRecovery.js'
 import { reconcileAccountMonthlyInvoicePayments } from '../billing/reassessBillingAllocations.js'
@@ -190,10 +191,18 @@ export function recurringCollectionMode(account, { billingMonth = null } = {}) {
  * Run one account's lifecycle, canonical charge posting, allocation, and optional
  * household invoice while the caller owns the account collection session lock.
  */
+async function collectReportedHouseholdBalance(db, options) {
+  const [snapshot] = await monthlyAccounting(db, { date:options.billingMonth,
+    accountId:Number(options.account.id), facilityId:Number(options.account.facility_id) })
+  if (!snapshot) throw new Error('Missing household accounting snapshot.')
+  return createHouseholdMonthlyInvoice(db, { ...options, expectedTotalCents:snapshot.arrears + snapshot.currentDue })
+}
+
 export async function processRecurringBillingAccount(db, account, {
   asOfTimestamp,
   clock,
   maxCatchUpPerSub = 12,
+  upcomingAlreadyPrepared = false,
   datedActionProcessor = processDueEnrollmentActions,
   completionProcessor = autoCompleteEndedEnrollments,
   cancellationProcessor = processDueEnrollmentCancellations,
@@ -204,7 +213,7 @@ export async function processRecurringBillingAccount(db, account, {
   legacyChargePoster = postHardenedLegacyRecurringChargesForMonth,
   annualRenewalPoster = postDueAnnualMembershipRenewals,
   paymentAllocator = allocateHouseholdPayments,
-  invoiceFactory = createHouseholdMonthlyInvoice,
+  invoiceFactory = collectReportedHouseholdBalance,
   collectPayments = false,
 } = {}) {
   const fresh = (await loadRecurringBillingAccounts(db, account.id))[0] ?? null
@@ -338,7 +347,11 @@ export async function processRecurringBillingAccount(db, account, {
   // preparation run. Current enrollment/pricing is not evidence that a bill
   // posted earlier in the month (or its proration) was incorrect. Due schedules
   // still go through the catch-up loop above on every day.
-  const collectionWindow = householdCollectionWindow(clock.asOfDate, fresh.collection_day)
+  let collectionWindow = monthlyInvoiceCollectionWindow(clock.asOfDate, fresh.collection_day)
+  if (collectionWindow === 'missed_initial' && (!collectPayments || !canonicalLedgerOwned ||
+      !await missedFirstCollection(db, fresh.id, clock.asOfDate, fresh.collection_day, fresh.facility_timezone))) {
+    collectionWindow = null
+  }
   if (canonicalLedgerOwned && collectionWindow && !reconciledMonths.has(clock.billingMonth)) {
     const current = await recurringChargeReconciler(db, {
       accountId: Number(fresh.id),
@@ -355,30 +368,6 @@ export async function processRecurringBillingAccount(db, account, {
       throw error
     }
     chargesPosted += current.postedChargeIds?.length ?? 0
-  }
-
-  // Prepare the following month's charges from the fifth onward so account
-  // cards and history are accurate. Collection uses the separate window below.
-  if (canonicalLedgerOwned && clock.isNextMonthPostingDay) {
-    const nextMonth = monthStart(new Date(`${clock.billingMonth}T12:00:00.000Z`))
-    const nextBillingMonth = new Date(`${nextMonth}T12:00:00.000Z`)
-    nextBillingMonth.setUTCMonth(nextBillingMonth.getUTCMonth() + 1)
-    const next = await recurringChargeReconciler(db, {
-      accountId: Number(fresh.id),
-      billingMonth: `${nextBillingMonth.getUTCFullYear()}-${String(nextBillingMonth.getUTCMonth() + 1).padStart(2, '0')}-01`,
-      facilityTimeZone: fresh.facility_timezone,
-      now: asOfTimestamp,
-      apply: true,
-      recurringRun: true,
-      allowEarlyPosting: true,
-    })
-    if (next.verified !== true) {
-      const error = new Error(`Upcoming recurring charge parity failed for account ${fresh.id}.`)
-      error.code = 'upcoming_recurring_charge_parity_failed'
-      error.details = next
-      throw error
-    }
-    chargesPosted += next.postedChargeIds?.length ?? 0
   }
 
   let householdInvoicesCreated = 0
@@ -419,7 +408,7 @@ export async function processRecurringBillingAccount(db, account, {
         account: fresh,
         billingMonth: clock.billingMonth,
         facilityTimeZone: fresh.facility_timezone,
-        automaticAttemptPolicy: shouldAttemptRetry ? 'retry_on_fourth' : 'initial',
+        automaticAttemptPolicy: shouldAttemptRetry ? 'retry_on_fourth' : collectionWindow === 'missed_initial' ? 'missed_initial' : 'initial',
         now: asOfTimestamp,
       })
       if (result?.blocked) {
@@ -442,6 +431,30 @@ export async function processRecurringBillingAccount(db, account, {
       invoiceOutcome = result.invoice ?? null
     }
   }
+  // Prepare the following month's charges from the fifth onward so account
+  // cards and history are accurate. Collection uses the separate window below.
+  if (canonicalLedgerOwned && clock.isNextMonthPostingDay && !upcomingAlreadyPrepared) {
+    const nextMonth = monthStart(new Date(`${clock.billingMonth}T12:00:00.000Z`))
+    const nextBillingMonth = new Date(`${nextMonth}T12:00:00.000Z`)
+    nextBillingMonth.setUTCMonth(nextBillingMonth.getUTCMonth() + 1)
+    const next = await recurringChargeReconciler(db, {
+      accountId: Number(fresh.id),
+      billingMonth: `${nextBillingMonth.getUTCFullYear()}-${String(nextBillingMonth.getUTCMonth() + 1).padStart(2, '0')}-01`,
+      facilityTimeZone: fresh.facility_timezone,
+      now: asOfTimestamp,
+      apply: true,
+      recurringRun: true,
+      allowEarlyPosting: true,
+    })
+    if (next.verified !== true) {
+      const error = new Error(`Upcoming recurring charge parity failed for account ${fresh.id}.`)
+      error.code = 'upcoming_recurring_charge_parity_failed'
+      error.details = next
+      throw error
+    }
+    chargesPosted += next.postedChargeIds?.length ?? 0
+  }
+
   return {
     accountId: Number(fresh.id),
     subscriptionsProcessed:
@@ -465,6 +478,7 @@ export async function generateRecurringCharges(pool, {
   maxCatchUpPerSub = 12,
   accountLock = withBillingAccountCollectionLock,
   accountProcessor = processRecurringBillingAccount,
+  preparedAccountIds = new Set(),
   accountReconciler = reconcileAccountMonthlyInvoicePayments,
   onProgress = async () => {},
   signal,
@@ -500,7 +514,7 @@ export async function generateRecurringCharges(pool, {
             await accountReconciler(lockedDb, { accountId: Number(account.id) })
           }
           return accountProcessor(lockedDb, account, {
-            asOfTimestamp, clock, maxCatchUpPerSub, collectPayments,
+            asOfTimestamp, clock, maxCatchUpPerSub, collectPayments, upcomingAlreadyPrepared:preparedAccountIds.has(Number(account.id)),
           })
         })
         failure = null
