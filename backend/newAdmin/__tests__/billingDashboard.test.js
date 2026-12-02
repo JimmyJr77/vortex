@@ -110,9 +110,26 @@ test('billing dashboard requires billing permission and reads one enforced read-
   await guard(req,res,()=>assert.fail('must deny'))
   assert.equal(res.statusCode,403)
   const calls=[], client={query:async(sql,params)=>{calls.push({sql,params});return {rows:sql.includes('new-admin:billing-dashboard') ? [base] : []}},release(){}}
-  await loadBillingDashboard({connect:async()=>client},7)
+  const dashboard = await loadBillingDashboard({connect:async()=>client},7)
+  assert.equal(dashboard.forecast.key, '2026-12')
+  assert.equal(dashboard.forecast.expectedCents, 0)
   assert.match(calls[0].sql,/REPEATABLE READ READ ONLY/)
   assert.equal(calls.filter(row=>row.sql.includes('new-admin:billing-dashboard')).length,1)
   assert.equal(calls.find(row=>row.params).params[0],7)
   assert.equal(calls.at(-1).sql,'COMMIT')
+})
+
+test('forecast failure rolls back its reads while preserving historical income', async () => {
+  const calls = []
+  const client = { release() {}, query: async sql => {
+    calls.push(sql)
+    if (sql.includes('new-admin:billing-dashboard')) return { rows: [{...base,payments:[{id:1,amount_cents:1500,occurred_date:'2026-11-01'}]}] }
+    if (sql.includes('new-admin:revenue-forecast')) throw Object.assign(new Error('Missing forecast data'), {code:'42703'})
+    return {rows:[]}
+  } }
+  const dashboard = await loadBillingDashboard({connect:async()=>client}, 7)
+  assert.equal(dashboard.forecast, null)
+  assert.equal(dashboard.months.at(-1).netCents, 1500)
+  assert.ok(calls.includes('ROLLBACK TO SAVEPOINT revenue_forecast'))
+  assert.equal(calls.at(-1), 'COMMIT')
 })

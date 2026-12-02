@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { buildBillingDashboard } from '../../backend/newAdmin/billingDashboardMetrics.js'
+import { buildNextMonthForecast } from '../../backend/newAdmin/revenueForecast.js'
 import { buildEnrollmentTrend } from '../../backend/newAdmin/enrollmentTrend.js'
 import { summarizeMonths, summarizeQuarters, summarizeLossRates, acquisitionMetrics } from '../../backend/newAdmin/enrollmentMetrics.js'
 import type { ClassLoadBreakdown } from '../../src/components/newAdmin/enrollmentTypes'
@@ -57,7 +58,14 @@ async function prepare(page: Page, { permission = true, failure = false, empty =
         delete billing.summary.sixMonthAverageCents
         delete billing.summary.nineMonthAverageCents
       }
-      data = billing
+      data = {...billing, forecast: legacyRevenue ? undefined : buildNextMonthForecast({
+        key:'2026-12', enrollments:[
+          {id:1,slot_group_id:10,time_slot_id:100,class_name:'Team',gender:'female',date_of_birth:'2016-01-01'},
+          {id:2,slot_group_id:20,time_slot_id:200,class_name:'Tumbling',gender:'male',date_of_birth:'2018-01-01'},
+        ], pricingLines:[{signupId:1,netCents:9000},{signupId:2,netCents:10000}],
+        calendarRows:[{id:100,slot_group_id:10,form_id:1,program_id:1,day_of_week:1,is_active:true,sg_is_active:true,class_is_active:true,cancelled_dates:['2026-12-07']},
+          {id:200,slot_group_id:20,form_id:2,program_id:2,day_of_week:1,is_active:true,sg_is_active:true,class_is_active:true}],
+      })}
     }
     if (path.startsWith('/api/admin/accounting/')) data = null
     if (path === '/api/admin/new-admin/families') data = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 0 }
@@ -452,18 +460,24 @@ test('revenue switches locally by class, gender and age; unpaid periods and cred
   await expect(averages.getByRole('article',{name:'Total revenue previous 12 months'})).toContainText('Nov 2025 – Oct 2026')
   if (process.env.ENROLLMENT_SCREENSHOTS) await averages.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/revenue-averages-desktop.png'})
   const chart=billing.getByRole('group',{name:'Revenue trend',exact:true})
-  await expect(chart.locator('.recharts-line')).toHaveCount(1)
+  await expect(chart.locator('.recharts-line')).toHaveCount(2)
+  await expect(chart.getByText('Dec 2026 expected revenue', {exact:true})).toBeVisible()
+  await expect(chart.getByText('$167.50', {exact:true})).toBeVisible()
+  if (process.env.ENROLLMENT_SCREENSHOTS) await chart.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/revenue-forecast-desktop.png'})
   await chart.getByRole('button',{name:'Table',exact:true}).click()
   await expect(chart.getByRole('row').filter({hasText:'Oct 2026'})).toContainText('$300.00')
-  await expect(chart.getByRole('row')).toHaveCount(14)
+  await expect(chart.getByRole('row')).toHaveCount(15)
+  await expect(chart.getByRole('row', {name:/Dec 2026 \(expected\)/}).getByRole('cell')).toHaveText(['—','—','$167.50'])
   await expect(chart.getByRole('row').filter({hasText:'Nov 2026'})).toContainText('$100.00')
   for (const [group,label,value] of [['class','Team','$200.00'],['gender','Girls','$200.00'],['age','Age 10','$200.00']]) {
     await chart.getByRole('combobox',{name:'Revenue breakdown'}).selectOption(group)
     await chart.getByRole('combobox',{name:'Revenue segment'}).selectOption(label)
     await expect(chart.getByRole('row').filter({hasText:'Oct 2026'})).toContainText(value)
+    await expect(chart.getByRole('row', {name:/Dec 2026 \(expected\)/})).toContainText('$67.50')
   }
   await chart.getByRole('button',{name:'Bar graph',exact:true}).click()
-  await expect(chart.locator('.recharts-bar')).toHaveCount(1)
+  await expect(chart.locator('.recharts-bar')).toHaveCount(2)
+  if (process.env.ENROLLMENT_SCREENSHOTS) await chart.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/revenue-forecast-bars.png'})
   await chart.getByRole('combobox',{name:'Revenue breakdown'}).selectOption('all')
   await chart.getByRole('button',{name:'Timeline',exact:true}).click()
   const unpaid = billing.getByRole('region',{name:'Unpaid accounts',exact:true})
@@ -482,7 +496,7 @@ test('revenue switches locally by class, gender and age; unpaid periods and cred
   expect(requests.filter(path=>path.endsWith('/billing-dashboard'))).toHaveLength(1)
   await page.setViewportSize({width:390,height:844})
   expect(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-  if (process.env.ENROLLMENT_SCREENSHOTS) await averages.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/revenue-averages-mobile.png'})
+  if (process.env.ENROLLMENT_SCREENSHOTS) await chart.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/revenue-forecast-mobile.png'})
   if (process.env.ENROLLMENT_SCREENSHOTS) await page.screenshot({path:process.env.ENROLLMENT_SCREENSHOTS+'/billing-mobile.png',fullPage:true})
   expect(errors).toEqual([])
 })
@@ -495,6 +509,7 @@ test('older revenue responses keep monthly averages accurate without fabricating
   await expect(quarters.getByRole('article',{name:'CY 2026 Q4 to date',exact:true})).toContainText('$400.00')
   await expect(billing.getByRole('article',{name:'6-month average revenue',exact:true})).toContainText('$65.00')
   await expect(billing.getByRole('article',{name:'9-month average revenue',exact:true})).toContainText('$43.33')
+  await expect(billing.getByRole('status')).toHaveText('Next month’s revenue estimate is currently unavailable.')
 })
 
 test('staff without billing permission never request revenue or account balances', async ({page})=>{
