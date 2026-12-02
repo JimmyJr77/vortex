@@ -23,6 +23,11 @@ test('monthly trend uses one read-only local snapshot with canonical owners and 
     const fixture = await fs.readFile(new URL('../../billing/__tests__/fixtures/turnover-schema.sql', import.meta.url), 'utf8')
     await pool.query(fixture.replaceAll('public.', `"${schema}".`))
     await installSharedAccountRecords(pool)
+    await pool.query(await fs.readFile(new URL('../../migrations/add_free_passes.sql', import.meta.url), 'utf8'))
+    const discounts = await fs.readFile(new URL('../../migrations/add_discount_engine.sql', import.meta.url), 'utf8')
+    await pool.query(discounts.slice(discounts.indexOf('CREATE TABLE IF NOT EXISTS discount_global_settings'), discounts.indexOf('-- 5.')))
+    const benefits = await fs.readFile(new URL('../../migrations/add_pricing_benefit_selection.sql', import.meta.url), 'utf8')
+    await pool.query(benefits.replace("table_schema = 'public'", 'table_schema = current_schema()'))
     const marketingMigration = await fs.readFile(new URL('../../migrations/844_enrollment_marketing_spend.sql', import.meta.url), 'utf8')
     await pool.query(marketingMigration)
     await pool.query(marketingMigration)
@@ -32,7 +37,7 @@ test('monthly trend uses one read-only local snapshot with canonical owners and 
       INSERT INTO member(id,facility_id,family_id,first_name,last_name) VALUES(1,1,4,'One','Fixture'),(2,1,2,'Two','Fixture'),(3,2,3,'Foreign','Fixture'),(4,1,4,'Canonical','Fixture');
       INSERT INTO family_member(family_id,member_id,is_active) VALUES(4,1,TRUE),(2,2,TRUE),(3,3,TRUE),(2,4,TRUE);
       INSERT INTO family_billing_account(id,family_id) VALUES(1,1),(2,2),(3,3);
-      INSERT INTO scheduling_form(id,title) VALUES(1,'Fixture');
+      INSERT INTO scheduling_form(id,title,cost_amount_cents,cost_unit,pricing_overrides_program,slot_cost_monthly_cents) VALUES(1,'Fixture',8000,'per_month',true,8000);
       INSERT INTO scheduling_slot_group(id,form_id,max_participants) VALUES(1,1,12);
       INSERT INTO scheduling_signup(id,form_id,slot_group_id,member_id,status,enrollment_start_date,cancel_effective_date) VALUES
         (1,1,1,1,'cancelled','2026-02-01','2026-03-01'),(2,1,1,2,'confirmed','2026-02-01',NULL),
@@ -51,6 +56,9 @@ test('monthly trend uses one read-only local snapshot with canonical owners and 
     await pool.query(`INSERT INTO billing_subscription(id,family_billing_account_id,member_id,source_id,description,monthly_amount_cents,net_monthly_cents,status,start_date)
       VALUES(2,2,2,'2','Tuition',16000,15000,'active','2026-02-01'),(3,2,4,'4','Tuition',10000,5000,'active','2026-02-01'),
       (4,3,3,'3','Foreign',999999,999999,'active','2025-12-01');`)
+    await pool.query(`INSERT INTO enrollment_price_adjustment
+      (family_billing_account_id,signup_id,billing_subscription_id,kind,final_price_cents,effective_from_month,effective_through_month,reason,status)
+      VALUES(2,2,2,'fixed_final_price',6000,'2026-04-01','2026-04-01','April tuition adjustment','active')`)
     const initialSpend = await saveMarketingSpend(pool,1,1,'2026-02',{amountCents:30000,version:0})
     assert.equal(initialSpend.version,1)
     await assert.rejects(saveMarketingSpend(pool,1,1,'2026-02',{amountCents:90000,version:0}),error=>error.statusCode===409)
@@ -91,7 +99,10 @@ test('monthly trend uses one read-only local snapshot with canonical owners and 
     assert.equal(financial.current.students,2)
     assert.equal(financial.current.families,1)
     assert.equal(financial.current.studentsPerFamily,2)
-    assert.equal(financial.current.membership.averageMembershipCents,10000)
+    assert.equal(financial.current.membership.monthlyRevenueCents,14000)
+    assert.equal(financial.current.membership.averageMembershipCents,7000)
+    const nextMonth = await loadEnrollmentTrend(pool,1,new Date('2026-05-01T12:00:00Z'),{canViewFinancial:true})
+    assert.equal(nextMonth.current.membership.monthlyRevenueCents,16000)
     assert.equal(financial.acquisition.cacCents,30000)
     assert.equal(financial.acquisition.includedMonths,1)
     assert.equal(financial.acquisition.totalSpendCents,30000)
