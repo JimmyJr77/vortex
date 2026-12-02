@@ -67,7 +67,7 @@ export default function MemberRecordActions({ record, onChanged, compact = false
         aria-label={`${record.archived ? 'Restore' : 'Archive'} ${record.name}`}
         title={`${record.archived ? 'Restore' : 'Archive'} ${record.name}`}
         onClick={() => void update(record.archived ? 'restore' : 'archive')}>{iconOnly ? record.archived ? <ArchiveRestore className="h-3.5 w-3.5" aria-hidden="true" /> : <Archive className="h-3.5 w-3.5" aria-hidden="true" /> : record.archived ? 'Restore' : 'Archive'}</button>}
-      {(record.kind === 'login' || record.archived) && <button type="button" className={`${actionClass} !text-red-700`} disabled={busy}
+      {(record.kind === 'login' || record.archived) && <button type="button" className={`${actionClass} whitespace-nowrap !text-red-700`} disabled={busy}
         aria-label={`Permanently delete ${record.name}`} onClick={() => void update('delete')}>Delete permanently</button>}
     </div>
     {error && <p role="alert" className="mt-2 max-w-80 whitespace-normal text-sm text-red-700">{error}</p>}
