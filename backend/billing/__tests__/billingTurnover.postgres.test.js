@@ -1,3 +1,4 @@
+import { missedFirstCollection } from '../householdCollectionSchedule.js'
 import { installSharedAccountRecords } from '../../newAdmin/__tests__/sharedAccountFixture.js'
 import { applyAndSettlePaidCheckoutFulfillment } from '../stripeBilling.js'
 import { assertNoOutstandingAnnualMembershipCharge } from '../annualMembershipChargeGuard.js'
@@ -82,6 +83,22 @@ test('billing turnover PostgreSQL regressions', {skip:!enabled}, async (t) => {
     await db.query(`DROP SCHEMA ${quote(`turnover_${process.pid}_${index}`)} CASCADE`)
   })
   t.after(async () => { await db.end() })
+
+  await t.test('missed custom collection day excludes prior card attempts and early tuition payments', async () => {
+    await db.query(await fs.readFile(new URL('../../migrations/839_recurring_billing_progress.sql',import.meta.url),'utf8'))
+    await db.query("UPDATE family_billing_account SET created_at='2026-11-01' WHERE id=1")
+    const eligible = () => missedFirstCollection(db,1,'2026-12-07',5,'America/New_York')
+    assert.equal(await eligible(),true)
+    await insert('billing_payment_attempt',{family_billing_account_id:1,attempt_type:'charge_saved_card',request_key:'test',
+      status:'failed',amount_cents:5000,created_at:'2026-12-06',expires_at:'2026-12-06'})
+    assert.equal(await eligible(),false)
+    await db.query('DELETE FROM billing_payment_attempt')
+    await charge(1,5000,{service_period_start:'2026-12-01'})
+    await payment(1,5000)
+    await db.query("UPDATE billing_payment SET paid_at='2026-11-26' WHERE id=1")
+    await allocation(1,1,5000)
+    assert.equal(await eligible(),false)
+  })
 
   await t.test('recovers a proven December renewal and posts January and February exactly once',async()=>{
     const membershipPaidAt = new Date()

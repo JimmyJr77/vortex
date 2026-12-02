@@ -1303,7 +1303,7 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
           CASE WHEN charge.related_charge_id IS NULL THEN 1 ELSE 0 END,
           charge.created_at,
           charge.id
-        FOR UPDATE OF charge`,
+        ${previewOnly ? '' : 'FOR UPDATE OF charge'}`,
       [accountId],
     )
     const subtotal = dueCharges.reduce((sum, row) => sum + positive(row.remaining_cents), 0)

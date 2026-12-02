@@ -115,10 +115,6 @@ export async function reviewMonthlyCollection(
           ['open', 'failed', 'void', 'payment_method_required'].includes(last?.status)
         )
           return { ...info, status: 'Existing invoice requires review' }
-        if (!account.is_active || !account.household_monthly_billing_enabled || !account.stripe_customer_id)
-          return { ...info, status: 'Billing setup incomplete' }
-        if (!balance?.currentDue || balance.arrears)
-          return { ...info, status: balance?.arrears ? 'Prior arrears require review' : 'No balance due' }
         const receipt = await db.query(
           `SELECT 1 FROM billing_payment p LEFT JOIN billing_payment_application pa ON pa.billing_payment_id=p.id
           LEFT JOIN billing_charge c ON c.id=pa.billing_charge_id WHERE p.family_billing_account_id=$1 AND
@@ -127,6 +123,10 @@ export async function reviewMonthlyCollection(
           [accountId, month, account.facility_timezone],
         )
         if (receipt.rowCount) return { ...info, status: 'Payment already recorded' }
+        if (!account.is_active || !account.household_monthly_billing_enabled || !account.stripe_customer_id)
+          return { ...info, status: 'Billing setup incomplete' }
+        if (!balance?.currentDue || balance.arrears)
+          return { ...info, status: balance?.arrears ? 'Prior arrears require review' : 'No balance due' }
         const review = await reviewBillingTurnover(db, { accountIds: [accountId], billingMonth })
         if (!review.accounts[0]?.verified) return { ...info, status: 'Enrollment or tuition needs review' }
         const stripe = await getStripeClient()
