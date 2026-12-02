@@ -1,3 +1,4 @@
+import { resolveFamilyEnrollmentPricing } from '../billing/familyEnrollmentPricing.js'
 import { id, inputError } from './common.js'
 import { withFamilyRead } from './familyWorkspace.js'
 import { summarizeMonths, summarizeQuarters, summarizeLossRates, summarizeCurrent, acquisitionMetrics } from './enrollmentMetrics.js'
@@ -190,8 +191,37 @@ export function buildEnrollmentTrend({ historical = [], live = [], events = [], 
   return { year, start, end, asOf: today, months, studentMonths, studentNotes, studentSummary, studentQuarters, quarters, rollingMonths, summary, current, acquisition, notes, coverageStart, historyThrough, excludedRecords, undatedCancellations, unresolvedRecords }
 }
 
-// One bulk query over the local unified dataset, in a database-enforced read-only
-// snapshot. Never contacts Jackrabbit/Stripe or invokes billing reconciliation.
+// Resolve each household together so sibling and multi-class discounts use the
+// same inputs and service month as recurring billing.
+async function priceDashboardSubscriptions(db, subscriptions, periodKey) {
+  const result = []
+  // Many households share the same catalog and discount configuration. Reuse
+  // identical reads only inside this repeatable-read transaction.
+  const reads = new Map()
+  const pricingDb = { async query(sql, params = []) {
+    const key = JSON.stringify([sql, params])
+    if (!reads.has(key)) reads.set(key, db.query(sql, params))
+    const response = await reads.get(key)
+    return { ...response, rows: structuredClone(response.rows) }
+  } }
+  const families = new Map()
+  for (const row of subscriptions) {
+    if (!families.has(row.family_id)) families.set(row.family_id, [])
+    families.get(row.family_id).push(row)
+  }
+  for (const [familyId, rows] of families) {
+    const pricing = await resolveFamilyEnrollmentPricing(pricingDb, { familyId, periodKey, strictPricing: true })
+    const bySubscription = new Map(pricing.lines.map(line => [line.subscriptionId, line]))
+    for (const row of rows) {
+      const line = bySubscription.get(Number(row.id))
+      if (line && String(line.signupId) === String(row.source_id)) {
+        result.push({ ...row, net_monthly_cents: line.netCents })
+      }
+    }
+  }
+  return result
+}
+
 export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { canViewFinancial = false, start, end } = {}) {
   return withFamilyRead(pool, async db => {
     const result = await db.query(`/* new-admin:enrollment-trend */
@@ -219,7 +249,7 @@ export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { 
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.display_name)) FROM program p
         WHERE p.facility_id=$1 AND p.is_active AND NOT COALESCE(p.archived,FALSE)),'[]') AS classes,
       ${canViewFinancial ? `COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'member_id',s.member_id,'family_id',f.id,
-        'source_id',s.source_id,'status',s.status,'net_monthly_cents',s.net_monthly_cents))
+        'source_id',s.source_id,'status',s.status))
         FROM billing_subscription s JOIN family_billing_account b ON b.id=s.family_billing_account_id
         JOIN family f ON f.id=b.family_id AND f.facility_id=$1
         WHERE s.source_type='scheduling_signup' AND s.status IN ('active','paused')
@@ -232,7 +262,9 @@ export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { 
         AND ms.month <= (date_trunc('month',$2::timestamptz AT TIME ZONE loc.timezone))::date),'[]')` : 'NULL'} AS spending
       FROM facility loc WHERE loc.id=$1`, [id(facilityId, 'facility'), now.toISOString()])
     const row = result.rows[0] ?? {}, records = row.enrollments ?? []
-    return buildEnrollmentTrend({ start, end, today: row.today, events: row.events, classes: row.classes, subscriptions: row.subscriptions, spending: row.spending,
+    const subscriptions = canViewFinancial && row.today
+      ? await priceDashboardSubscriptions(db, row.subscriptions, row.today.slice(0, 7)) : null
+    return buildEnrollmentTrend({ start, end, today: row.today, events: row.events, classes: row.classes, subscriptions, spending: row.spending,
       live: records.filter(record => !record.historical_only),
       historical: records.filter(record => record.historical_only).map(record => ({ ...record, end_date: record.cancel_date })),
     }, now)
