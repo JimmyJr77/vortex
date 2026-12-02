@@ -51,36 +51,40 @@ export function accountingFilters(query = {}, view = 'lines') {
 // Every signed charge has exactly one report owner. Fold direct corrections and
 // unambiguous historical price adjustments once; retain ambiguous standalone rows.
 // Invoice totals are never financial input, including duplicate invoice versions.
-export const ACCOUNTING_LEDGER_CTE = `WITH scoped_accounts AS (
+export function accountingLedgerCte({ allFacilities = false } = {}) {
+  // Only internal reports may opt into all facilities. Admin endpoints keep
+  // their authenticated $1 facility scope and existing authorization checks.
+  const scope = column => allFacilities ? 'TRUE' : `${column}=$1`
+  return `WITH scoped_accounts AS (
   SELECT account.id,account.family_id,family.family_name,
     COALESCE(NULLIF(facility.timezone,''),'America/New_York') AS timezone, family.facility_id
   FROM family_billing_account account JOIN family ON family.id=account.family_id
-  JOIN facility ON facility.id=family.facility_id WHERE family.facility_id=$1
+  JOIN facility ON facility.id=family.facility_id WHERE ${scope('family.facility_id')}
 ), scoped_payments AS (
   SELECT record.*,family.family_name,record.record_family_id AS family_id,
     COALESCE(NULLIF(loc.timezone,''),'America/New_York') AS timezone
   FROM account_payment_current record JOIN facility loc ON loc.id=record.record_facility_id
-  LEFT JOIN family ON family.id=record.record_family_id AND family.facility_id=$1
-  WHERE record.record_facility_id=$1
+  LEFT JOIN family ON family.id=record.record_family_id AND ${scope('family.facility_id')}
+  WHERE ${scope('record.record_facility_id')}
 ), scoped_refunds AS (
   SELECT record.*,family.family_name,record.record_family_id AS family_id,
     COALESCE(NULLIF(loc.timezone,''),'America/New_York') AS timezone
   FROM account_refund_current record JOIN facility loc ON loc.id=record.record_facility_id
-  LEFT JOIN family ON family.id=record.record_family_id AND family.facility_id=$1
-  WHERE record.record_facility_id=$1
+  LEFT JOIN family ON family.id=record.record_family_id AND ${scope('family.facility_id')}
+  WHERE ${scope('record.record_facility_id')}
 ), charges AS (
   SELECT charge.*,charge.record_family_id AS family_id,COALESCE(account.family_name,family.family_name) AS family_name,
     COALESCE(account.timezone,loc.timezone,'America/New_York') AS timezone,charge.record_facility_id AS facility_id
   FROM account_charge_current charge LEFT JOIN scoped_accounts account ON account.id=charge.family_billing_account_id
-  LEFT JOIN family ON family.id=charge.record_family_id AND family.facility_id=$1
-  JOIN facility loc ON loc.id=charge.record_facility_id WHERE charge.record_facility_id=$1
+  LEFT JOIN family ON family.id=charge.record_family_id AND ${scope('family.facility_id')}
+  JOIN facility loc ON loc.id=charge.record_facility_id WHERE ${scope('charge.record_facility_id')}
 ), mapped AS (
   SELECT charge.*,COALESCE(parent.id,charge.id) AS owner_id
   FROM charges charge LEFT JOIN LATERAL (
     SELECT CASE WHEN COUNT(*)=1 THEN MIN(candidate.id) END AS id FROM account_charge_current candidate
     WHERE candidate.family_billing_account_id=charge.family_billing_account_id AND candidate.id<>charge.id
-      AND candidate.source_type NOT IN ('charge_adjustment','refund_offset','price_adjustment','price_adjustment_reversal')
-      AND ((charge.source_type IN ('charge_adjustment','refund_offset') AND candidate.id=charge.related_charge_id)
+      AND candidate.source_type NOT IN ('charge_adjustment','refund_offset','enrollment_cancellation_credit','enrollment_class_swap_credit','price_adjustment','price_adjustment_reversal')
+      AND ((charge.source_type IN ('charge_adjustment','refund_offset','enrollment_cancellation_credit','enrollment_class_swap_credit') AND candidate.id=charge.related_charge_id)
         OR (charge.source_type IN ('price_adjustment','price_adjustment_reversal')
           AND charge.subscription_id IS NOT NULL AND candidate.subscription_id=charge.subscription_id
           AND candidate.service_period_start=charge.service_period_start AND candidate.amount_cents>=0))
@@ -158,6 +162,9 @@ export const ACCOUNTING_LEDGER_CTE = `WITH scoped_accounts AS (
   FROM line_values
 
 )`
+}
+
+export const ACCOUNTING_LEDGER_CTE = accountingLedgerCte()
 
 const CTE = ACCOUNTING_LEDGER_CTE
 
