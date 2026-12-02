@@ -12,7 +12,10 @@ const i9HiringContextUrl = new URL('../../payroll/i9HiringContext.js', import.me
 test('backend start fails closed behind the allowlisted deploy migration command', async () => {
   const packageJson = JSON.parse(await fs.readFile(packageJsonUrl, 'utf8'))
 
-  assert.equal(packageJson.scripts.prestart, 'npm run migrate:deploy')
+  assert.deepEqual(packageJson.scripts.prestart.split(' && '), [
+    'npm run migrate:deploy',
+    'node scripts/verify-daily-report.mjs --render-web-only',
+  ])
   assert.equal(packageJson.scripts.start, 'node server.js')
 })
 
@@ -22,7 +25,9 @@ test('the Render Blueprint retains the separate deploy migration gate', async ()
 
   assert.match(webService, /rootDir: backend/)
   assert.match(webService, /preDeployCommand: npm run migrate:deploy/)
-  assert.match(webService, /startCommand: npm start/)
+  assert.match(webService, /runtime: docker/)
+  assert.match(webService, /dockerfilePath: \.\/Dockerfile/)
+  assert.doesNotMatch(webService, /(?:startCommand|dockerCommand):/)
 })
 
 test('the Render Blueprint declares Stripe webhook verification and usable billing email credentials', async () => {

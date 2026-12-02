@@ -1,3 +1,4 @@
+import { GYMNASTICS_TEAM_PUBLIC_DESCRIPTION } from '../../src/config/publicCatalog'
 import { expect, test, type Page } from '@playwright/test'
 
 const initialPrograms = () => [
@@ -73,7 +74,7 @@ test('admin saves order and anonymous visitors and members see it after reload',
   await page.reload()
   await expect(page.getByRole('button', { name: 'Edit order' })).toHaveCount(0)
   await expect(catalogNames(page)).toHaveText(savedOrder)
-  await expect(page.getByText('VGT is the official artistic gymnastics team of Vortex Gymnastics')).toBeVisible()
+  await expect(page.getByText(GYMNASTICS_TEAM_PUBLIC_DESCRIPTION, { exact: true })).toBeVisible()
   await page.goto('/tests/fixtures/enroll-order.html?member')
   await expect(catalogNames(page).filter({ hasText: /^(Team Practice|Twisters|Dirt Devils|Tornadoes|Adult Basics)$/ })).toHaveText(savedOrder)
 })

@@ -177,7 +177,7 @@ test('billing turnover PostgreSQL regressions', {skip:!enabled}, async (t) => {
     await assert.rejects(checkoutAmountForBillingCharge(db,{account:{id:2},charge:bill,requireManualCharge:false}),/already paid/)
     let creates=0
     const method={id:'pm_fixture',type:'card',customer:'cus_fixture',card:{exp_month:12,exp_year:2035,last4:'4242',brand:'visa'}}
-    const stripe={customers:{retrieve:async()=>({id:'cus_fixture',invoice_settings:{default_payment_method:method}})},
+    const stripe={customers:{retrieve:async()=>({id:'cus_fixture',name:'Fixture household',invoice_settings:{default_payment_method:method}})},
       paymentMethods:{retrieve:async()=>method},paymentIntents:{create:async(params)=>{
         creates++;assert.equal(params.amount,10000);assert.equal(params.off_session,true)
         return {id:'pi_fixture',object:'payment_intent',created:1790856000,status:'succeeded',amount:10000,amount_received:10000,
@@ -212,7 +212,7 @@ test('billing turnover PostgreSQL regressions', {skip:!enabled}, async (t) => {
     await charge(6,12000,{source_type:'scheduling_signup',source_id:'4',metadata:{classTransfer:{direction:'in'}}})
     let creates=0
     const method={id:'pm_fixture',type:'card',customer:'cus_fixture',card:{exp_month:12,exp_year:2035,last4:'4242',brand:'visa'}}
-    const stripe={customers:{retrieve:async()=>({id:'cus_fixture',invoice_settings:{default_payment_method:method}})},
+    const stripe={customers:{retrieve:async()=>({id:'cus_fixture',name:'Fixture household',invoice_settings:{default_payment_method:method}})},
       paymentMethods:{retrieve:async()=>method},paymentIntents:{create:async(params)=>{
         creates++;return {id:`pi_fixture_${creates}`,object:'payment_intent',status:'succeeded',amount:params.amount,
           amount_received:params.amount,currency:'usd',customer:'cus_fixture',payment_method:method,
