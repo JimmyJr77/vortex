@@ -26,6 +26,6 @@ async function verifyReport() {
 
 // npm start also runs for local development and other services.
 if (!process.argv.includes('--render-web-only') ||
-    ['vortex-backend', 'vortex-backend-staging'].includes(process.env.RENDER_SERVICE_NAME)) {
+    process.env.RENDER_SERVICE_TYPE === 'web') {
   await verifyReport()
 }
