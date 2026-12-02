@@ -291,7 +291,7 @@ for (const [scenario, mockOptions, expectsFormRequest] of [
     await expect(schedule.getByRole('list')).toHaveCount(0)
     await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath)
     await expect(page.getByRole('link', { name: 'See recurring class times', exact: true })).toHaveAttribute('href', adultBookingPath)
-    expect(formRequests.length > 0).toBe(expectsFormRequest)
+    await expect.poll(() => formRequests.length > 0).toBe(expectsFormRequest)
     expect(formRequests.every((path) => path === `/api/scheduling/forms/${adultFormId}`)).toBe(true)
   })
 }
