@@ -148,6 +148,7 @@ interface BillingStatement {
 }
 
 interface StripeAlert {
+  details?: { signupId?: number } | null
   email_status?: string | null
   email_error?: string | null
   id: number
@@ -649,7 +650,8 @@ export default function AdminFamilyBilling() {
                       <div className="text-xs text-gray-500">{alert.alert_type.replaceAll('_', ' ')} · {new Date(alert.created_at).toLocaleString()}{alert.stripe_object_id ? ` · ${alert.stripe_object_id}` : ''}{alert.attempt_count ? ` · ${alert.attempt_count} attempts` : ''}</div>
                       {alert.email_status && <div className="text-xs text-gray-600">Staff notification · {alert.email_status}{alert.email_error ? ` · ${alert.email_error}` : ''}</div>}
                       {alert.failure_reason && <div className="text-xs text-red-700">Reason: {alert.failure_reason}</div>}
-                      {!alert.payer_name && !alert.family_name && alert.attempted_amount == null && <div className="text-xs text-gray-500">Historical webhook delivery failure: no customer or payment amount was attached to this event.</div>}
+                      {alert.alert_type === 'enrollment_billing_gap' && alert.details?.signupId && <div className="text-xs text-gray-600">Class enrollment #{alert.details.signupId}</div>}
+                      {alert.alert_type !== 'enrollment_billing_gap' && !alert.payer_name && !alert.family_name && alert.attempted_amount == null && <div className="text-xs text-gray-500">Historical webhook delivery failure: no customer or payment amount was attached to this event.</div>}
                     </div>
                     <button type="button" onClick={() => void resolveAlert(alert.id)} disabled={saving} className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs disabled:opacity-50">Mark resolved</button>
                   </div>

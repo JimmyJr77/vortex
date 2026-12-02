@@ -5,7 +5,7 @@ import { facilityDate } from './canonicalBillingMigrationState.js'
 export async function enrollmentCoverage(db, { date = null, facilityId = null, accountId = null } = {}) {
   const { rows } = await db.query(
     `SELECT s.id AS signup_id,s.status AS signup_status,s.enrollment_start_date,s.created_at AS signup_created_at,
-    s.pricing_breakdown,s.pause_effective_date,s.cancel_effective_date,m.id AS member_id,s.form_id,
+    s.pricing_breakdown,s.pause_effective_date,s.cancel_effective_date,m.id AS member_id,m.facility_id,s.form_id,
     f.start_date AS form_start_date,f.end_date AS form_end_date,g.active_start AS group_active_start,
     g.active_end AS group_active_end,o.start_date AS offering_start_date,o.end_date AS offering_end_date,facility.timezone,
     a.id AS account_id,b.id AS subscription_id,b.next_bill_date,b.end_date, b.status AS subscription_status
@@ -35,6 +35,7 @@ export async function enrollmentCoverage(db, { date = null, facilityId = null, a
     return [
       {
         signupId: Number(row.signup_id),
+        facilityId: Number(row.facility_id),
         accountId: row.account_id ? Number(row.account_id) : null,
         month,
         issue,
