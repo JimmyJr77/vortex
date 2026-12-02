@@ -72,3 +72,14 @@ test('Stripe payment listing rejects an unavailable Stripe client', async () => 
     statusCode: 503,
   })
 })
+
+test('Stripe viewer uses the charge payer name and description when customer details are blank', () => {
+  const result = stripePaymentDto({ id: 'pi_legacy', customer: { id: 'cus_legacy', name: ' ', email: null },
+    latest_charge: { id: 'ch_legacy', description: 'Account balance',
+      billing_details: { name: 'Sophie Johnson Shapoval', email: 'payer@example.com' } } })
+  assert.equal(result.customerName, 'Sophie Johnson Shapoval')
+  assert.equal(result.customerEmail, 'payer@example.com')
+  assert.equal(result.description, 'Account balance')
+  assert.equal(stripePaymentDto({ ...{}, customer: { name: 'Custom family name' },
+    latest_charge: { billing_details: { name: 'Card holder' } } }).customerName, 'Custom family name')
+})

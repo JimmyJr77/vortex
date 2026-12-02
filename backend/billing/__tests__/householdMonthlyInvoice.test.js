@@ -768,6 +768,7 @@ function stripeFixture({
         return {
           id: 'cus_8',
           deleted: false,
+          name: 'Test household payer',
           invoice_settings: {
             default_payment_method: hasPaymentMethod ? structuredClone(configuredPaymentMethod) : null,
           },
@@ -1673,6 +1674,7 @@ test('an unknown Stripe payment outcome blocks method drift under the prior idem
   stripe.customers.retrieve = async () => ({
     id: 'cus_8',
     deleted: false,
+    name: 'Test household payer',
     invoice_settings: {
       default_payment_method: {
         id: 'pm_changed_after_unknown_outcome',
@@ -2171,6 +2173,7 @@ test('the irreversible payment boundary reselects and uses only the current defa
     return {
       id: 'cus_8',
       deleted: false,
+      name: 'Test household payer',
       invoice_settings: {
         default_payment_method: {
           id: paymentMethodId,

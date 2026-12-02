@@ -262,7 +262,7 @@ function enrollmentCheckoutCreationHarness({
   const stripe = {
     customers: {
       async retrieve(customerId) {
-        return { id: customerId, metadata: { familyBillingAccountId: '8' } }
+        return { id: customerId, name: 'Test household payer', metadata: { familyBillingAccountId: '8' } }
       },
     },
     checkout: {
@@ -1080,6 +1080,8 @@ test('carried-balance enrollment creation holds the account lock through reserva
   assert.equal(state.lockDepth, 0)
   assert.equal(state.pending.stripe_checkout_session_id, 'cs_enrollment_44')
   assert.deepEqual(state.sessions[0].params.payment_method_types, ['card', 'link'])
+  assert.equal(state.sessions[0].params.payment_intent_data.description, 'Vortex Athletics · Enrollment · Account #8')
+  assert.equal(state.pending.preview_snapshot.stripeCheckoutPaymentDescription, state.sessions[0].params.payment_intent_data.description)
   assert.equal(state.pending.expires_at.toISOString(), '2033-05-18T03:33:20.000Z')
   assert.match(
     state.sessions[0].options.idempotencyKey,

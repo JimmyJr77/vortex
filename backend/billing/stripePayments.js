@@ -44,10 +44,11 @@ export function stripePaymentDto(paymentIntent) {
     amountRefundedMinor: Number(charge?.amount_refunded ?? 0),
     currency: stringValue(paymentIntent?.currency) ?? 'usd',
     status: stringValue(paymentIntent?.status) ?? 'unknown',
-    description: stringValue(paymentIntent?.description),
+    description: stringValue(paymentIntent?.description) ?? stringValue(charge?.description),
     customerId: objectId(paymentIntent?.customer),
-    customerName: stringValue(customer?.name),
-    customerEmail: stringValue(customer?.email) ?? stringValue(paymentIntent?.receipt_email),
+    customerName: stringValue(customer?.name) ?? stringValue(charge?.billing_details?.name),
+    customerEmail: stringValue(customer?.email) ?? stringValue(paymentIntent?.receipt_email)
+      ?? stringValue(charge?.billing_details?.email),
     paymentMethod: stringValue(paymentMethodDetails?.type)
       ?? (Array.isArray(paymentIntent?.payment_method_types)
         ? stringValue(paymentIntent.payment_method_types[0])

@@ -11,6 +11,8 @@ import { resolveStripePaymentMethodLabel } from './paymentMethodLabel.js'
 import { withBillingAccountCollectionLock } from './billingAccountCollectionLock.js'
 import { findFulfilledThenWaivedCheckout } from './waivedCheckoutReallocation.js'
 import { saveStripeCustomerProjection } from './stripeCustomerProjection.js'
+import { canonicalActiveHouseholdMemberPredicate } from './householdMembership.js'
+import { stripeCustomerDisplayName, stripeBillingPaymentDescription } from './stripeDisplayDetails.js'
 
 export const STRIPE_CUSTOMER_RECONCILIATION_REQUIRED_CODE =
   'STRIPE_CUSTOMER_RECONCILIATION_REQUIRED'
@@ -118,6 +120,11 @@ export async function ensureStripeCustomer(pool, stripe, account) {
                 account.billing_email,
                 account.stripe_customer_id,
                 account.is_active,
+                (SELECT concat_ws(' ', NULLIF(btrim(payer.first_name), ''), NULLIF(btrim(payer.last_name), ''))
+                   FROM member payer WHERE payer.id = account.payer_member_id
+                    AND ${canonicalActiveHouseholdMemberPredicate({ memberAlias: 'payer', familyIdReference: 'account.family_id' })}
+                ) AS payer_name,
+                (SELECT family_name FROM family WHERE id = account.family_id) AS family_name,
                 (
                   SELECT COUNT(*)::integer
                     FROM family_billing_account customer_owner
@@ -209,6 +216,11 @@ export async function ensureStripeCustomer(pool, stripe, account) {
             `customer metadata claims billing account ${ownerClaim}`,
           )
         }
+        // Preserve a custom Stripe name. Fill blank names only after ownership
+        // has been proved, before any Checkout or invoice can use the customer.
+        if (!String(existing.name ?? '').trim()) {
+          await stripe.customers.update(existingId, { name: stripeCustomerDisplayName(locked) })
+        }
         await db.query('COMMIT')
         transactionOpen = false
         account.stripe_customer_id = existingId
@@ -218,16 +230,26 @@ export async function ensureStripeCustomer(pool, stripe, account) {
       if (!stripe?.customers?.create) {
         throw new Error('Stripe customer creation is unavailable.')
       }
-      const customer = await stripe.customers.create(
-        {
-          email: locked.billing_email || account.billing_email || undefined,
-          metadata: {
-            familyBillingAccountId: String(accountId),
-            familyId: String(locked.family_id ?? account.family_id),
-          },
+      const customerParams = {
+        email: locked.billing_email || account.billing_email || undefined,
+        metadata: {
+          familyBillingAccountId: String(accountId),
+          familyId: String(locked.family_id ?? account.family_id),
         },
-        { idempotencyKey: `family-billing-account:${accountId}:stripe-customer:v1` },
-      )
+      }
+      const customerOptions = { idempotencyKey: `family-billing-account:${accountId}:stripe-customer:v1` }
+      let customer
+      try {
+        customer = await stripe.customers.create(
+          { ...customerParams, name: stripeCustomerDisplayName(locked) }, customerOptions,
+        )
+      } catch (error) {
+        // An interrupted pre-name release may already own this exact key.
+        // Replay its original parameters, then name the verified customer;
+        // never switch keys and create a second customer.
+        if (error?.type !== 'StripeIdempotencyError' && error?.rawType !== 'idempotency_error') throw error
+        customer = await stripe.customers.create(customerParams, customerOptions)
+      }
       if (!customer?.id) throw new Error('Stripe did not return a customer ID.')
       // Stripe idempotency can replay an earlier successful create response.
       // Re-read that Customer and prove it is still live, still claims this
@@ -278,6 +300,9 @@ export async function ensureStripeCustomer(pool, stripe, account) {
         await db.query('COMMIT')
         transactionOpen = false
         throw stripeCustomerReconciliationError(accountId, createdId, reason)
+      }
+      if (!String(verifiedCustomer.name ?? '').trim()) {
+        await stripe.customers.update(createdId, { name: stripeCustomerDisplayName(locked) })
       }
       const updated = await db.query(
         `UPDATE family_billing_account
@@ -336,9 +361,12 @@ export function buildBalanceCheckoutParams({
     ],
     success_url: successUrl,
     cancel_url: cancelUrl,
+    payment_intent_data: {
+      description: stripeBillingPaymentDescription('Account balance', account.id),
+      ...(savePaymentMethodForAutopay === true ? { setup_future_usage: 'off_session' } : {}),
+    },
     ...(savePaymentMethodForAutopay === true ? {
       payment_method_types: ['card', 'link'],
-      payment_intent_data: { setup_future_usage: 'off_session' },
       custom_text: { submit: { message: 'You authorized Vortex Athletics to save this payment method as your household default for future automatic bill payments.' } },
     } : {}),
     metadata: {

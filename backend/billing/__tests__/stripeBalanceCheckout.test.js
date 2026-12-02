@@ -18,6 +18,7 @@ test('balance checkout uses the authoritative balance and expires in 24 hours', 
   assert.equal(params.client_reference_id, 'family-billing-account:17')
   assert.equal(params.metadata.familyBillingAccountId, '17')
   assert.equal(params.metadata.gaClientId, 'client-1')
+  assert.equal(params.payment_intent_data.description, 'Vortex Athletics · Account balance · Account #17')
   assert.equal(
     params.expires_at,
     Math.floor(Date.parse('2026-07-26T12:00:00.000Z') / 1000),
@@ -43,7 +44,8 @@ test('balance Checkout saves for off-session autopay only with an explicit opt-i
     successUrl: 'https://example.test/success', cancelUrl: 'https://example.test/cancel' }
   for (const choice of [undefined, false, 'true']) {
     const params = buildBalanceCheckoutParams({ ...options, savePaymentMethodForAutopay: choice })
-    assert.equal(params.payment_intent_data, undefined)
+    assert.equal(params.payment_intent_data.setup_future_usage, undefined)
+    assert.equal(params.payment_intent_data.description, 'Vortex Athletics · Account balance · Account #17')
     assert.equal(params.metadata.balanceAutopayConsent, undefined)
   }
   const params = buildBalanceCheckoutParams({ ...options, savePaymentMethodForAutopay: true })

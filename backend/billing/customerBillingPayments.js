@@ -2,6 +2,7 @@ import { findActivePurchaseCheckoutOwner } from './purchaseCheckoutAdmission.js'
 import { assertBillingConnectionHealthy } from './billingDatabaseRecovery.js'
 import { settledRefundPredicate, activeLedgerChargePredicate } from './billingLedgerSql.js'
 import { randomUUID } from 'crypto'
+import { stripeBillingPaymentDescription } from './stripeDisplayDetails.js'
 import {
   buildBalanceCheckoutParams,
   createPaymentMethodSetupSession,
@@ -1178,7 +1179,7 @@ async function createBillingChargeCheckoutSession(pool, {
       success_url: successUrl,
       cancel_url: cancelUrl,
       metadata,
-      payment_intent_data: { metadata },
+      payment_intent_data: { metadata, description: stripeBillingPaymentDescription(charge.description, account.id) },
     }
     let created
     try {
