@@ -1,6 +1,8 @@
-import { activeLedgerChargePredicate, chargeCreditApplicationSql } from '../billing/billingLedgerSql.js'
+import { accountingLedgerCte } from '../billing/accountingReport.js'
+import { ACCOUNTING_BALANCES_CTE } from '../billing/accountingBalances.js'
 
 function outstandingReason(row) {
+  if (row.billing_review) return 'Billing ledger needs reconciliation'
   if (row.attempt_status === 'reconciliation_required') return 'Payment needs reconciliation'
   if (row.attempt_status === 'processing') return 'Payment processing'
   if (row.attempt_status === 'pending') return row.attempt_type?.endsWith('_checkout') ? 'Checkout pending' : 'Payment pending'
@@ -18,51 +20,18 @@ function outstandingReason(row) {
   return 'No payment reason recorded'
 }
 
-/** Current-month posted class tuition with a positive balance after ledger applications. */
+/**
+ * Read-only household balances, allocated before filtering by service month.
+ * Explicit settled payments/credit applications keep their owners; remaining
+ * household funds cover the oldest open bills once, including non-tuition.
+ * Future bills participate in the accounting reconciliation but never appear
+ * as arrears for the selected report date. This does not collect or reprice.
+ */
 export async function loadDailyReportUnpaid(pool, { date }) {
   const result = await pool.query(
-    `WITH tuition AS (
-       SELECT charge.*
-       FROM billing_charge charge
-       LEFT JOIN billing_subscription subscription ON subscription.id = charge.subscription_id
-       WHERE charge.charge_type = 'recurring'
-         AND charge.billing_interval = 'month'
-         AND (charge.source_type = 'scheduling_signup' OR (
-           charge.source_type = 'billing_subscription' AND subscription.source_type = 'scheduling_signup'
-         ))
-         AND charge.amount_cents > 0
-         AND ${activeLedgerChargePredicate('charge')}
-         AND COALESCE(charge.metadata->>'provisionalBillingVoided', 'false') <> 'true'
-         AND COALESCE(charge.service_period_start, (charge.created_at AT TIME ZONE 'America/New_York')::date)
-             BETWEEN date_trunc('month', $1::date)::date AND $1::date
-     ), unpaid AS (
-       SELECT charge.*,
-              GREATEST(0, charge.amount_cents + adjustments.amount_cents
-                - applications.applied_cents - credits.applied_cents) AS remaining_cents
-       FROM tuition charge
-       LEFT JOIN LATERAL (
-         SELECT COALESCE(SUM(adjustment.amount_cents), 0) AS amount_cents,
-                COALESCE(array_agg(adjustment.id), ARRAY[]::bigint[]) AS ids
-         FROM billing_charge adjustment
-         WHERE adjustment.family_billing_account_id = charge.family_billing_account_id
-           AND (
-             (adjustment.related_charge_id = charge.id AND adjustment.source_type IN ('charge_adjustment', 'refund_offset'))
-             OR (adjustment.source_type IN ('price_adjustment', 'price_adjustment_reversal')
-               AND adjustment.subscription_id = charge.subscription_id
-               AND adjustment.service_period_start = charge.service_period_start)
-           )
-       ) adjustments ON TRUE
-       LEFT JOIN LATERAL (
-         SELECT COALESCE(SUM(CASE WHEN application.application_kind = 'reversal'
-             THEN -application.amount_cents ELSE application.amount_cents END), 0) AS applied_cents
-         FROM billing_payment_application application
-         JOIN billing_payment payment ON payment.id = application.billing_payment_id
-         WHERE (application.billing_charge_id = charge.id OR application.billing_charge_id = ANY(adjustments.ids))
-           AND payment.external_status IN ('settled', 'succeeded')
-       ) applications ON TRUE
-       LEFT JOIN LATERAL (${chargeCreditApplicationSql('charge.id')}) credits ON TRUE
-     )
-     SELECT charge.id AS charge_id, account.id AS account_id, charge.description, charge.remaining_cents,
+    `${accountingLedgerCte({ allFacilities: true })}${ACCOUNTING_BALANCES_CTE}
+     SELECT charge.id AS charge_id, account.id AS account_id, charge.description, line.remaining_cents,
+            date_trunc('month', COALESCE(line.service_period_start, line.billed_date)::date)::date::text AS billing_month,
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', payer.first_name, payer.last_name)), ''),
               NULLIF(TRIM(family.family_name), ''), 'Family #' || family.id::text) AS payer_name,
             COALESCE(NULLIF(TRIM(account.billing_email), ''), NULLIF(TRIM(payer.email), '')) AS payer_email,
@@ -71,8 +40,11 @@ export async function loadDailyReportUnpaid(pool, { date }) {
             NULLIF(TRIM(invoice.failure_message), '') AS invoice_failure,
             attempt.status AS attempt_status, attempt.attempt_type,
             NULLIF(TRIM(attempt.metadata->>'releaseReason'), '') AS attempt_reason,
-            failure.reason AS failure_reason
-     FROM unpaid charge
+            failure.reason AS failure_reason,
+            review.id IS NOT NULL AS billing_review
+     FROM report_lines line
+     JOIN billing_charge charge ON charge.id = line.id AND line.source = 'vortex'
+     LEFT JOIN billing_subscription subscription ON subscription.id = charge.subscription_id
      JOIN family_billing_account account ON account.id = charge.family_billing_account_id
      JOIN family ON family.id = account.family_id
      LEFT JOIN member payer ON payer.id = account.payer_member_id
@@ -110,8 +82,30 @@ export async function loadDailyReportUnpaid(pool, { date }) {
        ORDER BY alert.created_at DESC, alert.id DESC
        LIMIT 1
      ) failure ON TRUE
-     WHERE charge.remaining_cents > 0
-     ORDER BY payer_name, member_name, charge.id`,
+     LEFT JOIN LATERAL (
+       SELECT alert.id
+       FROM stripe_billing_alert alert
+       WHERE alert.family_billing_account_id = account.id
+         AND alert.resolved_at IS NULL
+         AND alert.alert_type IN ('billing_turnover_incomplete', 'recurring_billing_account_blocked')
+         AND substring(COALESCE(alert.details->>'billingMonth', alert.details#>>'{details,summary,billingMonth}'), 1, 7)
+           = substring(COALESCE(line.service_period_start, line.billed_date), 1, 7)
+       LIMIT 1
+     ) review ON TRUE
+     WHERE line.remaining_cents > 0
+       AND charge.charge_type = 'recurring' AND charge.billing_interval = 'month'
+       AND (charge.source_type = 'scheduling_signup' OR (
+         charge.source_type = 'billing_subscription' AND subscription.source_type = 'scheduling_signup'
+       ))
+       AND COALESCE(charge.metadata->>'provisionalBillingVoided', 'false') <> 'true'
+       AND GREATEST(
+         COALESCE(line.service_period_start, line.billed_date)::date,
+         (date_trunc('month', COALESCE(line.service_period_start, line.billed_date)::date)
+           + (LEAST(COALESCE(account.collection_day, 1), EXTRACT(DAY FROM
+             date_trunc('month', COALESCE(line.service_period_start, line.billed_date)::date)
+               + interval '1 month - 1 day')::int) - 1) * interval '1 day')::date
+       ) <= $1::date
+     ORDER BY payer_name, billing_month, member_name, charge.id`,
     [date],
   )
 
@@ -127,6 +121,8 @@ export async function loadDailyReportUnpaid(pool, { date }) {
     household.remainingCents += remainingCents
     household.charges.push({
       chargeId: Number(row.charge_id),
+      billingMonth: row.billing_month,
+      needsReview: row.billing_review === true,
       memberName: row.member_name,
       description: row.description,
       remainingCents,

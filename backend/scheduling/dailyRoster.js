@@ -451,6 +451,21 @@ function reportSections(roster, textLines) {
   }
   const month = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })
     .format(new Date(`${roster.date}T12:00:00Z`))
+  const reportMonth = roster.date.slice(0, 7)
+  const chargeMonth = charge => charge.billingMonth?.slice(0, 7) || reportMonth
+  const earlierMonths = [...new Set(unpaid.flatMap(account => account.charges.map(chargeMonth)))]
+    .filter(value => value < reportMonth).sort()
+  const reviewMonths = [...new Set(unpaid.flatMap(account => account.charges.filter(charge => charge.needsReview).map(chargeMonth)))]
+    .filter(value => value <= reportMonth).sort()
+  const unpaidRows = (billingMonth, needsReview = false) => unpaid.flatMap(account => {
+    const charges = account.charges.filter(charge => chargeMonth(charge) === billingMonth && Boolean(charge.needsReview) === needsReview)
+    if (!charges.length) return []
+    return [{
+      heading: `${account.payerName || account.payerEmail || `Billing account ${account.accountId}`} — ${money(charges.reduce((total, charge) => total + charge.remainingCents, 0))} ${needsReview ? 'recorded balance; review required' : 'due'}`,
+      details: charges.map(charge => [charge.memberName, charge.description, money(charge.remainingCents), charge.reason]
+        .filter(Boolean).join(' · ')),
+    }]
+  })
   const scheduledTrials = new Map()
   const scheduledEvaluations = new Map()
   roster.classes.forEach((item, classIndex) => item.athletes.forEach((athlete, athleteIndex) => {
@@ -521,12 +536,19 @@ function reportSections(roster, textLines) {
       ...adds.map(formatActivity),
     ], 'No new enrollees or adds recorded.'),
     section('Drops', drops.map(formatActivity), 'No drops recorded.'),
-    section(`Unpaid tuition due for ${month}`, unpaid.map((account) => ({
-      heading: `${account.payerName || account.payerEmail || `Billing account ${account.accountId}`} — ${money(account.remainingCents)} due`,
-      details: account.charges.map((charge) => [
-        charge.memberName, charge.description, money(charge.remainingCents), charge.reason,
-      ].filter(Boolean).join(' · ')),
-    })), 'No outstanding tuition due for this month.'),
+    ...earlierMonths.map(billingMonth => {
+      const label = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+        .format(new Date(`${billingMonth}-01T12:00:00Z`))
+      const rows = unpaidRows(billingMonth)
+      return rows.length ? section(`Unpaid tuition for ${label} — arrears`, rows, '') : ''
+    }),
+    section(`Unpaid tuition due for ${month}`, unpaidRows(reportMonth), reviewMonths.includes(reportMonth)
+      ? 'No confirmed unpaid tuition; see the billing review section below.' : 'No outstanding tuition due for this month.'),
+    ...reviewMonths.map(billingMonth => {
+      const label = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' })
+        .format(new Date(`${billingMonth}-01T12:00:00Z`))
+      return section(`Tuition requiring billing review — ${label}`, unpaidRows(billingMonth, true), '')
+    }),
   ].join('')
 }
 
@@ -647,7 +669,7 @@ export async function emailDailyRoster(pool, {
     date,
     to,
     reportThrough: now,
-    templateVersion: 'vortex_daily_report_v1',
+    templateVersion: 'vortex_daily_report_v2',
     idempotencyKey: `daily-roster-${date}-${String(to).trim().toLowerCase()}`,
   })
 }

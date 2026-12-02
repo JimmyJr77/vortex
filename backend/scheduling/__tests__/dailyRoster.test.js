@@ -7,6 +7,46 @@ import {
   validateRosterDate,
 } from '../dailyRoster.js'
 
+test('daily report separates each prior service month from current tuition and excludes future obligations', () => {
+  const result = renderDailyRosterEmail({
+    date: '2027-01-01', dateLabel: 'Friday, January 1, 2027', classCount: 0, athleteCount: 0, classes: [],
+    report: { inquiries: [], enrollees: [], adds: [], drops: [], unpaid: [{
+      accountId: 1, payerName: 'Fixture household', remainingCents: 45000,
+      charges: [
+        { billingMonth: '2026-11-01', memberName: 'Athlete', description: 'November class', remainingCents: 5000 },
+        { billingMonth: '2026-12-01', memberName: 'Athlete', description: 'December class', remainingCents: 10000 },
+        { billingMonth: '2027-01-01', memberName: 'Athlete', description: 'January class', remainingCents: 15000 },
+        { billingMonth: '2027-02-01', memberName: 'Athlete', description: 'Future class', remainingCents: 15000 },
+      ],
+    }] },
+  })
+  for (const body of [result.text, result.html]) {
+    assert.match(body, /Unpaid tuition for November 2026 — arrears[\s\S]*Fixture household — \$50\.00 due/)
+    assert.match(body, /Unpaid tuition for December 2026 — arrears[\s\S]*Fixture household — \$100\.00 due/)
+    assert.match(body, /Unpaid tuition due for January 2027[\s\S]*Fixture household — \$150\.00 due/)
+    assert.doesNotMatch(body, /Future class|February 2027|\$450\.00/)
+  }
+})
+
+test('unreconciled billing months are listed for review rather than as confirmed arrears', () => {
+  const result = renderDailyRosterEmail({
+    date: '2026-12-02', dateLabel: 'Wednesday, December 2, 2026', classCount: 0, athleteCount: 0, classes: [],
+    report: { inquiries: [], enrollees: [], adds: [], drops: [], unpaid: [{
+      accountId: 1, payerName: 'Fixture household', remainingCents: 25000,
+      charges: [
+        { billingMonth: '2026-11-01', description: 'November class', remainingCents: 10000, needsReview: true },
+        { billingMonth: '2026-12-01', description: 'December class', remainingCents: 15000, needsReview: true },
+      ],
+    }] },
+  })
+  for (const body of [result.text, result.html]) {
+    assert.match(body, /Tuition requiring billing review — November 2026[\s\S]*\$100\.00 recorded balance; review required/)
+    assert.match(body, /Tuition requiring billing review — December 2026[\s\S]*\$150\.00 recorded balance; review required/)
+    assert.doesNotMatch(body, /Unpaid tuition for November|\$100\.00 due|\$150\.00 due|\$250\.00/)
+    assert.match(body, /No confirmed unpaid tuition; see the billing review section below\./)
+  }
+})
+
 test('dateInTimeZone uses the Eastern calendar date', () => {
   assert.equal(dateInTimeZone(new Date('2026-01-01T03:30:00Z')), '2025-12-31')
   assert.equal(dateInTimeZone(new Date('2026-07-31T12:00:00Z')), '2026-07-31')
