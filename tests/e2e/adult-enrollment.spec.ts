@@ -47,6 +47,9 @@ async function mockClasses(page: Page, {
     const json = (data: unknown) => route.fulfill({ json: { success: true, data } })
     if (/^\/api\/scheduling\/forms\/\d+$/.test(path)) formRequests.push(path)
     switch (path) {
+      case '/api/scheduling/auth/member-session':
+        expect(route.request().headers().authorization).toBe('Bearer test-member-token')
+        return json({ memberId: 42, email: 'adult@example.test', signupAuthToken: 'signup-fixture' })
       case '/api/public/classes-offered':
         await catalogGate
         if (catalogError) return route.fulfill({ status: 503, json: { success: false } })
