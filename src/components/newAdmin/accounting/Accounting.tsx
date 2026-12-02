@@ -1,3 +1,4 @@
+import MonthlyCollection from './MonthlyCollection'
 import { useEffect, useState } from 'react'
 import { ArrowDownToLine, Check, CreditCard, Loader2, ReceiptText, Search, SlidersHorizontal } from 'lucide-react'
 import { adminApiRequest } from '../../../utils/api'
@@ -86,7 +87,7 @@ function PaymentSummaryCards({ value, filtered }: { value: PaymentSummary; filte
   </div>
 }
 
-export default function Accounting({ revision, onBilling, workspace, onWorkspaceChange }: { revision: number; onBilling: (target: BillingTarget) => void; workspace?: AccountingWorkspaceState | null; onWorkspaceChange?: (state: AccountingWorkspaceState) => void }) {
+export default function Accounting({ canManage = false, revision, onBilling, workspace, onWorkspaceChange }: { canManage?: boolean; revision: number; onBilling: (target: BillingTarget) => void; workspace?: AccountingWorkspaceState | null; onWorkspaceChange?: (state: AccountingWorkspaceState) => void }) {
   const [view, setView] = useState<AccountingView>(workspace?.view ?? 'lines')
   const [savedFilters, setSavedFilters] = useState<Record<AccountingView, Filters>>(() => workspace?.filters ?? { lines: freshFilters(), payments: freshFilters() })
   const [personQuery, setPersonQuery] = useState('')
@@ -149,6 +150,7 @@ export default function Accounting({ revision, onBilling, workspace, onWorkspace
       <button type="button" onClick={() => void exportCsv()} disabled={exporting || loading || invalidDates || !data || Boolean(state.error)} className="inline-flex items-center gap-2 rounded-lg border border-slate-600 bg-white px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm hover:bg-slate-100 disabled:opacity-50">{exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowDownToLine className="h-4 w-4" />}Export filtered CSV</button>
     </header>
 
+    {canManage && <MonthlyCollection timezone={timezone} />}
     <div role="tablist" aria-label="Accounting views" className="portal-section-tabs flex gap-1 border-b border-slate-200">
       {[{ id: 'lines' as const, label: 'Bills & line items', icon: ReceiptText }, { id: 'payments' as const, label: 'Payments & refunds', icon: CreditCard }].map(tab => <button key={tab.id} type="button" role="tab" tabIndex={view === tab.id ? 0 : -1} aria-selected={view === tab.id} aria-controls="accounting-panel" id={`accounting-tab-${tab.id}`} onClick={() => changeView(tab.id)} onKeyDown={event => {
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return

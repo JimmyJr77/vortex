@@ -310,6 +310,7 @@ export async function sendEmail({
     return { sent: false, skipped: true, reason: 'duplicate' }
   }
 
+  if (category === 'billing_alert' && !delivery.id) throw new Error('Billing alert delivery could not be recorded.')
   if (category === 'daily_roster' && !delivery.id) {
     throw new Error('Unable to retain the daily roster delivery before sending.')
   }

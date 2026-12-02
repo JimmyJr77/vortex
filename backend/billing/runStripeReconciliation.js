@@ -1,3 +1,5 @@
+import { deliverBillingAlerts } from './stripeOperations.js'
+import { registerEmailPool } from '../email/emailDeliveryStore.js'
 import 'dotenv/config'
 import dotenv from 'dotenv'
 import path from 'path'
@@ -22,6 +24,8 @@ const pool = configureBillingWorkerPool(new pg.Pool({
 
 try {
   await assertRequiredBillingSchema(pool)
+  registerEmailPool(pool)
+  await deliverBillingAlerts(pool)
   let enrollmentAutoPayRepair = null
   try {
     const stripe = await getStripeClient()

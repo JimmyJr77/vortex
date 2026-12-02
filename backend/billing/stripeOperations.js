@@ -846,8 +846,8 @@ export async function recordStripeBillingAlert(pool, { event, object, alertType,
     (object?.object === 'refund' ? null : (Number(object?.metadata?.familyBillingAccountId) || null))
   const inserted = await pool.query(
     `INSERT INTO stripe_billing_alert
-      (stripe_event_id, family_billing_account_id, alert_type, severity, stripe_object_id, message, details)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
+      (stripe_event_id, family_billing_account_id, alert_type, severity, stripe_object_id, message, details, email_status, email_next_attempt_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', now())
      ON CONFLICT (stripe_event_id) DO NOTHING RETURNING *`,
     [event?.id ?? null, accountId, alertType, severity, object?.id ?? null, message,
       JSON.stringify({
@@ -860,17 +860,44 @@ export async function recordStripeBillingAlert(pool, { event, object, alertType,
       })],
   )
   const alert = inserted.rows[0] ?? null
-  const to = billingMailbox()
-  if (alert && to) {
-    await sendEmail({
-      to,
-      subject: `[Vortex billing] ${message}`,
-      text: `${message}\nStripe object: ${object?.id ?? 'unknown'}\nAccount: ${accountId ?? 'unresolved'}`,
-      html: `<p><strong>${message}</strong></p><p>Stripe object: ${object?.id ?? 'unknown'}<br>Family billing account: ${accountId ?? 'unresolved'}</p>`,
-      category: 'billing_alert',
-      idempotencyKey: `stripe-alert-${event?.id ?? object?.id}`,
-      skipPolicy: true,
-    }).catch((error) => console.warn('[stripe] billing alert email:', error?.message ?? error))
+  if (alert?.email_status === 'pending') {
+    await deliverBillingAlerts(pool, {alertId: alert.id, limit:1}).catch(error=>console.warn('[billing alert delivery]',error.message))
   }
   return alert
+}
+
+/** Claim each delivery independently; an SMTP outage must never retry a card. */
+export async function deliverBillingAlerts(pool, {alertId = null, limit = 50} = {}) {
+  const claimed = await pool.query(
+    `UPDATE stripe_billing_alert a SET email_status='sending', email_attempt_count=email_attempt_count+1,
+       email_next_attempt_at=now()+interval '15 minutes' WHERE id IN (
+       SELECT id FROM stripe_billing_alert WHERE ($1::bigint IS NULL OR id=$1)
+         AND resolved_at IS NULL AND email_status IN ('pending','retry','sending')
+         AND email_next_attempt_at<=now() ORDER BY email_next_attempt_at,id LIMIT $2 FOR UPDATE SKIP LOCKED
+       ) RETURNING *`, [alertId,limit])
+  for (const alert of claimed.rows) {
+    const key = `stripe-alert-${alert.stripe_event_id ?? alert.id}`
+    let status = 'sent', problem = null
+    try {
+      const to = billingMailbox()
+      if (!to) throw new Error('Billing mailbox missing')
+      const result = await sendEmail({to,subject:`[Vortex billing] ${alert.message}`,
+        text:`${alert.message}\nAccount: ${alert.family_billing_account_id ?? 'unresolved'}\nOpen Billing Alerts to review.`,
+        category:'billing_alert',idempotencyKey:key,skipPolicy:true})
+      if (!result.sent) {
+        const previous = (await pool.query('SELECT status FROM email_delivery WHERE idempotency_key=$1',[key])).rows[0]
+        if (!['accepted','delivered'].includes(previous?.status)) {
+          if (result.reason==='duplicate' || result.suppressed) status='review'
+          throw new Error(result.reason || 'Delivery unavailable')
+        }
+      }
+    } catch (error) {
+      if (status!=='review') status='retry'
+      problem=String(error.message).slice(0,500)
+    }
+    await pool.query(`UPDATE stripe_billing_alert SET email_status=$2,email_error=$3,
+      email_next_attempt_at=CASE WHEN $2='retry' THEN now()+interval '15 minutes' ELSE NULL END
+      WHERE id=$1 AND email_attempt_count=$4`,[alert.id,status,problem,alert.email_attempt_count])
+  }
+  return claimed.rowCount
 }

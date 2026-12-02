@@ -13,7 +13,7 @@ import {
   billingHouseholdInvoiceEnabled,
 } from './billingFeatureFlags.js'
 import { facilityDate, facilityMonth, isValidTimeZone } from './canonicalBillingMigrationState.js'
-import { householdCollectionWindow } from './householdCollectionSchedule.js'
+import { monthlyInvoiceCollectionWindow, missedFirstCollection } from './householdCollectionSchedule.js'
 import { withBillingAccountCollectionLock } from './billingAccountCollectionLock.js'
 import {
   findActiveEnrollmentCheckoutBalanceCollector,
@@ -1085,7 +1085,7 @@ async function rollForwardPriorInvoices(pool, { accountId, billingMonth, stripe,
   return rolledForward
 }
 
-export async function createLocalHouseholdInvoice(client, { accountId, billingMonth }) {
+export async function createLocalHouseholdInvoice(client, { accountId, billingMonth, previewOnly = false }) {
   try {
     await client.query('BEGIN')
     await client.query('SELECT pg_advisory_xact_lock($1)', [Number(accountId)])
@@ -1260,7 +1260,7 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
       return { invoice: null, created: false, lines: [] }
     }
     const credits = await client.query(
-      `SELECT charge.id, charge.member_id, charge.description, charge.related_charge_id,
+      `SELECT charge.id, charge.member_id, charge.description, charge.related_charge_id, charge.service_period_start,
               -LEAST(
                 ABS(charge.amount_cents),
                 GREATEST(
@@ -1289,7 +1289,12 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
         WHERE charge.family_billing_account_id = $1
           AND ${activeLedgerChargePredicate('charge')}
           AND charge.amount_cents < 0
-          AND charge.source_type NOT IN ('refund_offset', 'charge_adjustment')
+          AND (charge.source_type NOT IN ('refund_offset', 'charge_adjustment') OR (
+            charge.source_type = 'charge_adjustment' AND charge.metadata->>'adjustmentKind' = 'class_swap_proration'
+            AND EXISTS (SELECT 1 FROM billing_charge source WHERE source.id=charge.related_charge_id
+              AND source.family_billing_account_id=charge.family_billing_account_id AND source.amount_cents=0
+              AND source.metadata->>'provisionalBillingVoided'='true')
+          ))
           AND GREATEST(
                 0,
                 ABS(charge.amount_cents) - COALESCE(consumed.consumed_cents, 0)
@@ -1298,7 +1303,7 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
           CASE WHEN charge.related_charge_id IS NULL THEN 1 ELSE 0 END,
           charge.created_at,
           charge.id
-        FOR UPDATE OF charge`,
+        ${previewOnly ? '' : 'FOR UPDATE OF charge'}`,
       [accountId],
     )
     const subtotal = dueCharges.reduce((sum, row) => sum + positive(row.remaining_cents), 0)
@@ -1307,7 +1312,9 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
       (sum, row) => sum + Math.abs(Number(row.available_cents) || 0),
       0,
     )
-    const creditCents = Math.min(subtotal, availableCreditCents)
+    const dueCredits = credits.rows.filter(credit=>!credit.service_period_start ||
+      dateOnly(credit.service_period_start).slice(0,7)<=dateOnly(billingMonth).slice(0,7))
+    const creditCents = Math.min(subtotal, dueCredits.reduce((sum,credit)=>sum+Math.abs(Number(credit.available_cents)),0))
     const total = subtotal - creditCents
     const canonicalCollectibleCents = await loadCanonicalCollectibleBalanceCents(client, accountId)
     const fullLedgerTotal = Math.max(0, fullLedgerSubtotal - availableCreditCents)
@@ -1319,6 +1326,19 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
     if (total <= 0) {
       await client.query('COMMIT')
       return { invoice: null, created: false, lines: [] }
+    }
+    if (previewOnly) {
+      let left = creditCents
+      const lines = dueCharges.map(c => ({ billing_charge_id:c.id, description:c.description,
+        service_period_start:c.service_period_start, line_type:'charge', amount_cents:positive(c.remaining_cents) }))
+      for (const credit of dueCredits) {
+        const amount = Math.min(left, Math.abs(Number(credit.available_cents)))
+        if (amount > 0) lines.push({billing_charge_id:credit.id, description:credit.description,
+          line_type:'credit', amount_cents:-amount})
+        left -= amount
+      }
+      await client.query('COMMIT')
+      return { invoice:{total_cents:total,subtotal_cents:subtotal,credit_cents:creditCents}, lines, created:false }
     }
     const inserted = await client.query(
       `INSERT INTO billing_monthly_invoice (
@@ -1340,7 +1360,7 @@ export async function createLocalHouseholdInvoice(client, { accountId, billingMo
       lines.push(line.rows[0])
     }
     let remainingCreditCents = creditCents
-    for (const credit of credits.rows) {
+    for (const credit of dueCredits) {
       if (remainingCreditCents <= 0) break
       const appliedCreditCents = Math.min(
         remainingCreditCents,
@@ -1400,9 +1420,10 @@ export function automaticAttemptAllowed(invoice, {
   if (!policy || policy === 'manual') return true
   const attempts = Number(invoice?.automatic_attempt_count ?? 0)
   const date = facilityDate(now, facilityTimeZone)
-  const window = householdCollectionWindow(date, collectionDay)
+  const window = monthlyInvoiceCollectionWindow(date, collectionDay)
   if (dateOnly(invoice.billing_month)?.slice(0, 7) !== date.slice(0, 7)) return false
-  if (policy === 'initial') return window !== null && attempts === 0
+  if (policy === 'missed_initial') return window === 'missed_initial' && attempts === 0 && !invoice.payment_attempted_at
+  if (policy === 'initial') return window !== null && window !== 'missed_initial' && attempts === 0
   if (policy === 'retry_on_fourth') {
     return window === 'default_retry' && attempts === 1 && ['failed', 'draft', 'open'].includes(invoice?.status)
   }
@@ -1490,7 +1511,7 @@ async function reservePaymentAttempt(pool, invoice, stripe, {
   if (priorFailureConfirmed) values.stripe_payment_intent_id = null
   let saved
   if (automaticAttemptPolicy && automaticAttemptPolicy !== 'manual') {
-    const expectedAttemptCount = automaticAttemptPolicy === 'initial' ? 0 : 1
+    const expectedAttemptCount = automaticAttemptPolicy === 'retry_on_fourth' ? 1 : 0
     const entries = Object.entries(values)
     const columns = entries.map(([key], index) => `${key} = $${index + 3}`).join(', ')
     const result = await pool.query(
@@ -1920,6 +1941,13 @@ async function pushInvoiceToStripe(pool, {
   } catch (error) {
     const paymentIntentId = paymentIntentFromError(error)
     assertBillingConnectionHealthy(pool)
+    if ([error?.decline_code,error?.raw?.decline_code,error?.payment_intent?.last_payment_error?.decline_code].includes('insufficient_funds') ||
+        /insufficient funds/i.test(error?.message ?? '')) {
+      await pool.query(`INSERT INTO billing_collection_hold(family_billing_account_id,billing_month,reason)
+        VALUES($1,$2,'Insufficient funds; staff release required') ON CONFLICT(family_billing_account_id,billing_month)
+        DO UPDATE SET released_at=NULL, reason=excluded.reason,created_at=now()
+        WHERE billing_collection_hold.released_at IS NOT NULL`, [account.id,billingMonth])
+    }
     return markInvoice(pool, invoice.id, {
       status: 'failed',
       ...(paymentIntentId ? { stripe_payment_intent_id: paymentIntentId } : {}),
@@ -1977,13 +2005,14 @@ export async function createHouseholdMonthlyInvoice(pool, {
   migrationAuthorization = null,
   automaticAttemptPolicy = null,
   publishOnly = false,
+  expectedTotalCents = null,
   now = new Date(),
 }) {
   let collectionWindow = null
   if (automaticAttemptPolicy && automaticAttemptPolicy !== 'manual') {
     const today = facilityDate(now, facilityTimeZone)
-    collectionWindow = householdCollectionWindow(today, account?.collection_day)
-    if (!collectionWindow || (automaticAttemptPolicy === 'retry_on_fourth' && collectionWindow !== 'default_retry')
+    collectionWindow = monthlyInvoiceCollectionWindow(today, account?.collection_day)
+    if (!collectionWindow || (collectionWindow === 'missed_initial') !== (automaticAttemptPolicy === 'missed_initial') || (automaticAttemptPolicy === 'retry_on_fourth' && collectionWindow !== 'default_retry')
       || dateOnly(billingMonth)?.slice(0, 7) !== today.slice(0, 7)) {
       return { skipped: 'outside_automatic_collection_window', invoice: null, created: false }
     }
@@ -1995,6 +2024,14 @@ export async function createHouseholdMonthlyInvoice(pool, {
   if (!account?.id || account.household_monthly_billing_enabled !== true) return { skipped: 'not_enabled', invoice: null }
   return withHouseholdMonthlyInvoiceAccountLock(pool, account.id, async (db) => {
     const month = billingMonthStart(billingMonth, facilityTimeZone)
+    if (automaticAttemptPolicy === 'missed_initial' &&
+        !await missedFirstCollection(db, account.id, facilityDate(now,facilityTimeZone), account.collection_day,facilityTimeZone)) {
+      return { skipped:'missed_initial_no_longer_eligible', invoice:null, created:false }
+    }
+    const hold = await db.query(
+      `SELECT reason FROM billing_collection_hold WHERE family_billing_account_id=$1
+         AND billing_month <= $2::date AND released_at IS NULL ORDER BY billing_month LIMIT 1`, [account.id, month])
+    if (hold.rows.length) return { skipped:'staff_collection_hold', invoice:null, created:false }
     await allocateHouseholdPayments(db, { accountId: account.id, actorType: 'system' })
     const stripe = stripeClient === undefined
       ? (stripeEnabled() ? await getStripeClient() : null)
@@ -2041,6 +2078,9 @@ export async function createHouseholdMonthlyInvoice(pool, {
       }
     }
 
+    if (expectedTotalCents != null && Number(local.invoice.total_cents) !== expectedTotalCents) {
+      return { blocked:'invoice_amount_changed', invoice:local.invoice, created:local.created }
+    }
     const resumable = local.invoice.status === 'draft'
       || local.invoice.status === 'open'
       || local.invoice.status === 'payment_method_required'

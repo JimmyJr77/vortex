@@ -2647,7 +2647,9 @@ export async function getStripeOperationsDashboard(pool, {
       LEFT JOIN family f ON f.id = fba.family_id
       LEFT JOIN member payer ON payer.id = fba.payer_member_id
       WHERE a.resolved_at IS NULL
-        AND ($1::bigint IS NULL OR f.facility_id = $1)
+        AND ($1::bigint IS NULL OR f.facility_id = $1 OR (
+          a.family_billing_account_id IS NULL AND a.alert_type='enrollment_billing_gap'
+          AND a.details->>'facilityId' = $1::bigint::text))
       ORDER BY a.created_at DESC LIMIT 100
     `, [scopedFacilityId]),
     pool.query(

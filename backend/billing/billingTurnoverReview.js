@@ -7,7 +7,7 @@ import { isRecurringBillingReviewHold } from './recurringBillingOutcome.js'
 /** Read-only completeness audit, independent of collection/migration ownership.
  * Include empty accounts: a confirmed signup without a subscription is exactly
  * the failure that a subscription-only inventory would miss. */
-export async function reviewBillingTurnover(db, { now = new Date(), accountIds = null } = {}) {
+export async function reviewBillingTurnover(db, { now = new Date(), accountIds = null, billingMonth = null } = {}) {
   const accounts = await db.query(
     `SELECT account.id, account.family_id, account.is_active,
             account.household_monthly_billing_enabled,
@@ -24,8 +24,8 @@ export async function reviewBillingTurnover(db, { now = new Date(), accountIds =
       name: account.family_name, billingMonth: 'unknown', issues: [] }
     try {
       const today = facilityDate(now, account.timezone)
-      const month = Number(today.slice(8, 10)) >= 5
-        ? nextBillingMonth(`${today.slice(0, 7)}-01`) : `${today.slice(0, 7)}-01`
+      const month = billingMonth ?? (Number(today.slice(8, 10)) >= 5
+        ? nextBillingMonth(`${today.slice(0, 7)}-01`) : `${today.slice(0, 7)}-01`)
       row.billingMonth = month
       const pricing = await resolveFamilyEnrollmentPricing(db, { familyId: account.family_id,
         periodKey: month.slice(0, 7), ensureSchema: false, strictPricing: true })

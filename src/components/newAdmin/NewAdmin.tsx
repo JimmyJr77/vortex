@@ -199,7 +199,7 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
         <Suspense fallback={<Loading label="Opening workspace…" />}>
         {access.data && legacy ? <LegacyWorkspaces key={`${legacy.id}-${revision}`} section={legacy.id} access={access.data} threadId={threadId} onThreadOpened={() => setThreadId(null)} maximized={fullscreen} onMaximizedChange={setMessagesMaximized} /> : null}
         {access.data && current?.id === 'dashboard' ? <Dashboard revision={revision} canViewBilling={allowed(access.data, 'billing.view')} onBilling={openBilling} /> : null}
-        {access.data && current?.id === 'accounting' ? <Accounting revision={revision} onBilling={openBilling} workspace={accountingWorkspace} onWorkspaceChange={setAccountingWorkspace} /> : null}
+        {access.data && current?.id === 'accounting' ? <Accounting canManage={allowed(access.data,'billing.manage')} revision={revision} onBilling={openBilling} workspace={accountingWorkspace} onWorkspaceChange={setAccountingWorkspace} /> : null}
         {access.data && current?.id === 'members' ? <Members access={access.data} revision={revision} selectedId={memberId} selectedFamilyId={familyId} onSelectFamily={setFamilyId} onSelect={setMemberId} onBilling={openBilling} /> : null}
         {access.data && current?.id === 'leads' ? <Leads access={access.data} revision={revision} onOpenMember={openMember} /> : null}
         {access.data && current?.id === 'jobApplications' ? <JobApplications revision={revision} /> : null}

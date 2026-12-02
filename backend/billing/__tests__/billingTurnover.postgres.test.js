@@ -1,3 +1,4 @@
+import { missedFirstCollection } from '../householdCollectionSchedule.js'
 import { installSharedAccountRecords } from '../../newAdmin/__tests__/sharedAccountFixture.js'
 import { applyAndSettlePaidCheckoutFulfillment } from '../stripeBilling.js'
 import { assertNoOutstandingAnnualMembershipCharge } from '../annualMembershipChargeGuard.js'
@@ -82,6 +83,65 @@ test('billing turnover PostgreSQL regressions', {skip:!enabled}, async (t) => {
     await db.query(`DROP SCHEMA ${quote(`turnover_${process.pid}_${index}`)} CASCADE`)
   })
   t.after(async () => { await db.end() })
+
+  await t.test('missed custom collection day excludes prior card attempts and early tuition payments', async () => {
+    await db.query(await fs.readFile(new URL('../../migrations/839_recurring_billing_progress.sql',import.meta.url),'utf8'))
+    await db.query("UPDATE family_billing_account SET created_at='2026-11-01' WHERE id=1")
+    const eligible = () => missedFirstCollection(db,1,'2026-12-07',5,'America/New_York')
+    assert.equal(await eligible(),true)
+    await insert('billing_payment_attempt',{family_billing_account_id:1,attempt_type:'charge_saved_card',request_key:'test',
+      status:'failed',amount_cents:5000,created_at:'2026-12-06',expires_at:'2026-12-06'})
+    assert.equal(await eligible(),false)
+    await db.query('DELETE FROM billing_payment_attempt')
+    await charge(1,5000,{service_period_start:'2026-12-01'})
+    await payment(1,5000)
+    await db.query("UPDATE billing_payment SET paid_at='2026-11-26' WHERE id=1")
+    await allocation(1,1,5000)
+    assert.equal(await eligible(),false)
+  })
+
+  await t.test('recovers a proven December renewal and posts January and February exactly once',async()=>{
+    const membershipPaidAt = new Date()
+    const membershipRenewsAt = new Date(membershipPaidAt)
+    membershipRenewsAt.setUTCFullYear(membershipRenewsAt.getUTCFullYear() + 1)
+    await insert('additional_fee', {id:1,facility_id:1,name:'Annual membership',trigger_type:'once_per_year',apply_basis:'per_year'})
+    await insert('additional_fee_redemption', {fee_id:1,member_id:1,amount_cents:8500,
+      satisfied_at:membershipPaidAt,period_key:membershipRenewsAt.toISOString().slice(0,10)})
+    await insert('scheduling_form',{id:1,title:'Monthly class'})
+    await insert('scheduling_signup',{id:1,form_id:1,member_id:1,status:'confirmed',enrollment_start_date:'2026-11-01'})
+    await insert('billing_subscription',{id:1,family_billing_account_id:1,member_id:1,source_type:'scheduling_signup',source_id:'1',
+      description:'Monthly class',monthly_amount_cents:15000,discount_amount_cents:0,net_monthly_cents:15000,
+      status:'active',start_date:'2026-11-01',next_bill_date:null,anchor_day:1,auto_renewal:true})
+    await charge(40,15000,{source_type:'billing_subscription',source_id:'1:2026-12',subscription_id:1,
+      charge_type:'recurring',billing_interval:'month',service_period_start:'2026-12-01',service_period_end:'2026-12-31'})
+    const pricingResolver=async()=>({lines:[{signupId:1,subscriptionId:1,memberId:1,grossCents:15000,discountCents:0,netCents:15000}]})
+    for(const [period,day] of [['2026-12-01','2026-12-02'],['2027-01-01','2026-12-05'],['2027-02-01','2027-01-05']]){
+      for(let replay=0;replay<2;replay++){
+        const outcome=await reconcileCanonicalRecurringChargesForMonth(db,{accountId:1,billingMonth:period,facilityTimeZone:'America/New_York',
+          now:new Date(day+'T12:00:00Z'),apply:true,recurringRun:true,allowEarlyPosting:true,pricingResolver})
+        assert.equal(outcome.verified,true)
+      }
+    }
+    assert.deepEqual((await db.query('SELECT service_period_end::text AS d FROM billing_charge ORDER BY d')).rows.map(r=>r.d),
+      ['2026-12-31','2027-01-31','2027-02-28'])
+    assert.equal((await db.query('SELECT next_bill_date::text AS d FROM billing_subscription')).rows[0].d,'2027-03-01')
+  })
+
+  await t.test('transfer credit on a voided source reduces both preview and actual invoice and a hold prevents reservation',async()=>{
+    await charge(1,0,{metadata:{provisionalBillingVoided:true}})
+    await charge(2,15000,{service_period_start:'2026-12-01'})
+    await charge(3,-12750,{source_type:'charge_adjustment',related_charge_id:1,service_period_start:'2026-12-01',
+      metadata:{adjustmentKind:'class_swap_proration'}})
+    const options={accountId:1,billingMonth:'2026-12-01'}
+    const preview=await createLocalHouseholdInvoice(db,{...options,previewOnly:true})
+    assert.equal(preview.invoice.total_cents,2250)
+    assert.equal((await db.query('SELECT count(*)::int AS count FROM billing_monthly_invoice')).rows[0].count,0)
+    const actual=await createLocalHouseholdInvoice(db,options)
+    assert.equal(actual.invoice.total_cents,2250)
+    await db.query(await fs.readFile(new URL('../../migrations/886_billing_collection_holds.sql',import.meta.url),'utf8'))
+    await db.query("INSERT INTO billing_collection_hold(family_billing_account_id,billing_month,reason) VALUES(1,'2026-12-01','Wait for staff')")
+    await assert.rejects(db.query('UPDATE billing_monthly_invoice SET payment_attempted_at=now() WHERE id=$1',[actual.invoice.id]),/on hold/)
+  })
 
   await t.test('billing day defaults to the first and a scoped admin can change it with an audit record', async () => {
     const readDay = async () => (await db.query('SELECT collection_day FROM family_billing_account WHERE id = 1')).rows[0].collection_day

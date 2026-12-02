@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -158,6 +159,7 @@ async function createPrerequisiteSchema(client) {
     );
 
     CREATE TABLE billing_charge (
+      service_period_start date,
       id BIGSERIAL PRIMARY KEY,
       family_billing_account_id BIGINT,
       amount_cents INTEGER NOT NULL DEFAULT 0,
@@ -336,6 +338,7 @@ test('deploy migrations dry-run, apply once, become a no-op, and reject checksum
 
     await resetPublicSchema(client)
     await createPrerequisiteSchema(client)
+    await client.query(await readFile(new URL('../../migrations/230_stripe_operations.sql', import.meta.url), 'utf8'))
     await client.query(
       `INSERT INTO billing_payment (amount_cents, external_status)
        VALUES (100, NULL), (200, 'recorded'), (300, 'failed')`,
