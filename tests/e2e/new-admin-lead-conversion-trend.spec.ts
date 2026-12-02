@@ -53,7 +53,7 @@ test('dashboard opens with lead timeline, selectable breakdowns, bar graph and e
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(table).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: '/private/tmp/vortex-lead-conversions-mobile.png' })
+  await page.screenshot({ path: test.info().outputPath('lead-conversions-mobile.png') })
   expect(errors).toEqual([])
 })
 
@@ -74,7 +74,7 @@ test('date controls request daily and weekly data and can reset the range', asyn
   await panel.getByRole('button', { name: 'Last 12 months' }).click()
   await expect(panel.getByLabel('From', { exact: true })).toHaveValue('2025-11-28')
   await page.setViewportSize({ width: 1280, height: 900 })
-  await page.screenshot({ path: '/private/tmp/vortex-lead-conversions-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('lead-conversions-desktop.png') })
   expect(errors).toEqual([])
 })
 
