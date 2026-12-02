@@ -5,7 +5,7 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
-    "prestart": "npm run migrate:deploy",
+    "prestart": "npm run migrate:deploy && node scripts/verify-daily-report.mjs --render-web-only",
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test",
