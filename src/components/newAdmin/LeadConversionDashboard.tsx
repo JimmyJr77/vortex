@@ -28,7 +28,7 @@ const seriesValue = (counts: Counts, key: Measure) => {
   if (value == null) return key === 'conversionRate' && counts.totalLeads === 0 ? '—' : 'Unavailable'
   return key === 'conversionRate' ? `${value.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%` : value.toLocaleString()
 }
-const dashed = (key: Measure) => key === 'conversions' || key === 'conversionRate' ? '6 4' : undefined
+const dashed = (key: Measure) => key === 'conversionRate' ? '6 4' : undefined
 
 function SeriesSwatch({ series }: { series: Series }) {
   return <svg aria-hidden="true" width={40} height={18} className="shrink-0">
@@ -70,7 +70,7 @@ export default function LeadConversionDashboard({ revision }: { revision: number
   return <section aria-label="Leads & conversions" className="mb-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
       <div><p className="text-xs font-bold uppercase tracking-widest text-red-700">Lead activity & membership growth</p><h2 className="mt-1 text-2xl font-bold">Leads &amp; conversions</h2>
-        <p className="mt-2 max-w-3xl text-sm text-slate-600">Track unique family leads and their conversion rate alongside each family’s first annual membership purchase.</p></div>
+        <p className="mt-2 max-w-3xl text-sm text-slate-600">Track unique family leads and conversions credited to when each family first reached out.</p></div>
       <div role="group" aria-label="Lead conversion view" className="flex flex-wrap rounded-xl bg-slate-100 p-1">
         {VIEWS.map(option => <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}
           className={`rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-red-600 ${view === option ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{option}</button>)}
@@ -88,22 +88,22 @@ export default function LeadConversionDashboard({ revision }: { revision: number
     {data ? <>
       <p className="mt-3 text-xs text-slate-500">{dayLabel(data.start)} – {dayLabel(data.end)} · {data.timezone} · Weeks start Monday</p>
       <div className="mt-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {SERIES.filter(series => series.key !== 'conversionRate').map(series => <div key={series.key} className="rounded-xl border border-slate-200 p-4"><p className="text-sm text-slate-600">{series.label}</p><p className="mt-1 text-3xl font-bold tabular-nums" style={{ color: series.color }}>{seriesValue(data.totals, series.key)}</p>{series.key === 'directSignups' ? <p className="mt-1 text-xs text-slate-500">Included in conversions</p> : series.key === 'totalLeads' ? <p className="mt-1 text-xs text-slate-500">Each family counted once</p> : series.key === 'inquiries' ? <p className="mt-1 text-xs text-slate-500">Includes trial-only and drop-in-only leads</p> : null}</div>)}
+        {SERIES.filter(series => series.key !== 'conversionRate').map(series => <div key={series.key} className="rounded-xl border border-slate-200 p-4"><p className="text-sm text-slate-600">{series.label}</p><p className="mt-1 text-3xl font-bold tabular-nums" style={{ color: series.color }}>{seriesValue(data.totals, series.key)}</p>{series.key === 'directSignups' ? <p className="mt-1 text-xs text-slate-500">No prior inquiry, trial or drop-in · Included in conversions</p> : series.key === 'totalLeads' ? <p className="mt-1 text-xs text-slate-500">Each family counted once</p> : series.key === 'inquiries' ? <p className="mt-1 text-xs text-slate-500">Includes trial-only and drop-in-only leads</p> : null}</div>)}
         <div role="group" aria-label="Conversion rate" className="rounded-xl border border-slate-200 p-4">
           <p className="text-sm text-slate-600">Conversion rate</p>
           <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-700">{seriesValue(data.totals, 'conversionRate')}</p>
           <p className="mt-1 text-xs text-slate-500">{totalLeads == null || data.totals.convertedLeads == null ? 'Lead conversion totals are unavailable.' : `${data.totals.convertedLeads.toLocaleString()} converted leads ÷ ${totalLeads.toLocaleString()} total leads`}</p>
-          <p className="mt-1 text-xs text-slate-500">Leads first recorded in this range who signed up by {dayLabel(data.end)}</p>
+          <p className="mt-1 text-xs text-slate-500">Leads first recorded in this range who signed up by {dayLabel(data.today)}</p>
           {totalLeads === 0 ? <p className="mt-1 text-xs text-slate-500">No new leads in this range.</p> : null}
         </div>
       </div>
-      <p className="mt-4 text-xs text-slate-600">Total leads combines inquiries, free trials, non-member drop-ins and direct sign-ups. Each family counts once. Conversion rate follows those same leads through {dayLabel(data.end)}.</p>
+      <p className="mt-4 text-xs text-slate-600">Total leads combines inquiries, free trials, non-member drop-ins and direct sign-ups. Each family counts once. Conversions are credited to the first lead date, with sign-ups counted through {dayLabel(data.today)}.</p>
       <fieldset className="mt-5"><legend className="mb-2 text-sm font-semibold">Show on chart or table</legend><div className="flex flex-wrap gap-x-5 gap-y-3">
         {SERIES.map(series => <label key={series.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selected.includes(series.key)} onChange={event => setSelected(current => event.target.checked ? [...current, series.key] : current.filter(key => key !== series.key))} className="h-4 w-4 accent-red-700" /><SeriesSwatch series={series} /><span className="text-slate-700">{series.label}</span></label>)}
       </div></fieldset>
       {view !== 'Table' && visible.length ? <p className="mt-3 text-xs text-slate-500">{visible.some(series => series.key !== 'conversionRate') ? 'Left axis: families (count).' : ''}{selected.includes('conversionRate') ? ' Right axis: conversion rate (0–100%).' : ''}</p> : null}
       {!visible.length ? <p className="py-12 text-center text-sm text-slate-500">Select at least one series to display.</p> : view === 'Table' ? <div className="mt-5 overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-sm">
-        <caption className="sr-only">Lead activity and first annual membership purchases by period</caption>
+        <caption className="sr-only">Lead activity and conversions credited to the first lead period</caption>
         <thead className="border-b text-xs text-slate-500"><tr><th scope="col" className="px-3 py-3">Period</th>{visible.map(series => <th scope="col" className="px-3 py-3 text-right" key={series.key}>{series.label}</th>)}</tr></thead>
         <tbody className="divide-y divide-slate-100">{data.buckets.map(row => <tr key={row.key}><th scope="row" className="px-3 py-3 font-semibold">{dayLabel(row.start)}{row.end !== row.start ? ` – ${dayLabel(row.end)}` : ''}</th>{visible.map(series => <td key={series.key} className="px-3 py-3 text-right tabular-nums">{seriesValue(row, series.key)}</td>)}</tr>)}</tbody>
         <tfoot className="border-t font-bold"><tr><th scope="row" className="px-3 py-3">Total</th>{visible.map(series => <td key={series.key} className="px-3 py-3 text-right">{seriesValue(data.totals, series.key)}</td>)}</tr></tfoot>
@@ -121,13 +121,13 @@ export default function LeadConversionDashboard({ revision }: { revision: number
       </div>}
       {Object.values(data.totals).every(value => value == null || value === 0) ? <p className="mt-4 text-sm text-slate-500">No recorded lead or conversion activity in this date range.</p> : null}
       <details className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-600"><summary className="cursor-pointer font-semibold">How these numbers are counted</summary>
-        <ul className="mt-3 list-disc space-y-2 pl-5"><li>Conversions count each family’s first recorded annual membership purchase once. Renewals and additional siblings do not add conversions. Expired memberships remain in history.</li>
-          <li>Inquiries count each family once at its first inquiry, free trial or non-member drop-in. An inquiry followed by a trial or drop-in remains one inquiry; a trial or drop-in without an inquiry also supplies one inquiry.</li>
+        <ul className="mt-3 list-disc space-y-2 pl-5"><li>Conversions count each family’s first recorded annual membership purchase once and credit it to the family’s first inquiry, trial request or drop-in request. A November inquiry followed by a December sign-up counts as a November conversion. Renewals and additional siblings do not add conversions; a direct sign-up uses the purchase date as its first lead date.</li>
+          <li>Inquiries count each family once at its first inquiry, trial request or drop-in request before signing up. An inquiry followed by a trial or drop-in remains one inquiry; a booking request without an inquiry also supplies one inquiry, including requests later canceled or left pending.</li>
           <li>Free trials and non-member drop-ins show each family’s first confirmed or attended booking of that type, on the date booked. Cancelled and pending bookings are excluded. Non-member status is checked for the class date. These breakdowns can overlap; they are not added together to calculate total leads.</li>
-          <li>Direct sign-ups are conversions without an earlier linked lead or qualifying booking through the purchase date. They are a subset of conversions. Activity series can overlap and count different events; adding them together does not give a unique lead total.</li>
-          <li>Total leads count each family on its first recorded inquiry, qualifying booking or annual purchase, including direct sign-ups. Family links and email addresses associated with just one family combine repeat contacts and bookings. Unlinked contacts with the same email count once; contacts without a family or email remain separate.</li>
-          <li>Conversion rate is converted leads ÷ total leads, from 0% to 100%. Each day, week or month follows the families first recorded in that period and counts how many purchased their first annual membership by the selected Through date. An inquiry → trial → sign-up is one lead and one converted lead (100%). No leads means no rate.</li>
-          <li>The Conversions series shows purchases on the purchase date. A family that inquires in one month and purchases in the next contributes to the earlier month’s lead conversion rate and the later month’s Conversions count. The total rate uses all converted leads ÷ all leads, rather than averaging period percentages.</li>
+          <li>Direct sign-ups count families whose first annual membership purchase happened before any recorded inquiry, trial request or drop-in booking from that family. This checks all recorded history, including canceled or pending requests and contacts before the selected date range. Contact after the purchase does not change a direct sign-up. Direct sign-ups are included in conversions.</li>
+          <li>Total leads count each family on its first recorded inquiry, booking request or annual purchase, including direct sign-ups. Family links and email addresses associated with just one family combine repeat contacts and bookings. Unlinked contacts with the same email count once; contacts without a family or email remain separate.</li>
+          <li>Conversion rate is converted leads ÷ total leads, from 0% to 100%. Each day, week or month follows the families first recorded in that period and counts how many purchased their first annual membership as of today, including sign-ups after the selected Through date. An inquiry → trial → sign-up is one lead and one converted lead (100%). No leads means no rate.</li>
+          <li>The From and Through dates select when families first became leads. Later sign-ups update the original lead period’s conversions and conversion rate. The total rate uses all converted leads ÷ all leads, rather than averaging period percentages.</li>
           <li>Dates use the facility’s timezone. Only recorded history and verified family links are used; missing historical records can limit attribution.</li></ul>
       </details>
     </> : null}

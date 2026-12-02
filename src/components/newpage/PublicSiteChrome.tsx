@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUpRight, CalendarDays, Menu, X } from 'lucide-react'
 import { BUSINESS_NAP, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
 import { TRIAL_NAVIGATION_ANCHOR } from '../../config/publicCatalog'
+import guideIndex from '../../config/publicGuideIndex.json'
 import { useSiteHeaderHeight } from '../../hooks/useSiteHeaderHeight'
 import PublicBrandImage from './PublicBrandImage'
 import PublicNavigationLinks from './PublicNavigationLinks'
@@ -92,7 +93,7 @@ export function PublicSiteFooter() {
     <div className="np-footer-main">
       <div><PublicBrand footer /><p>Gymnastics. Athletic development.<br />Built for more.</p></div>
       <div><span className="np-footer-label">COME TRAIN WITH US</span><Link to="/gymnastics">Youth gymnastics</Link><Link to="/fit-and-flip">Fit &amp; Flip youth training</Link><Link to="/adult-gymnastics">Adult gymnastics</Link><a href={`tel:${TEAM_PHONE_E164}`}>{TEAM_PHONE}</a><a href={`mailto:${TEAM_EMAIL}`}>{TEAM_EMAIL}</a></div>
-      <div><span className="np-footer-label">STAY CONNECTED</span><a href={SOCIAL_PROFILES[0]} target="_blank" rel="noreferrer">Instagram <ArrowUpRight size={14} /></a><a href={SOCIAL_PROFILES[2]} target="_blank" rel="noreferrer">YouTube <ArrowUpRight size={14} /></a></div>
+      <div><span className="np-footer-label">STAY CONNECTED</span><Link to={guideIndex.path} data-analytics-cta="training_guides" data-analytics-section="footer">Vortex Training Blog</Link><a href={SOCIAL_PROFILES[0]} target="_blank" rel="noreferrer">Instagram <ArrowUpRight size={14} /></a><a href={SOCIAL_PROFILES[2]} target="_blank" rel="noreferrer">YouTube <ArrowUpRight size={14} /></a></div>
       <Link className="np-back-top" to="/">Back to home <ArrowUpRight size={17} /></Link>
     </div>
     <div className="np-footer-bottom"><span>© {new Date().getFullYear()} {BUSINESS_NAP.name}</span><div><Link to="/privacy-policy">Privacy</Link><Link to="/terms-of-service">Terms</Link></div></div>

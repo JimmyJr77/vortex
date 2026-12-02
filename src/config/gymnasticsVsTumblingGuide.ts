@@ -9,7 +9,7 @@ export const GYMNASTICS_VS_TUMBLING_GUIDE = {
   title: 'Gymnastics vs. Tumbling for Kids in Bowie, MD | Vortex',
   heading: 'Gymnastics vs. tumbling for kids',
   description:
-    'Compare gymnastics and tumbling classes near Bowie, MD. See how Vortex teaches floor tumbling, which skills beginners practice, and how to try a class.',
+    'Learn the difference between gymnastics and tumbling, see how Vortex teaches skills in Bowie, MD, and choose a trial or ask about class placement.',
   image: searchPhotos.tumbling,
   imageSrcSet: tumblingImageSrcSet,
   imageAvifSrcSet: '/tramp-tumble-hero-768.avif 768w, /tramp-tumble-hero-1080.avif 1080w, /tramp-tumble-hero-1600.avif 1600w',

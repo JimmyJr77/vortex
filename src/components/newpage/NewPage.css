@@ -276,6 +276,15 @@
   color: var(--np-red);
   font-size: 15px;
 }
+.np-sport-item {
+  display: inline-flex;
+  align-items: center;
+  gap: inherit;
+  white-space: nowrap;
+}
+.np-sport-strip .np-sport-start {
+  display: none;
+}
 .np-sport-strip>a {
   color: var(--np-muted);
 }
@@ -1275,6 +1284,10 @@
   }
 }
 @media(max-width:620px) {
+  .np-sport-strip .np-sport-start {
+    display: inline;
+  }
+
   #programs .np-section-heading>p {
     font-size: clamp(11px, 3.8vw, 14px);
   }

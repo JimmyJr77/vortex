@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { buildBillingDashboard } from '../../backend/newAdmin/billingDashboardMetrics.js'
+import { buildEnrollmentTrend } from '../../backend/newAdmin/enrollmentTrend.js'
 import { summarizeMonths, summarizeQuarters, summarizeLossRates, acquisitionMetrics } from '../../backend/newAdmin/enrollmentMetrics.js'
 import type { ClassLoadBreakdown } from '../../src/components/newAdmin/enrollmentTypes'
 
@@ -36,7 +37,8 @@ async function prepare(page: Page, { permission = true, failure = false, empty =
     localStorage.setItem('vortex_admin_portal', 'new-admin')
   })
   await page.route('**/api/**', route => {
-    const path = new URL(route.request().url()).pathname
+    const url = new URL(route.request().url())
+    const path = url.pathname
     requests.push(path)
     let data: unknown = []
     if (path === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: permission ? ['members.view',...(financial ? ['billing.view'] : []),...(editable ? ['marketing.manage'] : [])] : ['classes.view'], roles: ['ADMIN'], user: { id: 1 } }
@@ -65,6 +67,18 @@ async function prepare(page: Page, { permission = true, failure = false, empty =
       if (failure) { failure = false; return route.fulfill({ status: 503, json: { success: false, message: 'Enrollment history is temporarily unavailable.' } }) }
       data = empty ? { ...buildData(), quarters:summarizeQuarters(trend.asOf, []), studentQuarters:summarizeQuarters(trend.asOf, []), summary:summarizeMonths([]), studentSummary:summarizeLossRates([]), coverageStart: null, months: trend.months.map(row => ({ ...row, totalFamilies: null, openingFamilies: null, newFamilies: null, canceledFamilies: null, lostFamilies: null, lossRate: null })) } : buildData()
       if (legacy) { data = trend; legacy = false }
+      if (url.searchParams.has('start')) {
+        const start = url.searchParams.get('start')!, end = url.searchParams.get('end')!
+        try {
+          data = buildEnrollmentTrend({ today: trend.asOf, start, end, live: [
+            { id: 1, family_id: 1, member_id: 10, start_date: '2025-12-01', status: 'confirmed' },
+            { id: 2, family_id: 2, member_id: 20, start_date: '2026-01-01', status: 'confirmed' },
+            { id: 3, family_id: 2, member_id: 21, start_date: '2026-02-01', status: 'confirmed' },
+          ] })
+        } catch (error) {
+          return route.fulfill({ status: 400, json: { success: false, message: (error as Error).message } })
+        }
+      }
     }
     if (path.includes('/marketing-spend/')) {
       if (saveFailure) {saveFailure=false; return route.fulfill({status:503,json:{success:false,message:'Unable to save spending.'}})}
@@ -79,6 +93,73 @@ async function prepare(page: Page, { permission = true, failure = false, empty =
   if (permission) await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Dashboard', exact: true }).click()
   return { requests, errors }
 }
+
+test('enrollment dates update student and family charts, tables and growth across years', async ({ page }) => {
+  const { errors } = await prepare(page)
+  let chart = page.getByRole('group', { name: 'Family enrollment trend', exact: true })
+  await chart.getByRole('button', { name: 'Students', exact: true }).click()
+  chart = page.getByRole('group', { name: 'Student enrollment trend', exact: true })
+  await chart.getByRole('button', { name: 'Total', exact: true }).click()
+  const dates = chart.getByRole('form', { name: 'Enrollment trend dates' })
+  await dates.getByLabel('From month').fill('2025-12')
+  await dates.getByLabel('Through month').fill('2026-02')
+  const request = page.waitForRequest(req => req.url().includes('/enrollment-trend?start=2025-12&end=2026-02'))
+  await dates.getByRole('button', { name: 'Apply dates' }).click()
+  await request
+  await expect(chart.locator('.recharts-line')).toHaveCount(2)
+  await expect(chart.getByRole('article', { name: 'Average monthly growth' })).toContainText('+1.0')
+  await expect(chart.getByRole('article', { name: 'Total current students' })).toContainText('30')
+  await expect(chart.getByRole('heading')).toHaveText('Student enrollment trend · 2025–2026')
+  await chart.getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(chart.getByRole('row')).toHaveCount(4)
+  await expect(chart.getByRole('rowheader')).toHaveText(['Dec 2025', 'Jan 2026', 'Feb 2026'])
+  await expect(chart.getByRole('cell')).toHaveText(['1', '1.0', '2', '2.0', '3', '3.0'])
+  await chart.getByRole('button', { name: 'Delta', exact: true }).click()
+  await expect(chart.getByRole('row', { name: /^Jan 2026/ }).getByRole('cell')).toHaveText(['1', '1', '0', '0', '0.0%'])
+  await chart.getByRole('button', { name: 'Families', exact: true }).click()
+  chart = page.getByRole('group', { name: 'Family enrollment trend', exact: true })
+  await expect(chart.getByRole('rowheader')).toHaveText(['Dec 2025', 'Jan 2026', 'Feb 2026'])
+  await chart.getByRole('button', { name: 'Bar graph', exact: true }).click()
+  await expect(chart.locator('.recharts-bar')).toHaveCount(2)
+  await expect(chart.getByText('Dec 2025', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (process.env.ENROLLMENT_SCREENSHOTS) await chart.screenshot({ path: process.env.ENROLLMENT_SCREENSHOTS + '/enrollment-date-controls-mobile.png' })
+  await chart.getByRole('button', { name: 'Year to date' }).click()
+  await chart.getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(chart.getByRole('row')).toHaveCount(12)
+  await expect(chart.getByLabel('From month')).toHaveValue('2026-01')
+  expect(errors).toEqual([])
+})
+
+test('enrollment dates validate ranges, recover from errors and show unavailable history', async ({ page }) => {
+  const { requests, errors } = await prepare(page)
+  const chart = page.getByRole('group', { name: 'Family enrollment trend', exact: true })
+  const dates = chart.getByRole('form', { name: 'Enrollment trend dates' })
+  await dates.getByLabel('From month').fill('2026-09')
+  await dates.getByLabel('Through month').fill('2026-03')
+  await dates.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(chart.getByRole('alert')).toContainText('The start month must be on or before the end month.')
+  expect(requests.filter(path => path.endsWith('/enrollment-trend'))).toHaveLength(1)
+  await dates.getByLabel('From month').fill('2010-01')
+  await dates.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(chart.getByRole('alert')).toContainText('Choose a date range of 10 years or less.')
+  await dates.getByLabel('From month').fill('2024-01')
+  await dates.getByLabel('Through month').fill('2024-02')
+  await dates.getByRole('button', { name: 'Apply dates' }).click()
+  await expect(chart.getByText('No enrollment history is available for this date range.')).toBeVisible()
+  await dates.getByLabel('From month').fill('2026-11')
+  await dates.getByLabel('Through month').fill('2026-11')
+  await dates.getByRole('button', { name: 'Apply dates' }).click()
+  await chart.getByRole('button', { name: 'Table', exact: true }).click()
+  await expect(chart.getByRole('rowheader')).toHaveText(['Nov (partial)'])
+  await dates.getByLabel('From month').fill('2026-12')
+  await dates.getByLabel('Through month').fill('2026-12')
+  expect(await dates.getByLabel('Through month').evaluate((element: HTMLInputElement) => element.validity.rangeOverflow)).toBe(true)
+  await dates.getByRole('button', { name: 'Year to date' }).click()
+  await expect(chart.getByRole('row')).toHaveCount(12)
+  expect(errors).toEqual([])
+})
 
 test('current class signups show averages and student counts by number of classes', async ({ page }) => {
   const { requests, errors } = await prepare(page, {

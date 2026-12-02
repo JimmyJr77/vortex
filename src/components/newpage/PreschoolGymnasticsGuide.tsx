@@ -21,6 +21,14 @@ export default function PreschoolGymnasticsGuide() {
               with their group.
             </p>
             <GuideByline datePublished={PRESCHOOL_GYMNASTICS_GUIDE.datePublished} dateModified={PRESCHOOL_GYMNASTICS_GUIDE.dateModified} />
+            <div className="athletic-guide-actions">
+              <Link className="np-button" to="/gymnastics#first-visit" data-analytics-cta="guide_start_training" data-analytics-section="preschool_gymnastics_guide">
+                Find a Vortex preschool trial <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className="athletic-guide-trial" to="/gymnastics#preschool" data-analytics-cta="guide_explore_program" data-analytics-section="preschool_gymnastics_guide">
+                See Dirt Devils and Twisters
+              </Link>
+            </div>
           </div>
           <img
             className="athletic-guide-image"
@@ -49,11 +57,10 @@ export default function PreschoolGymnasticsGuide() {
         <section id="gymnastics-before-age-2">
           <h2>Parent-and-child gymnastics before age 2</h2>
           <p>
-            Dirt Devils at Vortex starts at age 2. For younger toddlers, Prince George’s County offers
-            One, Two &amp; You from 18 months at Fairland Sports Complex in Laurel. One adult participates
-            with each child. Check the current session’s age rules and dates before registering.{' '}
-            <a href="https://www.pgparks.com/your-guide">Find One, Two &amp; You in the county’s class guide</a> ·{' '}
-            <a href="https://www.pgparks.com/facilities/fairland-aquatic-center">See the Fairland location</a>
+            Vortex’s Dirt Devils classes start at age 2. If your child is younger, use this guide to learn
+            what they’ll practice when they reach the starting age. A caregiver joins ages 2–3 on the floor,
+            and children must be potty trained for a trial.{' '}
+            <Link to="/gymnastics#preschool">See Vortex’s preschool age groups and class format</Link>.
           </p>
         </section>
 
@@ -124,7 +131,7 @@ export default function PreschoolGymnasticsGuide() {
         </section>
 
         <aside className="athletic-guide-next" aria-labelledby="preschool-gymnastics-next">
-          <h2 id="preschool-gymnastics-next">Plan your first class in Bowie</h2>
+          <h2 id="preschool-gymnastics-next">Plan your first preschool class at Vortex</h2>
           <p>
             Use your child’s age on the day they’ll attend the Vortex trial. If they’ll be 4 that day,
             look for <Link to="/gymnastics#preschool">Twisters</Link>. Children must be potty trained for a

@@ -1,4 +1,4 @@
-import { id } from './common.js'
+import { id, inputError } from './common.js'
 import { withFamilyRead } from './familyWorkspace.js'
 import { summarizeMonths, summarizeQuarters, summarizeLossRates, summarizeCurrent, acquisitionMetrics } from './enrollmentMetrics.js'
 
@@ -15,9 +15,18 @@ const earliest = values => values.filter(Boolean).sort()[0] ?? null
 
 // All classes and siblings share one family timeline. Intervals are [start,end):
 // a first-of-month cancellation belongs to that month's opening cohort.
-export function buildEnrollmentTrend({ historical = [], live = [], events = [], classes = [], subscriptions = null, spending = null, today, population = 'families' } = {}, now = new Date()) {
+export function buildEnrollmentTrend({ historical = [], live = [], events = [], classes = [], subscriptions = null, spending = null, today, population = 'families', start, end } = {}, now = new Date()) {
   today ||= new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   const year = Number(today.slice(0, 4))
+  start ??= `${year}-01`
+  end ??= today.slice(0, 7)
+  const validMonth = value => typeof value === 'string' && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value)
+  if (!validMonth(start) || !validMonth(end)) throw inputError('Choose valid start and end months (YYYY-MM).')
+  if (start > end) throw inputError('The start month must be on or before the end month.')
+  if (end > today.slice(0, 7)) throw inputError('The end month cannot be in the future.')
+  const monthIndex = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7)) - 1
+  const selectedMonthCount = monthIndex(end) - monthIndex(start) + 1
+  if (selectedMonthCount > 120) throw inputError('Choose a date range of 10 years or less.')
   const entity = row => population === 'students' ? row.member_id : row.family_id
   const bySignup = new Map()
   for (const event of events) {
@@ -144,14 +153,14 @@ export function buildEnrollmentTrend({ historical = [], live = [], events = [], 
     if (!monthsByKey.has(start)) monthsByKey.set(start, makeMonth(start))
     return monthsByKey.get(start)
   }
-  const months = Array.from({ length: monthNumber }, (_, index) => monthAt(index))
+  const months = Array.from({ length: selectedMonthCount }, (_, index) => monthAt(monthIndex(start) - year * 12 + index))
   const rollingMonths = Array.from({ length: 12 }, (_, index) => monthAt(monthNumber - 13 + index))
   const quarterHistoryLength = 13 + (monthNumber - 1) % 3
   const quarterMonths = Array.from({ length: quarterHistoryLength }, (_, index) => monthAt(monthNumber - quarterHistoryLength + index))
   const quarters = summarizeQuarters(today, quarterMonths)
   const summary = summarizeMonths(rollingMonths)
   const current = summarizeCurrent(activeLive, classes, today, subscriptions)
-  const acquisition = spending == null ? null : acquisitionMetrics([...rollingMonths, months.at(-1)], spending, current, summary)
+  const acquisition = spending == null ? null : acquisitionMetrics([...rollingMonths, monthAt(monthNumber - 1)], spending, current, summary)
   const periodNote = 'New enrollment, cancellation and loss rate cards use the same calendar quarters. The current quarter includes the current month to date; the previous four full quarters exclude the current quarter. Loss rate cards show the arithmetic average of monthly rates with a known, nonzero starting population. Totals and averages use recorded months only.'
   const notes = [
     'New families are counted once, at their first recorded enrollment start across Jackrabbit and Vortex. Siblings, additional classes, class transfers and returning families are not new families. Trials, inquiries, waitlists and future starts are excluded.',
@@ -165,7 +174,7 @@ export function buildEnrollmentTrend({ historical = [], live = [], events = [], 
   if (excludedRecords) notes.push(`${excludedRecords} enrollments explicitly marked as tests or enrollment errors are excluded.`)
   let studentMonths, studentNotes, studentSummary, studentQuarters
   if (population === 'families') {
-    const student = buildEnrollmentTrend({ historical, live, events, today, population: 'students' }, now)
+    const student = buildEnrollmentTrend({ historical, live, events, today, population: 'students', start, end }, now)
     studentMonths = student.months.map(({ openingFamilies, totalFamilies, newFamilies, canceledFamilies, lostFamilies, ...month }) => ({
       ...month, openingStudents: openingFamilies, totalStudents: totalFamilies, newStudents: newFamilies, canceledStudents: canceledFamilies, lostStudents: lostFamilies,
     }))
@@ -178,12 +187,12 @@ export function buildEnrollmentTrend({ historical = [], live = [], events = [], 
       'Imported records without a resolved student are excluded. Open imported records bridge only to the same student’s first Vortex enrollment; otherwise they stop at the history cutoff without an invented cancellation.',
     ]
   }
-  return { year, asOf: today, months, studentMonths, studentNotes, studentSummary, studentQuarters, quarters, rollingMonths, summary, current, acquisition, notes, coverageStart, historyThrough, excludedRecords, undatedCancellations, unresolvedRecords }
+  return { year, start, end, asOf: today, months, studentMonths, studentNotes, studentSummary, studentQuarters, quarters, rollingMonths, summary, current, acquisition, notes, coverageStart, historyThrough, excludedRecords, undatedCancellations, unresolvedRecords }
 }
 
 // One bulk query over the local unified dataset, in a database-enforced read-only
 // snapshot. Never contacts Jackrabbit/Stripe or invokes billing reconciliation.
-export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { canViewFinancial = false } = {}) {
+export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { canViewFinancial = false, start, end } = {}) {
   return withFamilyRead(pool, async db => {
     const result = await db.query(`/* new-admin:enrollment-trend */
       SELECT ($2::timestamptz AT TIME ZONE COALESCE(NULLIF(loc.timezone,''),'America/New_York'))::date::text AS today,
@@ -223,7 +232,7 @@ export async function loadEnrollmentTrend(pool, facilityId, now = new Date(), { 
         AND ms.month <= (date_trunc('month',$2::timestamptz AT TIME ZONE loc.timezone))::date),'[]')` : 'NULL'} AS spending
       FROM facility loc WHERE loc.id=$1`, [id(facilityId, 'facility'), now.toISOString()])
     const row = result.rows[0] ?? {}, records = row.enrollments ?? []
-    return buildEnrollmentTrend({ today: row.today, events: row.events, classes: row.classes, subscriptions: row.subscriptions, spending: row.spending,
+    return buildEnrollmentTrend({ start, end, today: row.today, events: row.events, classes: row.classes, subscriptions: row.subscriptions, spending: row.spending,
       live: records.filter(record => !record.historical_only),
       historical: records.filter(record => record.historical_only).map(record => ({ ...record, end_date: record.cancel_date })),
     }, now)

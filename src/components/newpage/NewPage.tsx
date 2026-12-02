@@ -15,6 +15,7 @@ import { GYMNASTICS_VS_TUMBLING_GUIDE } from '../../config/gymnasticsVsTumblingG
 import { PRESCHOOL_GYMNASTICS_GUIDE } from '../../config/preschoolGymnasticsGuide'
 import { TRIAL_NAVIGATION_ANCHOR } from '../../config/publicCatalog'
 import { PUBLIC_PROGRAMS } from '../../config/publicPrograms'
+import guideIndex from '../../config/publicGuideIndex.json'
 import searchPhotos from '../../config/publicSearchPhotos.json'
 import trainingFilm from '../../config/publicTrainingVideo.json'
 import { RETURNING_TO_GYMNASTICS_GUIDE } from '../../config/returningToGymnasticsGuide'
@@ -84,7 +85,7 @@ const startingClasses = [
     shortName: 'Preschool gymnastics',
     name: 'Toddler and preschool gymnastics',
     detail: 'Ages 2–3 join a caregiver in Dirt Devils and must be potty trained for a trial. Ages 4–5 learn balance and basic gymnastics shapes in Twisters.',
-    href: '/gymnastics#preschool',
+    href: '/gymnastics#youth-gymnastics-schedule',
     analyticsKey: 'explore_preschool_gymnastics',
     guide: {
       href: PRESCHOOL_GYMNASTICS_GUIDE.path,
@@ -97,7 +98,7 @@ const startingClasses = [
     shortName: 'Youth gymnastics',
     name: 'Gymnastics for kids and teens',
     detail: 'Beginners can try Tornadoes when a trial is available. Gymnasts with experience can start with a coach-led Trial Assessment.',
-    href: '/gymnastics#choose-a-class',
+    href: '/gymnastics#youth-gymnastics-schedule',
     analyticsKey: 'explore_youth_gymnastics',
     guide: {
       href: GYMNASTICS_VS_TUMBLING_GUIDE.path,
@@ -123,7 +124,7 @@ const startingClasses = [
     shortName: 'Adult gymnastics',
     name: 'Adult gymnastics',
     detail: 'Typhoons welcomes first-time and returning gymnasts for coached gymnastics and acrobatics.',
-    href: '/adult-gymnastics',
+    href: '/adult-gymnastics#adult-class-schedule',
     analyticsKey: 'explore_adult_gymnastics',
     guide: {
       href: RETURNING_TO_GYMNASTICS_GUIDE.path,
@@ -318,7 +319,7 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
                   Practice tumbling and trampoline skills
                 </Link>;{' '}
                 <Link className="np-hero-program-link" to="/fit-and-flip" data-analytics-cta="explore_fit-flip" data-analytics-section="hero">
-                  Build strength and speed in Fit &amp; Flip
+                  Build power and body control in Fit &amp; Flip
                 </Link>; or{' '}
                 <Link className="np-hero-program-link" to="/adult-gymnastics" data-analytics-cta="explore_adult_gymnastics" data-analytics-section="hero">
                   Start adult gymnastics with a coach
@@ -342,7 +343,13 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
               <div className="np-hero-note"><span className="np-note-icon"><ArrowUpRight size={23} /></span><span>Big goals.<br /><strong>Built from the ground up.</strong></span><span className="np-note-index">01—03</span></div>
             </div>
           </div>
-          <div className="np-container np-sport-strip"><span>BUILT HERE. APPLIED EVERYWHERE.</span><div>Gymnastics <i>✳</i> Cheer & acro <i>✳</i> Dance <i>✳</i> Field & court <i>✳</i> Your sport</div><a href="#programs" aria-label="Scroll to our programs"><ArrowDown size={20} /></a></div>
+          <div className="np-container np-sport-strip"><span>BUILT HERE. APPLIED EVERYWHERE.</span><div>
+            <span className="np-sport-item"><i className="np-sport-start" aria-hidden="true">✳</i>Gymnastics</span>
+            <span className="np-sport-item"><i aria-hidden="true">✳</i>Cheer &amp; acro</span>
+            <span className="np-sport-item"><i aria-hidden="true">✳</i>Dance</span>
+            <span className="np-sport-item"><i aria-hidden="true">✳</i>Field &amp; court</span>
+            <span className="np-sport-item"><i aria-hidden="true">✳</i>Your sport</span>
+          </div><a href="#programs" aria-label="Scroll to our programs"><ArrowDown size={20} /></a></div>
         </section>
 
         <section className="np-section np-container" id="programs">
@@ -362,7 +369,7 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
             <nav className="np-class-options" aria-label="Choose a program by age">
               <ul role="list">
                 {startingClasses.map(({ ages, shortName, href, analyticsKey }) => (
-                  <li key={href}>
+                  <li key={ages}>
                     <Link to={href} data-analytics-cta={analyticsKey} data-analytics-section="starting_classes">
                       <small>{ages}</small>{' '}<span>{shortName}</span>
                     </Link>
@@ -372,7 +379,7 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
             </nav>
             <ul className="np-class-paths-list" role="list">
               {startingClasses.map(({ ages, name, detail, href, analyticsKey, guide }) => (
-                <li key={href}>
+                <li key={ages}>
                   <h4>
                     <Link to={href} data-analytics-cta={analyticsKey} data-analytics-section="starting_classes">
                       <span><small>{ages}</small>{name}</span>
@@ -506,6 +513,7 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
           </div>
           <div>
             <span className="np-footer-label">STAY CONNECTED</span>
+            <Link to={guideIndex.path} data-analytics-cta="training_guides" data-analytics-section="footer">Vortex Training Blog</Link>
             <Link to="/store">Vortex store</Link>
             <a href={SOCIAL_PROFILES[0]} target="_blank" rel="noreferrer">Instagram <ArrowUpRight size={14} /></a>
             <a href={SOCIAL_PROFILES[2]} target="_blank" rel="noreferrer">YouTube <ArrowUpRight size={14} /></a>

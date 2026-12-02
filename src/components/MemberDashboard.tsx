@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Calendar, Search, Edit2, CheckCircle, MapPin, Award, Users, Trophy, Eye, X, ChevronLeft, ChevronRight, UserPlus, Home, LayoutGrid, Dumbbell, TrendingUp, MessageSquare, CreditCard, FileText, Menu, Bell, CircleHelp, ShoppingBag } from 'lucide-react'
 import { getApiUrl } from '../utils/api'
+import { getHubSiteUrl } from '../utils/crossDomainConsent'
 import DateOfBirthInput from './DateOfBirthInput'
 import { formatDateForDisplay, getTodayDateString, parseDateOnly } from '../utils/dateUtils'
 import { formatPhoneForDisplay, isCompletePhoneNumber, PHONE_FORMAT_ERROR } from '../utils/phoneUtils'
@@ -21,7 +22,6 @@ import MemberEnrollmentsPanel, { type MemberEnrollmentRow } from './member/Membe
 import { enrollmentClassHeading } from '../utils/enrollmentDisplayLine'
 import MemberHomePanel from './member/MemberHomePanel'
 import MemberCustomerBilling, { type MemberCustomerBillingData } from './member/MemberCustomerBilling'
-import Storefront from './store/Storefront'
 import PortalNavButtons from './PortalNavButtons'
 import NotificationBell from './NotificationBell'
 import { NOTIFICATION_NAV_EVENT, type NotificationNavigateDetail } from '../utils/notificationNavigation'
@@ -38,6 +38,7 @@ interface MemberDashboardProps {
   member: unknown
   onLogout: () => void
   onReturnToWebsite?: () => void
+  onOpenStore?: () => void
   availablePortals?: PortalId[]
   onSwitchPortal?: (portal: PortalId) => void
   onCredentialsChanged: (credentials: Pick<PortalAccount, 'username' | 'mustChangePassword'>) => void
@@ -243,11 +244,17 @@ interface MemberWaiver {
 
 export default function MemberDashboard({
   onLogout,
+  onOpenStore,
   availablePortals = ['member'],
   onSwitchPortal,
   onCredentialsChanged,
 }: MemberDashboardProps) {
   const [activeTab, setActiveTab] = useState<MemberTab>('home')
+  useEffect(() => {
+    if (activeTab !== 'store') return
+    if (onOpenStore) onOpenStore()
+    else window.location.assign(getHubSiteUrl('/store'))
+  }, [activeTab, onOpenStore])
   const [invitedEnrollment] = useState(() => {
     const params = new URLSearchParams(window.location.search)
     if (params.get('enrollment') !== 'browse') return undefined
@@ -3064,22 +3071,6 @@ export default function MemberDashboard({
                   transactionsLoading={customerTransactionsLoading}
                   transactionsLoadingMore={customerTransactionsLoadingMore}
                   formatMoney={formatMoney}
-                />
-              </motion.div>
-            )}
-
-            {activeTab === 'store' && (
-              <motion.div
-                key="store"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-              >
-                <Storefront
-                  mode="member"
-                  memberToken={token}
-                  memberName={profileData?.firstName}
                 />
               </motion.div>
             )}

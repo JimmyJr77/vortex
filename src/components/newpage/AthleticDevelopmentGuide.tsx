@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
 import { ATHLETIC_DEVELOPMENT_GUIDE } from '../../config/athleticDevelopmentGuide'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from '../../config/bowieYouthSportsGuide'
+import { CONTACT_INQUIRY_PATH } from '../../config/contact'
 import trainingFilm from '../../config/publicTrainingVideo.json'
 import { FIT_AND_FLIP_DROP_IN_HREF } from '../../utils/publicBookingPrograms'
 import GuideBreadcrumb from './GuideBreadcrumb'
@@ -44,10 +45,19 @@ export default function AthleticDevelopmentGuide() {
             <h1 id="athletic-guide-title">{ATHLETIC_DEVELOPMENT_GUIDE.heading}</h1>
             <p className="athletic-guide-lead">
               Athleticism development is the practice of building movement skills that children can use in
-              sports and active play. See how coaches build strength, speed, agility, and body control over
-              time, what to watch for when choosing a class, and how to see if the training is helping.
+              sports and active play. At Vortex in Bowie, Fit &amp; Flip gives ages 8–15 coached practice in
+              strength, jumping, and gymnastics-inspired body control. See how our training approach builds
+              skills over time and what to look for in your child’s first class.
             </p>
             <GuideByline datePublished={ATHLETIC_DEVELOPMENT_GUIDE.datePublished} dateModified={ATHLETIC_DEVELOPMENT_GUIDE.dateModified} />
+            <div className="athletic-guide-actions">
+              <Link className="np-button" to="/fit-and-flip#training-fit" data-analytics-cta="guide_start_training" data-analytics-section="athletic_development_guide">
+                Find a Vortex Fit &amp; Flip trial <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className="athletic-guide-trial" to="/fit-and-flip#fit-flip-schedule" data-analytics-cta="guide_explore_program" data-analytics-section="athletic_development_guide">
+                See Vortex class times
+              </Link>
+            </div>
           </div>
           <img
             className="athletic-guide-image"
@@ -352,10 +362,10 @@ export default function AthleticDevelopmentGuide() {
               <Link to="/fit-and-flip#training-fit">See what to expect in a Fit &amp; Flip trial</Link>.
             </p>
             <p>
-              If you’re deciding what your child should work on next, a separate assessment can give you
-              a starting measure. In Bowie, the GOAT Lab’s Athlete Analysis looks at speed, coordination,
-              how the athlete moves, and readiness for strength work.{' '}
-              <a href="https://www.goatlabperformance.com/programs/get-started">See the GOAT Lab’s Athlete Analysis</a>.
+              If you’re deciding what your child should work on next, ask what a separate assessment would
+              measure and how that would change their training. For help choosing a Vortex starting group,{' '}
+              <Link to={CONTACT_INQUIRY_PATH}>ask Vortex about your child’s training goals</Link>.
+              Share their age, experience, and current sports schedule; we can help you check class fit before booking.
             </p>
             <p>
               A test score reflects what an athlete did that day. Before booking, ask how the result would
@@ -373,7 +383,7 @@ export default function AthleticDevelopmentGuide() {
             <li>How would you fit this class around my child’s other practices and games?</li>
           </ul>
           <p className="mt-4">
-            If you’re choosing a class nearby, <Link to={`${BOWIE_YOUTH_SPORTS_GUIDE.path}#compare-athletic-training`}>compare youth athletic training options in Bowie</Link> and check how each program handles a first visit.
+            If you’re choosing a class nearby, <Link to={`${BOWIE_YOUTH_SPORTS_GUIDE.path}#compare-athletic-training`}>see how Vortex fits your child’s training goals</Link> or <Link to="/fit-and-flip#training-fit">find a first Fit &amp; Flip class</Link>.
           </p>
         </section>
 

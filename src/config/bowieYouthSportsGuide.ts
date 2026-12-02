@@ -4,10 +4,10 @@ import searchPhotos from './publicSearchPhotos.json'
 export const BOWIE_YOUTH_SPORTS_GUIDE = {
   ...publicArticles.bowieYouthSports,
   breadcrumbLabel: 'Bowie Youth Sports Guide',
-  title: 'Youth Sports & Athletics in Bowie, MD | A Parent’s Guide',
+  title: 'Youth Sports & Athletics in Bowie, MD | Vortex',
   heading: 'A parent’s guide to youth sports in Bowie, MD',
   description:
-    'Find youth sports in Bowie, MD, and compare local leagues, gymnastics classes, and coached fitness and athletic training before your child’s first visit.',
+    'Explore youth sports in Bowie, MD, with Vortex gymnastics for ages 2–17 and Fit & Flip for ages 8–15. Find class times, prices, and a first trial.',
   image: searchPhotos.fitAndFlip,
   imageSrcSet: searchPhotos.fitAndFlipSrcSet,
   cardImage: searchPhotos.fitAndFlip,

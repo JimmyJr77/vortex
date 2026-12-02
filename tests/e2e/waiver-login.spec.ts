@@ -71,10 +71,10 @@ async function login(page: Page, path = '/') {
     await page.getByRole('button', { name: 'Account Login', exact: true }).click()
   } else {
     await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
-    if (path !== '/store' && (page.viewportSize()?.width ?? 1280) < 861) {
+    if ((page.viewportSize()?.width ?? 1280) < 861) {
       await page.getByRole('button', { name: 'Open menu', exact: true }).click()
     }
-    await page.getByRole('button', { name: path === '/store' ? 'Account login' : 'Member login', exact: true }).click()
+    await page.getByRole('button', { name: 'Member login', exact: true }).click()
   }
   await page.getByLabel('Email, username, or phone number', { exact: true }).fill('jordan')
   await page.getByLabel('Password', { exact: true }).fill('test-password')
@@ -212,7 +212,10 @@ test('storefront login returns to the store after the waiver prompt', async ({ p
   await login(page, '/store')
   await expect(page.getByRole('heading', { name: 'Please complete your waivers' })).toBeVisible()
   await signRequired(page)
-  await expect(page.getByRole('button', { name: 'Member Portal', exact: true })).toBeVisible()
+  if ((page.viewportSize()?.width ?? 1280) < 861) {
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click()
+  }
+  await expect(page.getByRole('button', { name: 'My portal', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/store$/)
   await expect(page.getByRole('heading', { name: 'Member portal', exact: true })).toHaveCount(0)
 })

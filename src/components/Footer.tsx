@@ -11,6 +11,7 @@ import {
   TEAM_PHONE_E164,
 } from '../config/contact'
 import { getHubSiteUrl } from '../utils/crossDomainConsent'
+import guideIndex from '../config/publicGuideIndex.json'
 import {
   NINJA_HOLD_TITLE,
   NINJA_PROGRAM_ON_HOLD,
@@ -44,6 +45,7 @@ const Footer = ({ onLoginClick }: FooterProps) => {
     { name: 'Classes & Events', href: getHubSiteUrl('/read-board') },
     { name: 'Drop-In Classes', href: getHubSiteUrl('/drop-in') },
     { name: 'Store', href: getHubSiteUrl('/store') },
+    { name: 'Vortex Training Blog', href: getHubSiteUrl(guideIndex.path) },
     { name: 'Contact & Location', href: getHubSiteUrl('/contact') },
     { name: 'FAQ', href: getHubSiteUrl('/#faq') },
   ]
