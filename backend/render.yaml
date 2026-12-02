@@ -10,6 +10,7 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
+    preDeployCommand: npm run migrate:deploy
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
