@@ -3,9 +3,11 @@ import { settledRefundPredicate } from '../billing/billingLedgerSql.js'
 import { id } from './common.js'
 import { withFamilyRead } from './familyWorkspace.js'
 import { buildBillingDashboard } from './billingDashboardMetrics.js'
+import { loadNextMonthForecast } from './revenueForecast.js'
 
 // One facility-scoped, read-only snapshot of the shared ledger. No processor
-// requests, billing reconciliation, account provisioning or per-family queries.
+// requests, billing reconciliation or account provisioning. Forecast pricing
+// uses the same read-only transaction as the collected-income report.
 export async function loadBillingDashboard(pool, facilityId, now = new Date()) {
   return withFamilyRead(pool, async db => {
     const result = await db.query(`/* new-admin:billing-dashboard */
@@ -69,6 +71,18 @@ export async function loadBillingDashboard(pool, facilityId, now = new Date()) {
       FROM clock`, [id(facilityId, 'facility'), now.toISOString()])
     const row = result.rows[0]
     if (!row) throw Object.assign(new Error('Facility not found.'), { statusCode: 404 })
-    return buildBillingDashboard(row)
+    const dashboard = buildBillingDashboard(row)
+    await db.query('SAVEPOINT revenue_forecast')
+    try {
+      dashboard.forecast = await loadNextMonthForecast(db, facilityId, row.today)
+      await db.query('RELEASE SAVEPOINT revenue_forecast')
+    } catch (error) {
+      await db.query('ROLLBACK TO SAVEPOINT revenue_forecast')
+      await db.query('RELEASE SAVEPOINT revenue_forecast')
+      console.warn('[billing-dashboard] Revenue forecast unavailable:', error?.code ?? 'pricing_error')
+      dashboard.forecast = null
+    }
+    dashboard.notes.push('Next month’s expected revenue estimates recurring tuition from current confirmed enrollments using next month’s pricing and discounts. Scheduled enrollment cancellations, pauses and ended classes are excluded. Known canceled sessions and partial-month enrollment dates reduce tuition in proportion to scheduled sessions. Undated schedules use full monthly tuition. This is expected service revenue, not expected cash receipts: prepayments and account credits do not reduce it. It excludes annual memberships, one-time fees, drop-ins, future signups and unrecorded changes; it does not change billing or issue credits.')
+    return dashboard
   })
 }

@@ -2,7 +2,7 @@ const amount = value => Number(value ?? 0)
 const monthOffset = (today, offset) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 + offset, 1)).toISOString().slice(0, 7)
 const sum = (rows, key) => rows.reduce((total, row) => total + amount(row[key]), 0)
 
-function dimensions(row, date) {
+export function revenueDimensions(row, date) {
   const gender = String(row?.gender ?? '').trim().toLowerCase()
   const birth = String(row?.date_of_birth ?? '').slice(0, 10)
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(birth) && Number.isFinite(Date.parse(`${birth}T12:00:00Z`))
@@ -61,7 +61,7 @@ export function buildBillingDashboard({ today, payments = [], refunds = [], allo
     month.netCents += cents
     const parts = weights.length ? split(cents, weights) : [{ cents, row }]
     for (const part of parts) {
-      for (const [group, label] of Object.entries(dimensions(part.row, date))) {
+      for (const [group, label] of Object.entries(revenueDimensions(part.row, date))) {
         month.breakdowns[group][label] = (month.breakdowns[group][label] ?? 0) + part.cents
       }
     }
@@ -110,7 +110,7 @@ export function buildBillingDashboard({ today, payments = [], refunds = [], allo
   credits: rows.filter(row => row.creditCents > 0).sort((a, b) => b.creditCents - a.creditCents),
   notes: [
     'Revenue is successful payments minus successful refunds, dated in the facility time zone. Quarterly cards show the previous four full calendar quarters and the current quarter to date. Monthly cards show the previous four completed months and the current month to date.',
-    'Monthly averages use the previous 3, 6, 9 or 12 completed calendar months, including months with no recorded revenue as $0. The previous-12-month total excludes the current month. The graph shows the previous 12 months plus this month to date.',
+    'Monthly averages use the previous 3, 6, 9 or 12 completed calendar months, including months with no recorded revenue as $0. The previous-12-month total excludes the current month. The graph shows the previous 12 months plus this month to date; next month’s estimate is shown separately when available.',
     'Jackrabbit and Vortex transactions come from the shared account tables. Historical imports contribute to income; only the current billing ledger determines debt and available account credit.',
     'Class and student breakdowns follow recorded payment allocations. Refunds follow their linked charge or payment. Category views show revenue with recorded class or student details; All includes the full income total. Age is measured on the transaction date.',
     'Unpaid amounts use each charge’s service month (or billed month when absent), after payments and corrections. Unapplied account funds reduce the oldest remaining debt first for display. Future bills are excluded. Credits show the net credit balance after all recorded bills. Opening this dashboard does not collect or reallocate money.',

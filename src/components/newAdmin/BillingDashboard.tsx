@@ -10,13 +10,18 @@ interface RevenueMonth {
   key: string; partial: boolean; receiptsCents: number; refundsCents: number; netCents: number
   breakdowns: Record<Breakdown, Record<string, number>>
 }
+interface RevenueForecast {
+  key: string; expectedCents: number; monthlyTuitionCents: number; excludedCents: number
+  enrollmentCount: number; unscheduledEnrollmentCount: number
+  breakdowns: Record<Breakdown, Record<string, number>>
+}
 interface RevenueQuarter { start: string; end: string; partial: boolean; netCents: number | null }
 interface AccountBalance {
   accountId: number; familyId: number; familyName: string; balanceCents: number
   overdueCents: number; currentCents: number; futureCents: number; creditCents: number
 }
 interface BillingData {
-  asOf: string; months: RevenueMonth[]; quarters?: RevenueQuarter[]; notes: string[]
+  asOf: string; months: RevenueMonth[]; forecast?: RevenueForecast | null; quarters?: RevenueQuarter[]; notes: string[]
   summary: { twelveMonthIncomeCents: number; averageMonthlyIncomeCents: number; threeMonthIncomeCents: number; threeMonthAverageCents: number; lastMonthIncomeCents: number; sixMonthAverageCents?: number; nineMonthAverageCents?: number }
   unpaid: AccountBalance[]; credits: AccountBalance[]
 }
@@ -30,7 +35,7 @@ export default function BillingDashboard({ revision, onBilling }: { revision: nu
   return <section aria-label="Billing & Revenue" className="mt-10 border-t border-slate-200 pt-8">
     <p className="text-xs font-bold uppercase tracking-widest text-red-700">Income &amp; account balances</p>
     <h2 className="mt-1 text-2xl font-bold">Billing &amp; Revenue</h2>
-    <p className="mt-2 text-sm text-slate-600">Collected income, outstanding bills and available account credits.</p>
+    <p className="mt-2 text-sm text-slate-600">Collected income, next month’s expected revenue, outstanding bills and available account credits.</p>
     {result.loading ? <Loading label="Loading revenue and account balances…" /> : null}
     <ErrorNotice message={result.error} onRetry={() => setRetry(value => value + 1)} />
     {result.data ? <BillingContent data={result.data} onBilling={onBilling} /> : null}
@@ -69,7 +74,7 @@ function BillingContent({ data, onBilling }: { data: BillingData; onBilling: (ta
         detail:`${monthName(completed.at(-count)!.key)} – ${monthName(completed.at(-1)!.key)} · Net revenue ÷ ${count} completed months`})),
       {label:'Total revenue previous 12 months',value:summary.twelveMonthIncomeCents,detail:period},
     ]} />
-    <RevenueTrend months={data.months} />
+    <RevenueTrend months={data.months} forecast={data.forecast} />
     <AccountBalances data={data} onBilling={onBilling} />
     <details className="mt-5 text-xs leading-relaxed text-slate-600"><summary className="cursor-pointer font-semibold">Revenue and balance calculation details</summary>
       <ul className="mt-3 list-disc space-y-2 pl-5">{data.notes.map(note => <li key={note}>{note}</li>)}</ul>
@@ -86,18 +91,21 @@ function RevenueCards({ title, cards }: {title: string; cards: Array<{label: str
   </section>
 }
 
-function RevenueTrend({ months }: { months: RevenueMonth[] }) {
+function RevenueTrend({ months, forecast }: { months: RevenueMonth[]; forecast?: RevenueForecast | null }) {
   const [view, setView] = useState<typeof VIEWS[number]>('Timeline')
   const [group, setGroup] = useState<'all' | Breakdown>('all')
   const [segment, setSegment] = useState('')
-  const labels = group === 'all' ? [] : [...new Set(months.flatMap(row => Object.keys(row.breakdowns[group])))]
+  const rows = [...months.map(row => ({ ...row, forecast: false })), ...(forecast ? [{
+    key: forecast.key, partial: false, forecast: true, netCents: forecast.expectedCents, receiptsCents: 0, refundsCents: 0, breakdowns: forecast.breakdowns,
+  }] : [])]
+  const labels = group === 'all' ? [] : [...new Set(rows.flatMap(row => Object.keys(row.breakdowns[group])))]
     .filter(label => !['Unassigned', 'Unspecified', 'Other / unspecified'].includes(label))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
   const series = group === 'all' ? ['All revenue'] : segment && labels.includes(segment) ? [segment] : labels
   const value = (row: RevenueMonth, label: string) => group === 'all' ? row.netCents : row.breakdowns[group][label] ?? 0
   return <div role="group" aria-label="Revenue trend" className={panel}>
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><h3 className="font-bold">Revenue trend</h3><p className="mt-1 text-sm text-slate-500">Previous 12 months plus this month to date</p></div>
+      <div><h3 className="font-bold">Revenue trend</h3><p className="mt-1 text-sm text-slate-500">Previous 12 months, this month to date{forecast ? ', and next month expected' : ''}</p></div>
       <div role="group" aria-label="Revenue trend view" className="flex rounded-xl bg-slate-100 p-1">
         {VIEWS.map(option => <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)} className={`rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-red-600 ${view === option ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{option}</button>)}
       </div>
@@ -110,25 +118,34 @@ function RevenueTrend({ months }: { months: RevenueMonth[] }) {
         <option value="">All {group === 'class' ? 'classes' : group === 'gender' ? 'genders' : 'ages'}</option>{labels.map(label => <option key={label} value={label}>{label}</option>)}
       </select></label> : null}
     </div>
+    {forecast ? <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4">
+      <p className="text-sm font-semibold text-amber-900">{monthName(forecast.key)} expected revenue{group !== 'all' ? ` · ${segment || `By ${group}`}` : ''}</p>
+      <p className="mt-1 text-2xl font-bold text-amber-950">{money(series.reduce((total, label) => total + value(rows.at(-1)!, label), 0))}</p>
+      <p className="mt-1 text-xs leading-relaxed text-amber-900">Estimated recurring tuition after discounts, scheduled enrollment changes and canceled sessions. Canceled sessions reduce the monthly rate in proportion to scheduled sessions. Expected service revenue; collection timing may differ. Excludes annual memberships, one-time fees, drop-ins and new signups.</p>
+      {forecast.unscheduledEnrollmentCount > 0 ? <p className="mt-2 text-xs text-amber-900">{forecast.unscheduledEnrollmentCount} enrollment(s) have no dated schedule; full monthly tuition is assumed.</p> : null}
+    </div> : <p role="status" className="mt-4 text-sm text-slate-500">Next month’s revenue estimate is currently unavailable.</p>}
     {!series.length ? <p className="py-12 text-center text-sm text-slate-500">No revenue has a recorded {group} for this period.</p> : view === 'Table' ? <div className="mt-5 overflow-x-auto"><table className="w-full whitespace-nowrap text-left text-sm">
       <caption className="sr-only">Monthly revenue {group === 'all' ? 'totals' : `by ${group}`}</caption>
       <thead className="border-b text-xs text-slate-500"><tr><th scope="col" className="p-3">Month</th>{group === 'all' ? <><th scope="col" className="p-3">Payments</th><th scope="col" className="p-3">Refunds</th></> : null}{series.map(label => <th scope="col" key={label} className="p-3">{label}</th>)}</tr></thead>
-      <tbody className="divide-y divide-slate-100">{months.map(row => <tr key={row.key}><th scope="row" className="p-3">{monthName(row.key)}{row.partial ? ' (month to date)' : ''}</th>
-        {group === 'all' ? <><td className="p-3">{money(row.receiptsCents)}</td><td className="p-3">{money(row.refundsCents)}</td></> : null}
+      <tbody className="divide-y divide-slate-100">{rows.map(row => <tr key={row.key} className={row.forecast ? 'bg-amber-50' : undefined}><th scope="row" className="p-3">{monthName(row.key)}{row.forecast ? ' (expected)' : row.partial ? ' (month to date)' : ''}</th>
+        {group === 'all' ? <><td className="p-3">{row.forecast ? '—' : money(row.receiptsCents)}</td><td className="p-3">{row.forecast ? '—' : money(row.refundsCents)}</td></> : null}
         {series.map(label => <td key={label} className="p-3 font-semibold">{money(value(row, label))}</td>)}</tr>)}</tbody>
-    </table></div> : <div className="mt-5 h-96" role="img" aria-label={`${view} of monthly revenue ${group === 'all' ? 'for all accounts' : `by ${group}`}. Exact values are available in Table view.`}>
-      <ResponsiveContainer width="100%" height={384} minWidth={0}><ComposedChart data={months} stackOffset="sign" margin={{ top: 12, right: 8, bottom: 8, left: 0 }} accessibilityLayer>
+    </table></div> : <div className="mt-5 h-96" role="img" aria-label={`${view} of monthly revenue ${group === 'all' ? 'for all accounts' : `by ${group}`}${forecast ? ', including next month’s estimate' : ''}. Exact values are available in Table view.`}>
+      <ResponsiveContainer width="100%" height={384} minWidth={0}><ComposedChart data={rows} stackOffset="sign" margin={{ top: 12, right: 8, bottom: 8, left: 0 }} accessibilityLayer>
         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-        <XAxis dataKey="key" tickFormatter={monthName} minTickGap={25} tick={{ fontSize: 11 }} />
+        <XAxis dataKey="key" tickFormatter={key => `${monthName(key)}${key === forecast?.key ? ' *' : ''}`} minTickGap={25} tick={{ fontSize: 11 }} />
         <YAxis tickFormatter={cents => `$${Number(cents) / 100}`} width={80} tick={{ fontSize: 11 }} />
-        <Tooltip formatter={(cents, label) => [money(Number(cents)), label]} labelFormatter={key => monthName(String(key))} />
+        <Tooltip formatter={(cents, label) => [money(Number(cents)), label]} labelFormatter={key => `${monthName(String(key))}${key === forecast?.key ? ' (expected)' : ''}`} />
         <Legend wrapperStyle={{ fontSize: 12, maxHeight: 72, overflowY: 'auto' }} />
         {series.map((label, index) => view === 'Bar graph'
-          ? <Bar key={label} dataKey={row => value(row as RevenueMonth, label)} name={label} stackId="revenue" fill={COLORS[index % COLORS.length]} maxBarSize={36} isAnimationActive={false} />
-          : <Line key={label} dataKey={row => value(row as RevenueMonth, label)} name={label} stroke={COLORS[index % COLORS.length]} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />)}
+          ? <Bar key={label} dataKey={row => row.forecast ? null : value(row as RevenueMonth, label)} name={label} stackId="revenue" fill={COLORS[index % COLORS.length]} maxBarSize={36} isAnimationActive={false} />
+          : <Line key={label} dataKey={row => row.forecast ? null : value(row as RevenueMonth, label)} name={label} stroke={COLORS[index % COLORS.length]} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive={false} />)}
+        {forecast ? series.map((label, index) => view === 'Bar graph'
+          ? <Bar key={`expected-${label}`} dataKey={row => row.forecast ? value(row as RevenueMonth, label) : null} name={`${label} (expected)`} stackId="revenue" fill={COLORS[index % COLORS.length]} fillOpacity={0.45} stroke={COLORS[index % COLORS.length]} strokeDasharray="4 3" maxBarSize={36} isAnimationActive={false} />
+          : <Line key={`expected-${label}`} dataKey={row => row.forecast || row.key === months.at(-1)?.key ? value(row as RevenueMonth, label) : null} name={`${label} (expected)`} stroke={COLORS[index % COLORS.length]} strokeDasharray="6 4" strokeWidth={2.5} dot={{ r: 4, fill: '#fff' }} isAnimationActive={false} />) : null}
       </ComposedChart></ResponsiveContainer>
     </div>}
-    <p className="mt-3 text-xs text-slate-500">Breakdowns show revenue with recorded class or student details. All includes the full income total. Age is measured when the payment or refund occurred.</p>
+    <p className="mt-3 text-xs text-slate-500">Next month’s estimate uses dashed lines or outlined bars. Breakdowns show revenue with recorded class or student details. All includes the full income total. Age is measured on the transaction date, or the first of next month for estimates.</p>
   </div>
 }
 
