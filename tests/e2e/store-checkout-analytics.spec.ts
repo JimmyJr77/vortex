@@ -6,7 +6,7 @@ const checkout = 'https://checkout-fixture.invalid/payment'
 const orderId = 501
 const token = 'fixture-member-token'
 const product = {
-  id: 4, name: 'Vortex training shirt', category: 'clothing', tags: ['clothing'],
+  id: 4, sku: 'VTX-TEE-AM', name: 'Vortex training shirt (Adult M)', category: 'clothing', tags: ['clothing'],
   priceCents: 2500, inventoryQuantity: 10,
 }
 
@@ -69,6 +69,7 @@ async function mockHostedCheckout(page: Page, baseURL: string, orderIsPaid: () =
 
 async function enterHostedCheckout(page: Page) {
   await page.goto('/store')
+  await page.getByRole('combobox', { name: 'Size for Vortex training shirt', exact: true }).selectOption({ label: 'Adult M' })
   await page.getByRole('button', { name: 'Add to cart' }).click()
   await page.getByRole('button', { name: 'Continue to card payment' }).click()
   await expect(page.getByRole('heading', { name: 'Test hosted checkout' })).toBeVisible()
@@ -85,6 +86,7 @@ test('a hosted checkout return records one purchase after the payment is confirm
   expect(capture.purchases()).toHaveLength(0)
   paid = true
   await expect.poll(() => capture.purchases().length, { timeout: 10_000 }).toBe(1)
+  await expect(page.getByRole('complementary', { name: 'Your order', exact: true }).getByText('Your cart is ready when you are.')).toBeVisible()
   expect(capture.purchases()[0]).toMatchObject({ eventName: 'store_purchase', pagePath: '/store' })
   expect(capture.confirmations).toEqual([
     { authorization: `Bearer ${token}`, session: stripeSession },
@@ -106,7 +108,21 @@ test('returning from a cancelled hosted checkout does not record a purchase', as
 
   await page.getByRole('link', { name: 'Cancel payment' }).click()
   await expect(page).toHaveURL(/\/store\?store=cancelled$/)
+  await expect(page.getByRole('complementary', { name: 'Your order', exact: true }).locator('.np-store-subtotal')).toContainText('$25.00')
   await expect.poll(capture.views).toBeGreaterThan(views)
   expect(capture.purchases()).toHaveLength(0)
   expect(capture.confirmations).toHaveLength(0)
+})
+
+test('payment confirmation clears the cart even when optional analytics is declined', async ({ page, baseURL }) => {
+  const capture = await mockHostedCheckout(page, baseURL!, () => true)
+  await page.addInitScript(({ key, version }) => {
+    localStorage.setItem(key, JSON.stringify({ necessary: true, analytics: false, marketing: false, policyVersion: version, updatedAt: new Date().toISOString() }))
+  }, { key: CONSENT_STORAGE_KEY, version: ANALYTICS_POLICY_VERSION })
+  await enterHostedCheckout(page)
+  await page.getByRole('link', { name: 'Complete payment' }).click()
+  await expect(page.getByText('Your payment is confirmed.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Your order', exact: true }).getByText('Your cart is ready when you are.')).toBeVisible()
+  expect(capture.confirmations).toHaveLength(1)
+  expect(capture.purchases()).toHaveLength(0)
 })

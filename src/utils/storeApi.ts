@@ -89,12 +89,13 @@ async function parseResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchPublicStoreProducts(): Promise<StoreProduct[]> {
-  const response = await fetch(`${getApiUrl()}/api/store/products`)
+  const response = await fetch(`${getApiUrl()}/api/store/products`, { cache: 'no-store' })
   return parseResponse<StoreProduct[]>(response)
 }
 
 export async function fetchMemberStoreProducts(token: string): Promise<StoreProduct[]> {
   const response = await fetch(`${getApiUrl()}/api/members/store/products`, {
+    cache: 'no-store',
     headers: { Authorization: `Bearer ${token}` },
   })
   return parseResponse<StoreProduct[]>(response)

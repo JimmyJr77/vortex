@@ -3,7 +3,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { ATHLETIC_DEVELOPMENT_GUIDE } from '../../config/athleticDevelopmentGuide'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from '../../config/bowieYouthSportsGuide'
-import { BUSINESS_NAP } from '../../config/contact'
+import { BUSINESS_NAP, CONTACT_INQUIRY_PATH } from '../../config/contact'
 import { GYMNASTICS_VS_TUMBLING_GUIDE } from '../../config/gymnasticsVsTumblingGuide'
 import { PRESCHOOL_GYMNASTICS_GUIDE } from '../../config/preschoolGymnasticsGuide'
 import { DEVELOPMENTAL_GYMNASTICS_DROP_IN_HREF, FIT_AND_FLIP_DROP_IN_HREF } from '../../utils/publicBookingPrograms'
@@ -30,10 +30,19 @@ export default function BowieYouthSportsGuide() {
             <GuideBreadcrumb guideLabel={BOWIE_YOUTH_SPORTS_GUIDE.breadcrumbLabel} />
             <h1 id="bowie-youth-sports-title">{BOWIE_YOUTH_SPORTS_GUIDE.heading}</h1>
             <p className="athletic-guide-lead">
-              Want to find a team, try a new sport, or give your child a regular way to move?
-              Here’s where to look in Bowie and what to check before you sign up.
+              Looking for youth sports in Bowie? At Vortex Athletics &amp; Gymnastics, children can start
+              gymnastics at age 2 or build strength, jumping skills, and body control in Fit &amp; Flip
+              from ages 8–15. Use this guide to choose a Vortex class that fits your child and their sports schedule.
             </p>
             <GuideByline datePublished={BOWIE_YOUTH_SPORTS_GUIDE.datePublished} dateModified={BOWIE_YOUTH_SPORTS_GUIDE.dateModified} />
+            <div className="athletic-guide-actions">
+              <Link className="np-button" to="/gymnastics#first-visit" data-analytics-cta="guide_start_training" data-analytics-section="bowie_youth_sports_guide">
+                Find a Vortex gymnastics trial <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className="athletic-guide-trial" to="/fit-and-flip#training-fit" data-analytics-cta="guide_explore_program" data-analytics-section="bowie_youth_sports_guide">
+                Explore Vortex Fit &amp; Flip
+              </Link>
+            </div>
           </div>
           <img className="athletic-guide-image" src={BOWIE_YOUTH_SPORTS_GUIDE.image}
             srcSet={BOWIE_YOUTH_SPORTS_GUIDE.imageSrcSet}
@@ -45,8 +54,8 @@ export default function BowieYouthSportsGuide() {
       <div className="athletic-guide-body">
         <nav className="athletic-guide-index" aria-label="In this guide">
           <ul>
-            <li><a href="#local-programs">Where to look</a></li>
-            <li><a href="#youth-gymnastics-classes">Youth gymnastics classes near Bowie</a></li>
+            <li><a href="#youth-gymnastics-classes">Start with Vortex gymnastics</a></li>
+            <li><a href="#local-programs">Local sports context</a></li>
             <li><a href="#youth-cheerleading">Youth cheerleading in Bowie</a></li>
             <li><a href="#indoor-winter-sports">Indoor winter sports</a></li>
             <li><a href="#choose-an-activity">How to choose an activity</a></li>
@@ -63,9 +72,33 @@ export default function BowieYouthSportsGuide() {
           </ul>
         </nav>
 
+        <section id="youth-gymnastics-classes">
+          <h2>Youth gymnastics classes at Vortex in Bowie</h2>
+          <p>
+            Start with your child’s age and experience. At {BUSINESS_NAP.name}, a first visit helps your
+            family see the coaching, try the activities, and choose a starting group.
+          </p>
+          <ul>
+            <li><strong>Ages 2–3: Dirt Devils.</strong> A caregiver joins the child for balance, rolling, and jumping through play.</li>
+            <li><strong>Ages 4–5: Twisters.</strong> Children practice introductory shapes and landings in a coach-led group.</li>
+            <li><strong>Ages 6–17: developmental gymnastics.</strong> First-time gymnasts can look for a Tornadoes trial. Athletes with experience can look for a Trial Assessment for placement.</li>
+          </ul>
+          <p className="mt-4">
+            <Link to="/gymnastics">Compare Vortex gymnastics classes by age and level</Link> ·{' '}
+            <Link to="/gymnastics#youth-gymnastics-schedule">See weekly Vortex gymnastics times</Link> ·{' '}
+            <Link to="/gymnastics#first-visit">See what to expect at a first Vortex class</Link> ·{' '}
+            <Link to="/gymnastics#trampoline-tumbling">See how Vortex teaches floor tumbling in group classes</Link>
+          </p>
+        </section>
+
         <section id="local-programs">
           <h2>Where to look for youth sports and athletics in Bowie</h2>
-          <p>Start with the organization that runs the program. It can confirm age groups, locations, and registration.</p>
+          <p>
+            A sport-specific team teaches the game; Vortex gives children coached time to build gymnastics
+            skills, strength, and body control. The local league and public recreation resources below can
+            help you plan the rest of the week around a <Link to="/fit-and-flip#fit-flip-schedule">Vortex class</Link>.
+            Confirm ages and registration details with the organization running each activity.
+          </p>
           <ul>
             <li>
               <strong>Bowie Boys &amp; Girls Club.</strong> The club’s track and field program serves ages 5–18,
@@ -115,7 +148,7 @@ export default function BowieYouthSportsGuide() {
             </li>
             <li>
               <strong>Learn to swim in Bowie and nearby.</strong> NotYetPro offers private, semi-private, and trio
-              swim lessons at Sport Fit Bowie. Prince George’s County offers youth lessons for ages 6–12, teen
+              swim lessons in Bowie. Prince George’s County offers youth lessons for ages 6–12, teen
               lessons for ages 13–17, and adapted lessons for county residents with disabilities ages 4 and up.
               Check your child’s age group and the pool location before registering.{' '}
               <a href="https://www.notyetpro.org/swimschool/book/">Check NotYetPro lessons in Bowie</a> ·{' '}
@@ -127,46 +160,6 @@ export default function BowieYouthSportsGuide() {
               age and location. Try Bowie Community Center or South Bowie Community Center for nearby options.{' '}
               <a href="https://www.pgparks.com/things-to-do/sports">Explore county youth sports</a> ·{' '}
               <a href="https://help.pgparksdirect.com/a/1416705-how-to-register-for-an-activity">Find and register for a county activity</a>
-            </li>
-          </ul>
-        </section>
-
-        <section id="youth-gymnastics-classes">
-          <h2>Compare youth gymnastics classes near Bowie</h2>
-          <p>
-            Start with your child’s age and the skills they can already do comfortably. Ask which class takes
-            first-time gymnasts, how coaches place children with experience, and whether you can try a class
-            before enrolling.
-          </p>
-          <ul>
-            <li>
-              <strong>{BUSINESS_NAP.name} in Bowie.</strong> We offer caregiver classes for ages 2–3 and
-              preschool gymnastics for ages 4–5. Beginners ages 6–17 can look for a Tornadoes trial. Gymnasts in
-              that age range who’ve taken classes before can look for a Trial Assessment to find a starting level.{' '}
-              <Link to="/gymnastics">Compare Vortex gymnastics classes by age and level</Link> ·{' '}
-              <Link to="/gymnastics#youth-gymnastics-schedule">See weekly Vortex gymnastics times</Link> ·{' '}
-              <Link to="/gymnastics#first-visit">See what to expect at a first Vortex class</Link> ·{' '}
-              <Link to="/gymnastics#trampoline-tumbling">See how Vortex teaches floor tumbling in group classes</Link>
-            </li>
-            <li>
-              <strong>Train For Greatness in Bowie.</strong> Its girls’ beginner and intermediate classes start at age 5.
-              The beginner class introduces tumbling, beam, bars, and vault. The gym also lists an advanced group
-              and competitive team evaluations by request. For private gymnastics lessons, ask when booking whether
-              your athlete will work one-on-one. A private session can include up to three athletes.{' '}
-              <a href="https://www.trainforgreatnessmd.com/gymnastics">Compare Train For Greatness class levels</a> ·{' '}
-              <a href="https://www.trainforgreatnessmd.com/private-lessons">Check private gymnastics lesson options</a>
-            </li>
-            <li>
-              <strong>Thrive Gym on Defense Highway.</strong> Thrive lists toddler and preschool
-              classes, grade-school gymnastics for ages 5–12, and middle and high school gymnastics for ages
-              10–18. If your child is 10–12, ask which group fits their experience.{' '}
-              <a href="https://www.thrivegym.org/classes">Check Thrive’s Defense Highway gymnastics listings</a>
-            </li>
-            <li>
-              <strong>Docksiders Gymnastics in Millersville.</strong> Docksiders lists preschool classes and
-              separate boys’ and girls’ programs. Families can request an evaluation to help choose a starting
-              class.{' '}
-              <a href="https://www.docksidersgymnastics.com/class-info">Compare Docksiders class levels</a>
             </li>
           </ul>
         </section>
@@ -185,16 +178,10 @@ export default function BowieYouthSportsGuide() {
               <a href="https://southbowiesharks.org/lady-sharks-cheer-program/sbbgc-sideline-cheer/">See the Lady Sharks sideline cheer program</a>.
             </li>
             <li>
-              <strong>All-star cheer.</strong> POWER Athletics in Bowie lists a noncompetitive Exhibition level
-              and a Novice level that performs at evaluated events. Ask which level fits a first-time cheerleader,
-              what the evaluation involves, and which events require travel.{' '}
-              <a href="https://www.powerathleticsmd.com/">Compare POWER Athletics cheer levels</a>.
-            </li>
-            <li>
               <strong>Tumbling or strength practice.</strong>{' '}
               <Link to="/gymnastics#trampoline-tumbling">Find coached floor tumbling in Vortex’s group gymnastics classes</Link>.
               For a class focused on floor or track skills,{' '}
-              <Link to={`${GYMNASTICS_VS_TUMBLING_GUIDE.path}#nearby-tumbling-classes`}>compare dedicated tumbling classes</Link>{' '}
+              <Link to={`${GYMNASTICS_VS_TUMBLING_GUIDE.path}#nearby-tumbling-classes`}>choose a Vortex tumbling pathway</Link>{' '}
               and check what your child needs to know before starting. Fit &amp; Flip offers athletes ages 8–15 coached
               strength, jumping, and body control practice alongside their sport.{' '}
               <Link to="/fit-and-flip#body-control">See what Fit &amp; Flip athletes practice</Link>.
@@ -254,7 +241,7 @@ export default function BowieYouthSportsGuide() {
             If they keep talking about learning a cartwheel,{' '}
             <a href="#youth-gymnastics-classes">compare gymnastics classes near Bowie</a>.
             For ages 2–5, see <Link to={PRESCHOOL_GYMNASTICS_GUIDE.path}>what children learn in preschool gymnastics</Link>.
-            {' '}For a class focused on floor and track skills, <Link to={`${GYMNASTICS_VS_TUMBLING_GUIDE.path}#nearby-tumbling-classes`}>compare dedicated tumbling classes near Bowie</Link>.
+            {' '}For a class focused on floor and track skills, <Link to={`${GYMNASTICS_VS_TUMBLING_GUIDE.path}#nearby-tumbling-classes`}>choose a Vortex tumbling pathway near Bowie</Link>.
           </p>
           <p>
             If they want to get stronger or move with more control, look for coached youth fitness. Fit &amp; Flip
@@ -297,64 +284,47 @@ export default function BowieYouthSportsGuide() {
         <section id="compare-athletic-training">
           <h2>Compare youth fitness and athletic training in Bowie</h2>
           <p>
-            If your child wants to get stronger, learn to tumble, or improve how they move for a sport,
-            compare what they’ll practice and how they can try a first session.
+            If you’re comparing Vortex with Redline Athletics or The GOAT Lab, start with your child’s goal:
+            strength for a sport, gymnastics skills, or a mix of both. Check the age range, the actual class
+            activities, and how beginners start rather than choosing by a program name alone.
           </p>
-          <ul>
-            <li>
-              <strong>Vortex Athletics Fit &amp; Flip.</strong> The 90-minute Cyclones classes serve ages 8–11 and 12–15.
-              Beginners can practice strength work, jumps, and tumbling progressions. Families can start with one
-              class or enroll weekly.{' '}
-              <Link to="/fit-and-flip#fit-flip-class-example">See a Fit &amp; Flip class example</Link> ·{' '}
-              <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Cyclones trial and drop-in dates</Link>
-            </li>
-            <li>
-              <strong>Redline Athletics Bowie.</strong> The Bowie trial page describes a 60-minute small-group
-              session for ages 8–18 that includes speed, agility, strength, and power work. It also lists an Intro to
-              Sports program for ages 3–7.{' '}
-              <a href="https://booking.redlineathletics.com/free-trial-booking-page-bowie">See Redline’s first-session format and ages</a>
-            </li>
-            <li>
-              <strong>The GOAT Lab.</strong> Foundation Lab for ages 6–8 emphasizes coordination and basic
-              movements. Youth Lab for ages 9–12 adds running mechanics and changes of direction. Its Performance
-              Lab for ages 13 and up starts with an assessment.{' '}
-              <a href="https://www.goatlabperformance.com/programs/youth-athlete-development">See the younger age groups</a> ·{' '}
-              <a href="https://www.goatlabperformance.com/programs/the-performance-lab">See the Performance Lab assessment</a>
-            </li>
-          </ul>
-          <p className="mt-4">
-            Before booking, ask what a coach will have your child try first and how they’ll adapt it for a
-            beginner. Confirm whether your first visit is a regular class, a trial session, or a separate assessment.
+          <p>
+            <strong>At Vortex, Fit &amp; Flip combines coached strength work, jumps, and gymnastics-inspired body control.</strong>{' '}
+            The 90-minute Cyclones classes serve ages 8–11 and 12–15. Beginners can start with a class,
+            and families can choose a single visit or weekly enrollment.
+          </p>
+          <p>
+            <Link to="/fit-and-flip#fit-flip-class-example">See a Fit &amp; Flip class example</Link> ·{' '}
+            <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Cyclones trial and drop-in dates</Link> ·{' '}
+            <Link to="/fit-and-flip#fit-flip-class-pricing">Compare Vortex Fit &amp; Flip prices</Link>
+          </p>
+          <p>
+            Want to concentrate on gymnastics skills instead?{' '}
+            <Link to="/gymnastics#class-placement">See Vortex’s developmental gymnastics levels</Link>.
           </p>
           <h3 id="high-school-sports-training" className="athletic-guide-subheading scroll-mt-24">
             Sports performance training for high school athletes
           </h3>
           <p>
-            Fit &amp; Flip enrolls through age 15. Athletes ages 16–17 looking for coached speed, agility, and
-            strength training can compare{' '}
-            <a href="https://booking.redlineathletics.com/free-trial-booking-page-bowie">Redline’s small-group trial</a>{' '}
-            and <a href="https://www.goatlabperformance.com/programs/the-performance-lab">The GOAT Lab’s assessment</a>.
-            Share your teen’s practice and game schedule when you ask about times.
-          </p>
-          <p>
-            If your teen wants to learn tumbling skills, <Link to="/gymnastics#teen">see Vortex’s gymnastics options for teens</Link>.
+            Fit &amp; Flip enrolls through age 15. For ages 16–17,{' '}
+            <Link to="/gymnastics#teen">see Vortex’s gymnastics options for teens</Link>.
+            If your teen wants sport-specific strength or speed work,{' '}
+            <Link to={CONTACT_INQUIRY_PATH}>ask Vortex about training for your teen</Link> before booking.
+            Share their goals, experience, and practice schedule so we can confirm whether a current class fits.
           </p>
         </section>
 
         <section id="youth-team-training">
           <h2>Youth sports team training in Bowie</h2>
           <p>
-            Families can register an athlete for a weekly Fit &amp; Flip group class to practice strength,
-            jumps, and body control for different sports.{' '}
+            Athletes can attend Vortex’s weekly Fit &amp; Flip group classes alongside their team practices
+            to work on strength, jumps, and body control.{' '}
             <Link to="/fit-and-flip#fit-flip-schedule">See recurring Fit &amp; Flip class times</Link>.
           </p>
           <p>
-            Coaches booking for a whole roster can compare{' '}
-            <a href="https://redlineathletics.com/location/bowie/#programs">Redline Athletics Bowie’s team training</a>,
-            which is designed around the team’s schedule and goals, and{' '}
-            <a href="https://www.goatlabperformance.com/programs/team-training">The GOAT Lab’s team training</a>,
-            which adapts sessions to the group’s age, sport, and level. Share the roster size, age range,
-            and possible training dates when you contact a program.
+            For a whole roster, <Link to={CONTACT_INQUIRY_PATH}>ask Vortex about your team’s training goals</Link>.
+            Include the sport, roster size, age range, goals, and possible dates. We’ll confirm whether current
+            classes or available arrangements fit your group before you make plans.
           </p>
         </section>
 
@@ -388,29 +358,14 @@ export default function BowieYouthSportsGuide() {
           <h3 id="parkour-and-ninja" className="athletic-guide-subheading scroll-mt-24">
             Parkour, ninja classes, and obstacle courses near Bowie
           </h3>
-          <ul>
-            <li>
-              <strong>Beginner parkour and Little Ninja.</strong> The county lists Little Ninja for ages 3–5 and
-              beginner parkour for ages 7–10 at Fairland Sports Complex. Parkour introduces vaulting, jumping,
-              rolling, and climbing. Look for the next session in the{' '}
-              <a href="https://www.pgparks.com/your-guide">county’s seasonal activity guide</a>.
-            </li>
-            <li>
-              <strong>Coached obstacle skills.</strong> MGA Gymnastics lists one-hour Ninja Squad classes that work
-              on handholds, balance across blocks, and the warped wall. Ask which class fits your child’s age.{' '}
-              <a href="https://www.mga-gymnastics.com/ninja.html">See MGA’s Ninja Squad classes</a>.
-            </li>
-            <li>
-              <strong>Obstacle-course play in Bowie.</strong> Sky Zone Bowie lists a Ninja Warrior Course as a
-              park attraction. Check the attraction rules and ticket options before your visit.{' '}
-              <a href="https://www.skyzone.com/bowie/attractions/ninja-warrior-course/">See Sky Zone’s Ninja Warrior Course</a>.
-            </li>
-            <li>
-              <strong>Coached strength, jumping, and tumbling in Bowie.</strong> Fit &amp; Flip Cyclones groups
-              athletes by ages 8–11 and 12–15.{' '}
-              <Link to="/fit-and-flip#fit-flip-schedule">See weekly Fit &amp; Flip class times</Link>.
-            </li>
-          </ul>
+          <p>
+            Parkour, ninja courses, and gymnastics can all involve jumping, balancing, and controlling a landing.
+            The class format matters: obstacle-course play and coached skill practice offer different experiences.
+            Vortex’s Fit &amp; Flip focuses on coached strength, jumping, and tumbling for ages 8–15.
+            If those are the skills your child enjoys,{' '}
+            <Link to="/fit-and-flip#body-control">see Vortex’s body-control training</Link> or{' '}
+            <Link to="/fit-and-flip#training-fit">find a first Fit &amp; Flip class</Link>.
+          </p>
           <h3 id="teen-fitness-rooms" className="athletic-guide-subheading scroll-mt-24">
             Which gyms in Bowie can teens use?
           </h3>
@@ -431,34 +386,25 @@ export default function BowieYouthSportsGuide() {
 
         <section id="homeschool-pe">
           <h2>Homeschool gymnastics and PE near Bowie</h2>
-          <ul>
-            <li>
-              <strong>Weekly gymnastics or a single class at Vortex Athletics in Bowie.</strong> Use the regular
-              class schedule to match your child’s age and experience. For a younger child, start with preschool
-              gymnastics for ages 2–5. For a school-age child, see which developmental gymnastics classes offer a
-              trial.{' '}
-              <Link to="/gymnastics#youth-gymnastics-schedule">Check Vortex’s weekly gymnastics times</Link> ·{' '}
-              <Link to="/gymnastics#first-visit">Find a gymnastics trial</Link> ·{' '}
-              <Link to={DEVELOPMENTAL_GYMNASTICS_DROP_IN_HREF}>Browse youth gymnastics drop-in classes</Link>
-            </li>
-            <li>
-              <strong>Daytime homeschool gymnastics in Landover.</strong> Prince George’s Sports &amp; Learning
-              Complex lists homeschool gymnastics for individual enrollment. Search the county’s current guide
-              for “Home-School” and check the age range and prerequisites for the specific class. The Silver &amp;
-              Gold listing calls for prior Bronze-level experience.{' '}
-              <a href="https://www.pgparks.com/your-guide">Look up seasonal homeschool classes</a>
-            </li>
-            <li>
-              <strong>PE for a homeschool group or co-op.</strong> The same county complex offers structured PE
-              for homeschool groups ages 5–17, with one-hour weekly lessons over six weeks. Ask the complex
-              about group size, dates, and fees.{' '}
-              <a href="https://www.pgparks.com/facilities/prince-georges-sports-and-learning-complex">See the county’s homeschool group program</a>
-            </li>
-          </ul>
+          <p>
+            Homeschool families can use Vortex’s regular class schedule to choose gymnastics by age and
+            experience. Start with preschool gymnastics for ages 2–5 or a developmental class for a school-age
+            child. Check the published times rather than assuming a daytime homeschool session is available.
+          </p>
+          <p>
+            <Link to="/gymnastics#youth-gymnastics-schedule">Check Vortex’s weekly gymnastics times</Link> ·{' '}
+            <Link to="/gymnastics#first-visit">Find a gymnastics trial</Link> ·{' '}
+            <Link to={DEVELOPMENTAL_GYMNASTICS_DROP_IN_HREF}>Browse youth gymnastics drop-in classes</Link>
+          </p>
+          <p>
+            Planning for a homeschool group or co-op?{' '}
+            <Link to={CONTACT_INQUIRY_PATH}>Ask Vortex about your homeschool group</Link> with the ages,
+            group size, and preferred times so we can confirm what is available.
+          </p>
         </section>
 
         <section id="before-signup">
-          <h2>Compare two options before registering</h2>
+          <h2>Plan your first Vortex class</h2>
           <ul>
             <li><strong>Starting group.</strong> Ask whether placement depends on age, grade, or experience, and what the first session looks like for a beginner.</li>
             <li><strong>Weekly schedule.</strong> Compare practice and game times, where sessions take place, and which days work for your family.</li>
@@ -496,11 +442,13 @@ export default function BowieYouthSportsGuide() {
 
         <aside className="athletic-guide-next" aria-labelledby="bowie-youth-sports-next">
           <h2 id="bowie-youth-sports-next">Find a class at Vortex</h2>
-          <p>Browse the class board for current programs. For help judging whether training fits alongside a sport, read the <Link to={ATHLETIC_DEVELOPMENT_GUIDE.path}>parent guide to athletic development</Link>.</p>
+          <p>Start with a gymnastics trial or a Fit &amp; Flip class matched to your child’s age and experience. For help judging whether training fits alongside a sport, read the <Link to={ATHLETIC_DEVELOPMENT_GUIDE.path}>parent guide to athletic development</Link>.</p>
           <div className="athletic-guide-actions">
-            <Link className="np-button" to="/read-board" data-analytics-cta="browse_classes" data-analytics-section="bowie_youth_sports_guide">
-              Browse classes and schedules <ArrowUpRight size={17} aria-hidden="true" />
+            <Link className="np-button" to="/gymnastics#first-visit" data-analytics-cta="free_trial_section" data-analytics-section="bowie_youth_sports_guide">
+              Find a Vortex gymnastics trial <ArrowUpRight size={17} aria-hidden="true" />
             </Link>
+            <Link className="athletic-guide-trial" to="/fit-and-flip#training-fit" data-analytics-cta="free_trial_section" data-analytics-section="bowie_youth_sports_guide">Try Vortex Fit &amp; Flip</Link>
+            <Link className="athletic-guide-trial" to="/read-board">Browse Vortex classes and schedules</Link>
           </div>
         </aside>
       </div>

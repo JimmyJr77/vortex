@@ -1,5 +1,5 @@
 import { id, inputError } from './common.js'
-import { familyMemberSinceSql } from './familyMemberSince.js'
+import { familyFirstPurchaseAtSql } from './familyMemberSince.js'
 import { leadDirectoryCtes } from './leadDeduplication.js'
 import { memberHasActiveMembershipSql } from './memberActivity.js'
 
@@ -70,17 +70,19 @@ export async function loadLeadConversionTrend(pool, facilityId, query = {}, now 
             THEN COALESCE(child->>'memberId',child->>'member_id')::bigint END
           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.campers)='array' THEN r.campers ELSE '[]'::jsonb END) child
         ) linked(member_id)
-      ), booking_events AS MATERIALIZED (
-        SELECT booking.member_id,booking.email,booking.created_at AS occurred_at,
+      -- A booking request is outreach even if it is pending, canceled or predates account creation.
+      ), booking_contacts AS MATERIALIZED (
+        SELECT booking.id,booking.member_id,booking.email,booking.created_at AS occurred_at,booking.status,booking.class_date,
           CASE WHEN booking.benefit_type='free_trial' THEN 'freeTrials' ELSE 'dropIns' END AS measure
         FROM drop_in_registration booking JOIN scheduling_form form ON form.id=booking.form_id
           JOIN program class ON class.id=form.program_id AND class.facility_id=$1
-          JOIN member athlete ON athlete.id=booking.member_id AND athlete.facility_id=$1
-        WHERE booking.status IN ('confirmed','attended') AND (booking.benefit_type='free_trial'
-          OR NOT ${memberHasActiveMembershipSql('booking.member_id', 'booking.class_date')})
+          LEFT JOIN member athlete ON athlete.id=booking.member_id AND athlete.facility_id=$1
+        WHERE booking.member_id IS NULL OR athlete.id IS NOT NULL
       ), first_purchases AS MATERIALIZED (
-        SELECT f.id AS family_id,${familyMemberSinceSql('f.id', '$1', '$5::date')}::date AS day
-        FROM family f WHERE f.facility_id=$1
+        SELECT purchase.*,${localDay('purchase.purchased_at')} AS day FROM (
+          SELECT f.id AS family_id,${familyFirstPurchaseAtSql('f.id', '$1', '$5::date')} AS purchased_at
+          FROM family f WHERE f.facility_id=$1
+        ) purchase
       ), lead_families AS (
         SELECT prospect.id,count(DISTINCT household.family_id) AS family_count,min(household.family_id) AS family_id
         FROM prospect_events prospect LEFT JOIN lead_members linked ON linked.id=prospect.id
@@ -90,7 +92,7 @@ export async function loadLeadConversionTrend(pool, facilityId, query = {}, now 
           SELECT member.email,household.family_id FROM member_families household JOIN member ON member.id=household.member_id
           UNION ALL SELECT lead.email,household.family_id FROM effective_leads lead JOIN lead_families household ON household.id=lead.id
             WHERE household.family_count=1
-          UNION ALL SELECT booking.email,household.family_id FROM booking_events booking
+          UNION ALL SELECT booking.email,household.family_id FROM booking_contacts booking
             JOIN member_families household ON household.member_id=booking.member_id
         ) contacts WHERE NULLIF(btrim(email),'') IS NOT NULL GROUP BY lower(btrim(email))
       ), lead_identities AS (
@@ -104,42 +106,57 @@ export async function loadLeadConversionTrend(pool, facilityId, query = {}, now 
       ), booking_identities AS (
         SELECT member_id,CASE WHEN count(DISTINCT family_id)=1 THEN 'family:'||min(family_id)::text
           ELSE 'member:'||member_id::text END AS identity FROM member_families GROUP BY member_id
-      ), booking_touches AS (
+      ), identified_bookings AS (
         SELECT COALESCE(identity.identity,CASE WHEN email.family_count=1 THEN 'family:'||email.family_id::text
-          WHEN email.family_count>1 THEN 'member:'||booking.member_id::text
+          WHEN email.family_count>1 THEN COALESCE('member:'||booking.member_id::text,'booking:'||booking.id::text)
           WHEN NULLIF(btrim(booking.email),'') IS NOT NULL THEN 'email:'||lower(btrim(booking.email))
-          ELSE 'member:'||booking.member_id::text END) AS identity,
-          ${localDay('booking.occurred_at')} AS day,booking.measure
-        FROM booking_events booking LEFT JOIN booking_identities identity ON identity.member_id=booking.member_id
+          ELSE COALESCE('member:'||booking.member_id::text,'booking:'||booking.id::text) END) AS identity,
+          booking.*
+        FROM booking_contacts booking LEFT JOIN booking_identities identity ON identity.member_id=booking.member_id
           LEFT JOIN email_families email ON email.email=lower(btrim(booking.email))
+      ), booking_touches AS (
+        SELECT identity,${localDay('booking.occurred_at')} AS day,measure FROM identified_bookings booking
+        WHERE member_id IS NOT NULL AND status IN ('confirmed','attended') AND (measure='freeTrials'
+          OR NOT ${memberHasActiveMembershipSql('booking.member_id', 'booking.class_date')})
       ), inquiry_touches AS (
-        SELECT identity.identity,${localDay('prospect.occurred_at')} AS day
+        SELECT identity.identity,prospect.occurred_at
           FROM prospect_events prospect JOIN lead_identities identity ON identity.id=prospect.id
-        UNION ALL SELECT identity,day FROM booking_touches
+        UNION ALL SELECT identity,occurred_at FROM identified_bookings
       ), first_inquiries AS (
-        SELECT identity,min(day) AS day FROM inquiry_touches GROUP BY identity
+        SELECT identity,min(occurred_at) AS occurred_at,${localDay('min(occurred_at)')} AS day FROM inquiry_touches GROUP BY identity
+      ), family_contacts AS (
+        SELECT family_id,min(occurred_at) AS occurred_at FROM (
+          SELECT purchase.family_id,inquiry.occurred_at FROM first_inquiries inquiry
+            JOIN first_purchases purchase ON inquiry.identity='family:'||purchase.family_id::text
+          UNION ALL SELECT household.family_id,prospect.occurred_at FROM prospect_events prospect
+            JOIN lead_members linked ON linked.id=prospect.id JOIN member_families household ON household.member_id=linked.member_id
+          UNION ALL SELECT household.family_id,booking.occurred_at FROM booking_contacts booking
+            JOIN member_families household ON household.member_id=booking.member_id
+        ) contacts GROUP BY family_id
       ), first_leads AS (
         SELECT identity,min(day) AS day FROM (
           SELECT identity,day FROM first_inquiries
           UNION ALL SELECT 'family:'||family_id::text,day FROM first_purchases WHERE day IS NOT NULL
         ) touches GROUP BY identity
       ), lead_outcomes AS (
-        SELECT lead.*,purchase.day AS converted_on,inquiry.day AS inquiry_on
+        SELECT lead.*,purchase.day AS converted_on,purchase.purchased_at,inquiry.day AS inquiry_on,inquiry.occurred_at AS inquiry_at
         FROM first_leads lead LEFT JOIN first_purchases purchase ON lead.identity='family:'||purchase.family_id::text
           LEFT JOIN first_inquiries inquiry ON inquiry.identity=lead.identity
       ), first_bookings AS (
         SELECT identity,measure,min(day) AS day FROM booking_touches GROUP BY identity,measure
-      ), conversion_events AS (
-        SELECT purchase.*,(inquiry.day IS NULL OR inquiry.day>purchase.day) AS direct
-        FROM first_purchases purchase LEFT JOIN first_inquiries inquiry ON inquiry.identity='family:'||purchase.family_id::text
-        WHERE purchase.day BETWEEN $2::date AND $3::date
+      -- Credit conversions to the original lead date, including purchases after the displayed range.
+      -- Compare instants so later contact on the purchase day does not erase a direct signup.
+      ), converted_leads AS (
+        SELECT lead.day,(contact.occurred_at IS NULL OR contact.occurred_at>lead.purchased_at) AS direct
+        FROM lead_outcomes lead LEFT JOIN family_contacts contact ON lead.identity='family:'||contact.family_id::text
+        WHERE lead.converted_on<=$5::date
       ), events AS (
-        SELECT 'inquiries' AS measure,day FROM lead_outcomes WHERE inquiry_on=day
+        SELECT 'inquiries' AS measure,day FROM lead_outcomes WHERE inquiry_on=day AND (purchased_at IS NULL OR inquiry_at<=purchased_at)
         UNION ALL SELECT measure,day FROM first_bookings
-        UNION ALL SELECT 'conversions',day FROM conversion_events
-        UNION ALL SELECT 'directSignups',day FROM conversion_events WHERE direct
+        UNION ALL SELECT 'conversions',day FROM converted_leads
+        UNION ALL SELECT 'directSignups',day FROM converted_leads WHERE direct
         UNION ALL SELECT 'totalLeads',day FROM first_leads
-        UNION ALL SELECT 'convertedLeads',day FROM lead_outcomes WHERE converted_on<= $3::date
+        UNION ALL SELECT 'convertedLeads',day FROM converted_leads
       ) SELECT measure,day::text,count(*)::int AS count FROM events
         WHERE day BETWEEN $2::date AND $3::date GROUP BY measure,day ORDER BY day`,
     [facility, range.start, range.end, clock.timezone, clock.today])

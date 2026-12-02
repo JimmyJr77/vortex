@@ -14,8 +14,8 @@ export default function TrainingGuidesIndex() {
           <GuideBreadcrumb />
           <h1>{guideIndex.heading}</h1>
           <p className="athletic-guide-lead">
-            Find youth sports in Bowie, see what kids practice in gymnastics, or plan your
-            return to gymnastics as an adult.
+            Choose your next step at Vortex Athletics &amp; Gymnastics in Bowie. Learn what children practice,
+            how Fit &amp; Flip builds athleticism, and how adults can return to coached gymnastics.
           </p>
           <nav aria-label="Browse guides by topic" className="np-guides-topics">
             <ul role="list">
@@ -54,10 +54,10 @@ export default function TrainingGuidesIndex() {
         </ul>
 
         <nav aria-labelledby="training-guides-classes" className="np-guides-programs">
-          <h2 id="training-guides-classes">Find a class in Bowie</h2>
+          <h2 id="training-guides-classes">Find your class at Vortex in Bowie</h2>
           <ul>
-            <li><Link to="/gymnastics">Youth gymnastics</Link></li>
-            <li><Link to="/fit-and-flip">Fit &amp; Flip youth training</Link></li>
+            <li><Link to="/gymnastics#first-visit" data-analytics-cta="free_trial_section" data-analytics-section="training_guides">Find a Vortex youth gymnastics trial</Link></li>
+            <li><Link to="/fit-and-flip#training-fit" data-analytics-cta="free_trial_section" data-analytics-section="training_guides">Try Vortex Fit &amp; Flip</Link></li>
             <li><Link to="/adult-gymnastics">Adult gymnastics</Link></li>
           </ul>
         </nav>

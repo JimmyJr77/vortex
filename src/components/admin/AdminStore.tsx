@@ -1,3 +1,10 @@
+import {
+  ADULT_CLOTHING_SIZES,
+  YOUTH_CLOTHING_SIZES,
+  compareClothingSize,
+  parseClothingProduct,
+  type ClothingSizeGroup,
+} from '../../utils/storeClothing'
 import { confirmArchive } from '../../utils/confirmArchive'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Archive, Check, ClipboardList, Copy, Download, History, LoaderCircle, Mail, PackagePlus, Pencil, Plus, ReceiptText, RefreshCw, Search, ShoppingBag, Tag, X } from 'lucide-react'
@@ -59,77 +66,7 @@ const storeTagLabels = (tags: StoreCategory[]) => (
 
 const storeCategoryLabel = (category: StoreCategory) => storeTagLabels([category])
 
-const YOUTH_CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL'] as const
-const ADULT_CLOTHING_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const
-const CLOTHING_SIZE_SORT_ORDER = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const
-
-type ClothingSizeGroup = 'youth' | 'adult'
 type CatalogSortKey = 'name' | 'sku'
-
-type ParsedClothingProduct = {
-  baseName: string
-  baseSku: string
-  group: ClothingSizeGroup | null
-  size: string | null
-}
-
-const clothingSizeRank = (size: string | null) => {
-  if (!size) return CLOTHING_SIZE_SORT_ORDER.length
-  const index = CLOTHING_SIZE_SORT_ORDER.indexOf(size.toUpperCase() as typeof CLOTHING_SIZE_SORT_ORDER[number])
-  return index === -1 ? CLOTHING_SIZE_SORT_ORDER.length : index
-}
-
-const parseClothingSkuSuffix = (sku: string) => {
-  const match = sku.match(/^(.+)-(Y|A)(XXS|XS|S|M|L|XL|XXL|XXXL)$/)
-  if (!match) return null
-  return {
-    baseSku: match[1],
-    group: match[2] === 'Y' ? 'youth' as const : 'adult' as const,
-    size: match[3],
-  }
-}
-
-const parseClothingProduct = (product: StoreProduct): ParsedClothingProduct => {
-  if (!product.tags.includes('clothing')) {
-    return { baseName: product.name, baseSku: product.sku, group: null, size: null }
-  }
-
-  const nameMatch = product.name.match(/^(.+?)\s+\((Youth|Adult)\s+(XXS|XS|S|M|L|XL|XXL|XXXL)\)$/i)
-  if (nameMatch) {
-    const skuSuffix = parseClothingSkuSuffix(product.sku)
-    return {
-      baseName: nameMatch[1],
-      baseSku: skuSuffix?.baseSku ?? product.sku,
-      group: nameMatch[2].toLowerCase() as ClothingSizeGroup,
-      size: nameMatch[3].toUpperCase(),
-    }
-  }
-
-  const skuSuffix = parseClothingSkuSuffix(product.sku)
-  if (skuSuffix) {
-    return {
-      baseName: product.name,
-      baseSku: skuSuffix.baseSku,
-      group: skuSuffix.group,
-      size: skuSuffix.size,
-    }
-  }
-
-  return { baseName: product.name, baseSku: product.sku, group: null, size: null }
-}
-
-const compareClothingSize = (left: ParsedClothingProduct, right: ParsedClothingProduct) => {
-  if (left.size == null && right.size == null) return 0
-  if (left.size == null) return -1
-  if (right.size == null) return 1
-  if (left.group !== right.group) {
-    if (left.group === 'youth') return -1
-    if (right.group === 'youth') return 1
-    if (left.group === 'adult') return -1
-    if (right.group === 'adult') return 1
-  }
-  return clothingSizeRank(left.size) - clothingSizeRank(right.size)
-}
 
 const compareCatalogProducts = (
   left: StoreProduct,
@@ -804,7 +741,7 @@ export default function AdminStore({ canManage }: { canManage: boolean }) {
                 <p className="text-xs font-bold uppercase tracking-wide text-gray-500">Clothing size variants</p>
                 <label className="flex items-center gap-2 text-sm text-gray-700">
                   <input type="checkbox" checked={applyYouthSizingVariants} onChange={(event) => setApplyYouthSizingVariants(event.target.checked)} />
-                  Apply all youth sizing variants
+                  Apply all youth sizing variants (XXS–XXL)
                 </label>
                 <label className="flex items-center gap-2 text-sm text-gray-700">
                   <input type="checkbox" checked={applyAdultSizingVariants} onChange={(event) => setApplyAdultSizingVariants(event.target.checked)} />

@@ -36,10 +36,18 @@ export default function GymnasticsVsTumblingGuide() {
               Tumbling is a group of acrobatic skills children practice on a floor or track.
               A gymnastics class can teach tumbling alongside other skills, such as balancing or working
               on apparatus. See which classes include{' '}
-              <Link to="/gymnastics#trampoline-tumbling">tumbling and trampoline training at Vortex</Link>, or compare{' '}
-              <a href="#nearby-tumbling-classes">dedicated tumbling classes near Bowie</a>.
+              <Link to="/gymnastics#trampoline-tumbling">tumbling and trampoline training at Vortex</Link>, or explore{' '}
+              <a href="#nearby-tumbling-classes">tumbling class options at Vortex</a>.
             </p>
             <GuideByline datePublished={guide.datePublished} dateModified={guide.dateModified} />
+            <div className="athletic-guide-actions">
+              <Link className="np-button" to="/gymnastics#open-free-trial" data-analytics-cta="guide_start_training" data-analytics-section="gymnastics_vs_tumbling_guide">
+                Find a Vortex gymnastics trial <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className="athletic-guide-trial" to={contactInquiryHref('trampoline-tumbling')} data-analytics-cta="guide_explore_program" data-analytics-section="gymnastics_vs_tumbling_guide">
+                Ask about tumbling placement
+              </Link>
+            </div>
           </div>
           <picture>
             <source type="image/avif" srcSet={guide.imageAvifSrcSet} sizes={HERO_IMAGE_SIZES} />
@@ -58,7 +66,7 @@ export default function GymnasticsVsTumblingGuide() {
             <li><a href="#handspring-class-placement">Choosing a back handspring class</a></li>
             <li><a href="#teen-gymnastics-options">Starting gymnastics or tumbling as a teen</a></li>
             <li><a href="#boys-gymnastics">Boys’ gymnastics and apparatus classes</a></li>
-            <li><a href="#nearby-tumbling-classes">Dedicated tumbling classes near Bowie</a></li>
+            <li><a href="#nearby-tumbling-classes">Tumbling class options at Vortex</a></li>
             <li><a href="#nearby-trampoline-gymnastics">Coached trampoline gymnastics near Bowie</a></li>
             <li><a href="#accessible-gymnastics">Adaptive and accessible gymnastics</a></li>
             <li><a href="#questions-for-the-coach">Questions for the coach</a></li>
@@ -106,8 +114,8 @@ export default function GymnasticsVsTumblingGuide() {
               groups cover ages 8–11 and 12–15.
             </li>
             <li>
-              <strong>To focus on floor or track skills.</strong> Look for a dedicated class where most of the session
-              goes toward tumbling. <a href="#nearby-tumbling-classes">Compare nearby tumbling classes</a>.
+              <strong>To focus on a particular floor or track skill.</strong> Tell Vortex what your child can do
+              independently and what they want to learn. <a href="#nearby-tumbling-classes">Choose a tumbling pathway at Vortex</a>.
             </li>
           </ul>
           <p className="mt-4">
@@ -119,11 +127,9 @@ export default function GymnasticsVsTumblingGuide() {
             First back handspring or connecting skills?
           </h3>
           <p>
-            Ask whether the class teaches the first back handspring or expects your child to have one on the floor.
-            Train For Greatness in Bowie introduces back handspring technique in Level 1 Advanced for athletes who
-            can do the Level 1 Intro skills without help. Its Level 2 class requires an unassisted back handspring
-            on the floor and works on connecting it with other skills.{' '}
-            <a href="https://www.trainforgreatnessmd.com/tumbling">Check Train For Greatness’s tumbling levels</a>.
+            Learning a first back handspring and connecting a handspring to other skills need different starting
+            points. Tell the Vortex coach which skills your child can repeat independently, which need help,
+            and whether they have practiced on the floor or a tumble track. We can check placement before you book.
           </p>
           <p>
             For a developmental gymnastics class at Vortex, tell the coach which skills your child can do independently.
@@ -141,161 +147,88 @@ export default function GymnasticsVsTumblingGuide() {
         <section id="teen-gymnastics-options">
           <h2>Gymnastics and tumbling classes for teens near Bowie</h2>
           <p>
-            Teens can start with foundations, practice a specific tumbling skill, or return to skills they learned
-            when they were younger. Ask which ages share the class and whether teens need any skills before registering.
+            At Vortex, teens can start with foundations or return to skills they learned when they were younger.
+            First-time gymnasts ages 13–17 can look for a{' '}
+            <Link to="/gymnastics#first-visit">Tornadoes trial at Vortex</Link>.
+            Teens who have taken gymnastics before can look for a{' '}
+            <Link to="/gymnastics#experienced-trial">Trial Assessment</Link> for placement.
           </p>
-          <ul>
-            <li>
-              <strong>Gymnastics foundations in Bowie.</strong> First-time gymnasts ages 13–17 can look for a{' '}
-              <Link to="/gymnastics#first-visit">Tornadoes trial at Vortex</Link>. Teens who have taken gymnastics
-              before can look for a <Link to="/gymnastics#experienced-trial">Trial Assessment</Link> for placement.
-            </li>
-            <li>
-              <strong>Apparatus and trampoline in Millersville.</strong> Docksiders lists Mantarays in its girls’
-              program for ages 12–16. The group is for beginner and intermediate gymnasts and rotates through
-              apparatus and trampoline.{' '}
-              <a href="https://www.docksidersgymnastics.com/girls-program">See Docksiders’ Mantarays class</a>.
-            </li>
-            <li>
-              <strong>Tumbling or trampoline in College Park.</strong> University of Maryland Gymkana lists Youth
-              Tumbling &amp; Trampoline for ages 7–13. Its Adult Tumbling and Adult Trampoline classes start at 14
-              and welcome beginner and intermediate participants.{' '}
-              <a href="https://sph.umd.edu/student-opportunities/student-organizations-honor-societies-and-honor-programs/gymkana/gymkana-classes">Check Gymkana’s ages and current sessions</a>.
-            </li>
-          </ul>
-          <p className="mt-4">
-            At Vortex, the <Link to="/adult-gymnastics#adult-availability">coached Typhoons class</Link> starts at age 18.
+          <p>
+            For strength, jumping, and body-control work, Fit &amp; Flip enrolls through age 15. At age 18,
+            beginners and returning gymnasts can join Vortex’s{' '}
+            <Link to="/adult-gymnastics#adult-availability">coached Typhoons class</Link>.
           </p>
         </section>
 
         <section id="boys-gymnastics">
           <h2>Boys’ gymnastics and apparatus classes near Bowie</h2>
           <p>
-            If your child wants to work on rings, pommel horse, or high bar, check which apparatus their group
-            will use. Those are events in men’s artistic gymnastics, along with floor, vault, and parallel bars.{' '}
+            If your child wants to work on rings, pommel horse, or high bar, ask which apparatus their group
+            uses. Those are events in men’s artistic gymnastics, along with floor, vault, and parallel bars.{' '}
             <a href="https://members.usagym.org/pages/gymnastics101/men/events.html">See the men’s artistic events from USA Gymnastics</a>.
           </p>
-          <ul>
-            <li>
-              <strong>General gymnastics foundations in Bowie.</strong> Vortex’s beginner Tornadoes classes teach
-              rolls, cartwheels, handstands, and controlled landings. First-time gymnasts ages 6–17 can look for a
-              trial. Ask which equipment your child’s group uses.{' '}
-              <Link to="/gymnastics#first-visit">See how a Vortex trial works</Link>
-            </li>
-            <li>
-              <strong>Boys’ gymnastics in Upper Marlboro.</strong> MGA lists a class that teaches skills across
-              all six men’s artistic events, including pommel horse and rings. Ask MGA which starting group fits
-              your child’s age and experience.{' '}
-              <a href="https://www.mga-gymnastics.com/boys.html">See MGA’s boys’ gymnastics class</a>
-            </li>
-            <li>
-              <strong>County gymnastics in Landover.</strong> The seasonal guide lists Boys Bronze and Boys Silver
-              at the Prince George’s Sports &amp; Learning Complex. Bronze listings have no prerequisites. For
-              Silver, the guide calls for independent rolls and cartwheels as well as strength on the apparatus.
-              Check the age and prerequisites for the current session.{' '}
-              <a href="https://www.pgparks.com/your-guide">Look up boys’ gymnastics in the county guide</a>
-            </li>
-          </ul>
+          <p>
+            Vortex’s beginner Tornadoes classes teach rolls, cartwheels, handstands, and controlled landings.
+            First-time gymnasts ages 6–17 can look for a trial.{' '}
+            <Link to="/gymnastics#first-visit">See how a Vortex trial works</Link>.
+            For a particular apparatus goal, <Link to={CONTACT_INQUIRY_PATH}>ask Vortex about apparatus and class placement</Link>{' '}
+            so we can confirm the equipment and instruction available for your child’s group.
+          </p>
         </section>
 
         <section id="nearby-tumbling-classes">
-          <h2>Dedicated tumbling classes near Bowie</h2>
-          <p>Compare the starting skills and class format, especially if your child is trying tumbling for the first time.</p>
+          <h2>Tumbling class options at Vortex in Bowie</h2>
+          <p>
+            A dedicated tumbling class concentrates on floor or track skills. A broader gymnastics class
+            includes tumbling alongside other movement and apparatus work. If you’re comparing a dedicated
+            provider such as Train For Greatness with Vortex, check that the class format matches your goal.
+          </p>
           <ul>
-            <li>
-              <strong>Train For Greatness in Bowie.</strong> At its Woodcliff Court facility, the Novice group is for
-              ages 3–4 and Level 1 Intro is for ages 5 and up. Both welcome first-time tumblers. Families looking for
-              individual coaching can request a private tumbling lesson separately.{' '}
-              <a href="https://www.trainforgreatnessmd.com/tumbling">Compare Train For Greatness tumbling levels</a> ·{' '}
-              <a href="https://www.trainforgreatnessmd.com/private-lessons">See private tumbling lessons</a>
-            </li>
-            <li>
-              <strong>Marlboro Cheer in Upper Marlboro.</strong> It lists preschool tumbling for ages 3–5 and a Level 1
-              class for ages 5–8 that teaches skills such as rolls and cartwheels. It also lists open tumbling for extra practice.
-              {' '}<a href="https://www.marlborocheer.org/tumbling.php">Compare Marlboro Cheer classes and open tumbling</a>
-            </li>
-            <li>
-              <strong>MGA Gymnastics in Upper Marlboro.</strong> Its one-hour classes start at age 5 and run from beginner to advanced.
-              MGA lists equipment such as a tumble track and spring floor. Ask which equipment your child’s group will use.
-              {' '}<a href="https://www.mga-gymnastics.com/tumbling.html">See MGA’s tumbling groups and equipment</a>
-            </li>
-            <li>
-              <strong>Platinum Force Athletics.</strong> Its recreational program offers weekly one-hour classes and
-              welcomes children without prior tumbling experience. Confirm your child’s age group before registering.
-              {' '}<a href="https://www.platinumforceathletics.com/tumbling-classes">Check Platinum Force’s recreational tumbling</a>
-            </li>
-            <li>
-              <strong>Prince George’s County Parks and Recreation.</strong> The seasonal guide lists floor tumbling and
-              Trampoline &amp; Tumbling courses at Fairland in Laurel and the Sports &amp; Learning Complex in Landover.
-              Some beginner listings already require a forward roll and a handstand skill.
-              {' '}<a href="https://www.pgparks.com/your-guide">Check the county’s current guide for tumbling prerequisites</a>
-            </li>
+            <li><strong>Learn gymnastics foundations.</strong> Vortex’s developmental classes include floor tumbling.{' '}
+              <Link to="/gymnastics#beginner">See beginner skills and classes</Link> or{' '}
+              <Link to="/gymnastics#open-free-trial">find a Tornadoes trial</Link> for ages 6–17.</li>
+            <li><strong>Build strength and body control.</strong> Fit &amp; Flip combines strength work, jumps, and
+              gymnastics-inspired movement for ages 8–15.{' '}
+              <Link to="/fit-and-flip#body-control">See how Vortex trains body control</Link>.</li>
+            <li><strong>Work toward a specific skill.</strong> Share your child’s age, experience, and goal.{' '}
+              <Link to={contactInquiryHref('trampoline-tumbling')}>Ask Vortex about tumbling placement</Link>{' '}
+              before choosing a class.</li>
           </ul>
           <p className="mt-4">
-            Looking for a class for yourself?{' '}
-            <Link to={`${RETURNING_TO_GYMNASTICS_GUIDE.path}#nearby-adult-gymnastics`}>
-              Compare adult tumbling, coached gymnastics, and open gym near Bowie
-            </Link>.
+            Looking for yourself?{' '}
+            <Link to={`${RETURNING_TO_GYMNASTICS_GUIDE.path}#nearby-adult-gymnastics`}>See how to start adult gymnastics at Vortex</Link>.
           </p>
         </section>
 
         <section id="nearby-trampoline-gymnastics">
           <h2>Coached trampoline gymnastics near Bowie</h2>
           <p>
-            In a coached class, your child practices specific skills such as jumping in place and landing with control.
-            Ask how much lesson time uses the trampoline and whether the class teaches double mini or focuses on tumbling.
-            For a recreational outing or birthday party, look for jump sessions at a trampoline park.
+            In a coached class, children practice skills such as jumping in place and landing with control.
+            A trampoline park visit has a different format, so check what instruction a class includes.
           </p>
-          <ul>
-            <li>
-              <strong>Vortex in Bowie.</strong> Fit &amp; Flip uses trampolines and tumble tracks as part of strength and
-              body-control training for ages 8–15. For a class or evaluation focused on Trampoline &amp; Tumbling, tell us
-              your child’s age, experience, and the equipment they want to use so we can check available options.{' '}
-              <Link to="/fit-and-flip#body-control">See how Fit &amp; Flip uses trampolines</Link> ·{' '}
-              <Link to={contactInquiryHref('trampoline-tumbling')}>Ask Vortex about trampoline gymnastics</Link>.
-            </li>
-            <li>
-              <strong>Docksiders Gymnastics in Millersville.</strong> Its coed Tumbling &amp; Tramp class is for ages 7
-              and up. It uses a trampoline and tumble track to work on tumbling skills. The program lists a round-off
-              as a prerequisite.{' '}
-              <a href="https://www.docksidersgymnastics.com/special-programs">Check the Tumbling &amp; Tramp requirements</a>.
-            </li>
-            <li>
-              <strong>Prince George’s County Parks and Recreation.</strong> The county guide lists beginner Trampoline
-              &amp; Tumbling at Fairland in Laurel and the Sports &amp; Learning Complex in Landover. The course covers
-              trampoline, tumbling, and double mini. Check prerequisites such as a seat drop and a forward roll.{' '}
-              <a href="https://www.pgparks.com/your-guide">Find the county’s current Trampoline &amp; Tumbling listings</a>.
-            </li>
-            <li>
-              <strong>Train For Greatness.</strong> Its competitive team lists trampoline, double mini, and power
-              tumbling. The team is by invitation.{' '}
-              <a href="https://www.trainforgreatnessmd.com/services">Check Team Greatness’s competitive pathway</a>.
-            </li>
-          </ul>
+          <p>
+            At Vortex, Fit &amp; Flip uses trampolines and tumble tracks as part of strength and body-control
+            training for ages 8–15.{' '}
+            <Link to="/fit-and-flip#body-control">See how Fit &amp; Flip uses trampolines</Link>.
+          </p>
+          <p>
+            For a class or evaluation focused on Trampoline &amp; Tumbling, tell us your child’s age, experience,
+            and the equipment they want to use so we can check available options.{' '}
+            <Link to={contactInquiryHref('trampoline-tumbling')}>Ask Vortex about trampoline gymnastics</Link>.
+          </p>
         </section>
 
         <section id="accessible-gymnastics">
           <h2>Adaptive and accessible gymnastics near Bowie</h2>
-          <ul>
-            <li>
-              <strong>Adaptive gymnastics in Laurel.</strong> Emilia’s lists a dedicated class for children with
-              neurological or physical disabilities. Ask how the instructor adapts activities and manages noise
-              and crowds during class.{' '}
-              <a href="https://www.eagcgym.com/recclasses">See Emilia’s adaptive gymnastics class</a>
-            </li>
-            <li>
-              <strong>Accommodations in county recreation classes.</strong> The{' '}
-              <a href="https://www.pgparks.com/facilities/prince-georges-sports-and-learning-complex">
-                Prince George’s Sports &amp; Learning Complex
-              </a>{' '}
-              in Landover offers gymnastics. For a regular county recreation class, register at least two weeks
-              before it starts and contact Program Access to request a disability accommodation.{' '}
-              <a href="https://www.pgparks.com/things-to-do/disability-services#disability">See how to request a county accommodation</a>
-            </li>
-          </ul>
           <p>
-            If you’re considering a Vortex class in Bowie, <Link to={CONTACT_INQUIRY_PATH}>ask Vortex about class access or participation</Link>{' '}
-            before booking. You can ask about the space, noise levels, or what the coach expects children to do independently.
+            Before booking, tell Vortex what would help your child participate. Ask about the space, noise
+            levels, equipment, and what children are expected to do independently. We can discuss your child’s
+            needs and confirm whether a current class is a suitable fit.{' '}
+            <Link to={CONTACT_INQUIRY_PATH}>Ask Vortex about class access or participation</Link>.
+          </p>
+          <p>
+            Share any previous gymnastics experience and the support that has worked in other group activities.
+            Confirm arrangements with us before registering for a trial.
           </p>
         </section>
 

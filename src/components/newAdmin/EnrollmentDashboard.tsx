@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useRead, type BillingTarget } from './api'
 import BillingDashboard from './BillingDashboard'
 import EnrollmentPopulation, { MetricCard } from './EnrollmentPopulation'
 import AcquisitionPanel from './AcquisitionPanel'
 import LeadConversionDashboard from './LeadConversionDashboard'
-import { number, type EnrollmentTrendData, type QuarterSummary } from './enrollmentTypes'
+import { monthName, number, type EnrollmentTrendData, type QuarterSummary } from './enrollmentTypes'
 export type { EnrollmentTrendData } from './enrollmentTypes'
 import { ErrorNotice, Loading } from './shared'
 
@@ -19,17 +19,17 @@ export default function EnrollmentDashboard({ revision, canViewBilling, onBillin
     <div className="mb-5"><p className="text-xs font-bold uppercase tracking-widest text-red-700">Family growth & retention</p><h2 className="mt-1 text-2xl font-bold">Enrollment &amp; Loss Data</h2><p className="mt-2 text-sm text-slate-600">Family growth, student enrollment, retention and marketing value.</p></div>
     {result.loading ? <Loading label="Loading family enrollment history…" /> : null}
     <ErrorNotice message={result.error} onRetry={() => setRetry(value => value + 1)} />
-    {result.data ? <EnrollmentContent initialData={result.data} /> : null}
+    {result.data ? <EnrollmentContent initialData={result.data} revision={revision} /> : null}
   </section>
     {canViewBilling ? <BillingDashboard revision={revision} onBilling={onBilling} /> : null}
   </>
 }
 
-function EnrollmentContent({ initialData }: {initialData: EnrollmentTrendData}) {
+function EnrollmentContent({ initialData, revision }: {initialData: EnrollmentTrendData; revision: number}) {
   const [data, setData] = useState(initialData)
   const [population, setPopulation] = useState<'Families' | 'Students'>('Families')
   return <>
-    <EnrollmentTrend data={data} population={population} setPopulation={setPopulation} />
+    <EnrollmentTrend data={data} population={population} setPopulation={setPopulation} revision={revision} />
     {data.current ? <EnrollmentPopulation current={data.current} asOf={data.asOf} students={population === 'Students'} /> : null}
     {data.current && data.permissions ? <AcquisitionPanel data={data} onRefresh={setData} /> : null}
   </>
@@ -66,19 +66,41 @@ function QuarterlyCards({ quarters, title, noun }: { quarters: QuarterSummary[];
   </div>
 }
 
-function EnrollmentTrend({ data, population, setPopulation }: {
+function EnrollmentTrend({ data, population, setPopulation, revision }: {
   data: EnrollmentTrendData
   population: 'Families' | 'Students'
   setPopulation: (population: 'Families' | 'Students') => void
+  revision: number
 }) {
   const [view, setView] = useState<typeof VIEWS[number]>('Timeline')
   const [mode, setMode] = useState<'Total' | 'Delta'>('Delta')
+  const [range, setRange] = useState<{ start: string; end: string } | null>(null)
+  const [dateError, setDateError] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
+  const selected = useRead<EnrollmentTrendData>(range ? `/api/admin/new-admin/enrollment-trend?${new URLSearchParams(range)}` : null, revision + retry)
+  const trend = range ? selected.data : data
+  const start = range?.start ?? `${data.year}-01`
+  const end = range?.end ?? data.asOf.slice(0, 7)
+  const period = `${monthName(start)} – ${monthName(end)}`
+  const multipleYears = start.slice(0, 4) !== end.slice(0, 4)
+  function applyDates(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    const next = { start: String(fields.get('start')), end: String(fields.get('end')) }
+    if (next.start > next.end) {
+      setDateError('The start month must be on or before the end month.')
+      return
+    }
+    setDateError(null)
+    setRange(next)
+  }
   const total = mode === 'Total'
   const students = population === 'Students'
   const noun = students ? 'students' : 'families'
   const title = students ? 'Student' : 'Family'
-  const months = students ? (data.studentMonths ?? []).map(row => ({...row, totalFamilies: row.totalStudents, openingFamilies: row.openingStudents,
-    newFamilies: row.newStudents, canceledFamilies: row.canceledStudents, lostFamilies: row.lostStudents})) : data.months
+  const months = students ? (trend?.studentMonths ?? []).map(row => ({...row, totalFamilies: row.totalStudents, openingFamilies: row.openingStudents,
+    newFamilies: row.newStudents, canceledFamilies: row.canceledStudents, lostFamilies: row.lostStudents})) : trend?.months ?? []
+  const monthLabel = (row: { key: string; label: string }) => multipleYears ? monthName(row.key) : row.label
   const recorded = months.flatMap((row, index) => row.totalFamilies == null ? [] : [{ index, value: row.totalFamilies }])
   const first = recorded[0], last = recorded.at(-1)
   const averageGrowth = first && last && last.index > first.index ? (last.value - first.value) / (last.index - first.index) : null
@@ -93,7 +115,7 @@ function EnrollmentTrend({ data, population, setPopulation }: {
     {quarters?.length ? <QuarterlyCards quarters={quarters} title={title} noun={noun} /> : null}
     <div role="group" aria-label={`${title} enrollment trend`} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><h3 className="font-bold">{title} enrollment trend · {data.year}</h3><p className="mt-1 text-sm text-slate-500">January – {latest?.label} · As of {data.asOf}{latest?.partial ? ' · Current month is partial' : ''}</p></div>
+        <div><h3 className="font-bold">{title} enrollment trend · {multipleYears ? `${start.slice(0, 4)}–${end.slice(0, 4)}` : start.slice(0, 4)}</h3><p className="mt-1 text-sm text-slate-500">{period} · As of {data.asOf}{latest?.partial ? ' · Current month is partial' : ''}</p></div>
         <div className="flex flex-wrap gap-2">
         <div role="group" aria-label="Enrollment measure" className="flex rounded-xl bg-slate-100 p-1">
           {(['Total', 'Delta'] as const).map(option => <button key={option} type="button" aria-pressed={mode === option} onClick={() => setMode(option)} className={`rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-red-600 ${mode === option ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{option}</button>)}
@@ -107,25 +129,35 @@ function EnrollmentTrend({ data, population, setPopulation }: {
         </div>
         </div>
       </div>
+      <form key={`${start}:${end}`} onSubmit={applyDates} aria-label="Enrollment trend dates" className="mt-5 flex flex-wrap items-end gap-3">
+        <label className="min-w-0 text-sm font-semibold">From month<input name="start" type="month" required max={data.asOf.slice(0, 7)} defaultValue={start} className="mt-1 block min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
+        <label className="min-w-0 text-sm font-semibold">Through month<input name="end" type="month" required max={data.asOf.slice(0, 7)} defaultValue={end} className="mt-1 block min-w-0 max-w-full rounded-lg border border-slate-300 px-3 py-2" /></label>
+        <button type="submit" className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Apply dates</button>
+        <button type="button" onClick={event => { event.currentTarget.form?.reset(); setRange(null); setDateError(null) }} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Year to date</button>
+      </form>
+      <p className="mt-2 text-xs text-slate-500">Monthly totals and activity for the selected range. Choose up to 10 years.</p>
+      <ErrorNotice message={dateError} />
+      {range && selected.loading ? <Loading label="Loading selected enrollment history…" /> : null}
+      <ErrorNotice message={range ? selected.error : null} onRetry={() => setRetry(value => value + 1)} />
       {total ? <div className="mt-5 grid gap-3 sm:grid-cols-2">
         <MetricCard label={`Total current ${noun}`} value={number(students ? data.current?.students : data.current?.families)} color="text-blue-700" detail={`Unique currently enrolled ${noun}, including paused enrollments · As of ${data.asOf}`} />
         <MetricCard label="Average monthly growth" value={averageGrowth == null ? 'Unavailable' : `${averageGrowth > 0 ? '+' : ''}${number(averageGrowth, 1)}`} color="text-emerald-700" detail={`${noun} per month · Change from first to latest recorded total ÷ elapsed months${latest?.partial ? ' · Includes the current partial month' : ''}`} />
       </div> : null}
-      {!hasData ? <p className="py-12 text-center text-sm text-slate-500">No enrollment history is available for this year.</p> : view === 'Table' ? <div className="mt-5 overflow-x-auto">
+      {!trend ? null : !hasData ? <p className="py-12 text-center text-sm text-slate-500">{range ? 'No enrollment history is available for this date range.' : 'No enrollment history is available for this year.'}</p> : view === 'Table' ? <div className="mt-5 overflow-x-auto">
         {total ? <table className="w-full whitespace-nowrap text-left text-sm">
-          <caption className="sr-only">Monthly total {noun} and average growth trend for {data.year}.</caption>
+          <caption className="sr-only">Monthly total {noun} and average growth trend for {period}.</caption>
           <thead className="border-b border-slate-200 text-xs text-slate-500"><tr>{['Month', `Total ${noun}`, 'Average growth trend'].map(label => <th scope="col" key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">{totalMonths.map(row => <tr key={row.key}>
-            <th scope="row" className="px-3 py-3 font-semibold">{row.label}{row.partial ? ' (partial)' : ''}</th>
+            <th scope="row" className="px-3 py-3 font-semibold">{monthLabel(row)}{row.partial ? ' (partial)' : ''}</th>
             <td className="px-3 py-3 font-semibold text-blue-700">{number(row.totalFamilies)}</td>
             <td className="px-3 py-3 text-emerald-700">{number(row.growthTrend, 1)}</td>
           </tr>)}</tbody>
         </table> :
         <table className="w-full whitespace-nowrap text-left text-sm">
-          <caption className="sr-only">Monthly {noun} enrollment and loss rate for {data.year}. Cancellations include new {noun} who leave in the same month; loss rate uses only the starting cohort.</caption>
+          <caption className="sr-only">Monthly {noun} enrollment and loss rate for {period}. Cancellations include new {noun} who leave in the same month; loss rate uses only the starting cohort.</caption>
           <thead className="border-b border-slate-200 text-xs text-slate-500"><tr>{['Month', `Starting ${noun}`, `New ${noun}`, 'Cancellations', `Starting ${noun} lost`, 'Loss rate'].map(label => <th scope="col" key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
           <tbody className="divide-y divide-slate-100">{months.map(row => <tr key={row.key}>
-            <th scope="row" className="px-3 py-3 font-semibold">{row.label}{row.partial ? ' (partial)' : ''}</th>
+            <th scope="row" className="px-3 py-3 font-semibold">{monthLabel(row)}{row.partial ? ' (partial)' : ''}</th>
             <td className="px-3 py-3 text-slate-600">{row.openingFamilies ?? 'Unavailable'}</td>
             <td className="px-3 py-3 font-semibold text-blue-700">{row.newFamilies ?? 'Unavailable'}</td>
             <td className="px-3 py-3 font-semibold text-amber-700">{row.canceledFamilies ?? 'Unavailable'}</td>
@@ -139,13 +171,13 @@ function EnrollmentTrend({ data, population, setPopulation }: {
           <ResponsiveContainer width="100%" height={320} minWidth={0}>
             <ComposedChart data={total ? totalMonths : months} margin={{ top: 12, right: 0, bottom: 8, left: 0 }} accessibilityLayer>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-              <XAxis dataKey="label" tick={{ fontSize: 12 }} minTickGap={12} />
+              <XAxis dataKey="key" tickFormatter={key => multipleYears ? monthName(key) : monthName(key).split(' ')[0]} tick={{ fontSize: 12 }} minTickGap={12} />
               <YAxis yAxisId="families" allowDecimals={false} tick={{ fontSize: 12 }} width={32} domain={[0, 'auto']} />
               {!total && <YAxis yAxisId="rate" orientation="right" tickFormatter={value => `${value}%`} domain={[0, 'auto']} tick={{ fontSize: 12, fill: '#b91c1c' }} width={48} />}
               <Tooltip formatter={(value, name) => [name === 'Loss rate' ? `${Number(value).toFixed(1)}%` : `${number(Number(value), name === 'Average growth trend' ? 1 : 0)} ${noun}`, name]}
                 labelFormatter={(_, payload) => {
                   const row = payload?.[0]?.payload as EnrollmentTrendData['months'][number] | undefined
-                  return row ? `${row.label} ${data.year}${row.partial ? ' · Partial month' : ''}` : ''
+                  return row ? `${monthName(row.key)}${row.partial ? ' · Partial month' : ''}` : ''
                 }} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {total ? <>

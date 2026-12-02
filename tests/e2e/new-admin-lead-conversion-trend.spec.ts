@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
+import { buildLeadConversionTrend } from '../../backend/newAdmin/leadConversionTrend.js'
 
-async function prepare(page: Page, { failure = false, permission = true, empty = false, legacy = false, cohort = false } = {}) {
+async function prepare(page: Page, { failure = false, permission = true, empty = false, legacy = false, cohort = false, delayed = false } = {}) {
   const requests: URL[] = [], errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => {
@@ -19,22 +20,27 @@ async function prepare(page: Page, { failure = false, permission = true, empty =
       if (failure) { failure = false; return route.fulfill({ status: 503, json: { success: false, message: 'Lead history is temporarily unavailable.' } }) }
       const totals: { inquiries: number; freeTrials: number; dropIns: number; directSignups: number; conversions: number; totalLeads?: number; convertedLeads?: number; conversionRate?: number | null } = empty
         ? { inquiries: 0, freeTrials: 0, dropIns: 0, directSignups: 0, conversions: 0, totalLeads: 0, convertedLeads: 0, conversionRate: null }
-        : { inquiries: 18, freeTrials: 5, dropIns: 3, directSignups: 2, conversions: 8, convertedLeads: 6, totalLeads: url.searchParams.get('interval') === 'day' ? 10 : 20, conversionRate: url.searchParams.get('interval') === 'day' ? 60 : 30 }
+        : { inquiries: 18, freeTrials: 5, dropIns: 3, directSignups: 2, conversions: 6, convertedLeads: 6, totalLeads: url.searchParams.get('interval') === 'day' ? 10 : 20, conversionRate: url.searchParams.get('interval') === 'day' ? 60 : 30 }
       if (legacy) { delete totals.totalLeads; delete totals.convertedLeads; delete totals.conversionRate }
-      const start = url.searchParams.get('start') ?? '2025-11-28', end = url.searchParams.get('end') ?? '2026-11-27'
+      const start = url.searchParams.get('start') ?? (delayed ? '2026-11-01' : '2025-11-28'), end = url.searchParams.get('end') ?? (delayed ? '2026-12-10' : '2026-11-27')
       data = { start, end, today: '2026-11-27', timezone: 'America/New_York', interval: url.searchParams.get('interval'), totals,
         buckets: [{ key: start, start, end, ...totals }] }
       if (cohort) {
         const counts = { inquiries: 0, freeTrials: 0, dropIns: 0, directSignups: 0, conversions: 0, totalLeads: 0, convertedLeads: 0, conversionRate: null as number | null }
         data = { start: '2026-11-01', end: '2026-11-20', today: '2026-11-27', timezone: 'America/New_York', interval: 'day',
-          totals: { inquiries: 2, freeTrials: 1, dropIns: 1, directSignups: 1, conversions: 4, totalLeads: 3, convertedLeads: 2, conversionRate: 2 / 3 * 100 },
+          totals: { inquiries: 2, freeTrials: 1, dropIns: 1, directSignups: 1, conversions: 2, totalLeads: 3, convertedLeads: 2, conversionRate: 2 / 3 * 100 },
           buckets: [
-            { ...counts, key: '2026-11-01', start: '2026-11-01', end: '2026-11-01', inquiries: 1, freeTrials: 1, totalLeads: 1, convertedLeads: 1, conversionRate: 100 },
+            { ...counts, key: '2026-11-01', start: '2026-11-01', end: '2026-11-01', inquiries: 1, freeTrials: 1, conversions: 1, totalLeads: 1, convertedLeads: 1, conversionRate: 100 },
             { ...counts, key: '2026-11-02', start: '2026-11-02', end: '2026-11-02', inquiries: 1, dropIns: 1, totalLeads: 1, conversionRate: 0 },
-            { ...counts, key: '2026-11-03', start: '2026-11-03', end: '2026-11-03', directSignups: 1, conversions: 4, totalLeads: 1, convertedLeads: 1, conversionRate: 100 },
+            { ...counts, key: '2026-11-03', start: '2026-11-03', end: '2026-11-03', directSignups: 1, conversions: 1, totalLeads: 1, convertedLeads: 1, conversionRate: 100 },
             { ...counts, key: '2026-11-04', start: '2026-11-04', end: '2026-11-04' },
           ] }
       }
+      if (delayed) data = buildLeadConversionTrend([
+        ...['inquiries', 'totalLeads', 'conversions', 'convertedLeads'].map(measure => ({ day: '2026-11-05', measure, count: 1 })),
+        { day: '2026-11-10', measure: 'freeTrials', count: 1 },
+        ...['directSignups', 'totalLeads', 'conversions', 'convertedLeads'].map(measure => ({ day: '2026-12-08', measure, count: 1 })),
+      ], { start, end, interval: url.searchParams.get('interval') ?? 'month' }, '2026-12-10', 'America/New_York')
     }
     return route.fulfill({ json: { success: true, data } })
   })
@@ -56,7 +62,7 @@ test('dashboard opens with lead timeline, selectable breakdowns, bar graph and e
   await expect(panel.getByRole('img', { name: /Bar graph of lead activity/ })).toBeVisible()
   await panel.getByRole('button', { name: 'Table', exact: true }).click()
   const table = panel.getByRole('table')
-  await expect(table.getByRole('row', { name: /^Total/ }).getByRole('cell')).toHaveText(['18', '5', '3', '2', '8', '20', '30.0%'])
+  await expect(table.getByRole('row', { name: /^Total/ }).getByRole('cell')).toHaveText(['18', '5', '3', '2', '6', '20', '30.0%'])
   await panel.getByRole('checkbox', { name: 'Non-member drop-ins', exact: true }).uncheck()
   await expect(table.getByRole('columnheader', { name: 'Non-member drop-ins', exact: true })).toHaveCount(0)
   for (const label of ['Inquiries', 'Free trials', 'Direct sign-ups', 'Conversions', 'Total leads', 'Conversion rate']) await panel.getByRole('checkbox', { name: label, exact: true }).uncheck()
@@ -123,10 +129,22 @@ test('unique lead totals and cohort conversion rate work in timeline, bars and t
   const rate = panel.getByRole('group', { name: 'Conversion rate', exact: true })
   await expect(rate.getByText('66.7%', { exact: true })).toBeVisible()
   await expect(rate).toContainText('2 converted leads ÷ 3 total leads')
+  const leadsCheckbox = panel.getByRole('checkbox', { name: 'Total leads', exact: true })
+  await expect(leadsCheckbox).toBeChecked()
+  await expect(panel.getByRole('checkbox', { name: 'Conversion rate', exact: true })).toBeChecked()
+  await expect(panel.locator('.recharts-line-curve[stroke="#005A32"]')).toHaveCSS('stroke-dasharray', 'none')
+  await expect(panel.locator('.recharts-line-curve[stroke="#DC2626"]')).toHaveAttribute('stroke-dasharray', '6 4')
   for (const label of ['Inquiries', 'Free trials', 'Non-member drop-ins', 'Direct sign-ups', 'Conversions']) {
     await panel.getByRole('checkbox', { name: label, exact: true }).uncheck()
   }
   await expect(panel.locator('.recharts-line')).toHaveCount(2)
+  await expect(panel.locator('.recharts-line-curve[stroke="#6D28D9"]')).toHaveCSS('stroke-dasharray', 'none')
+  await leadsCheckbox.uncheck()
+  await expect(panel.locator('.recharts-line')).toHaveCount(1)
+  await expect(panel.locator('.recharts-line-curve[stroke="#6D28D9"]')).toHaveCount(0)
+  await leadsCheckbox.check()
+  await expect(panel.locator('.recharts-line')).toHaveCount(2)
+  await panel.getByRole('img', { name: /Timeline of lead activity/ }).screenshot({ path: test.info().outputPath('total-leads-and-conversion-rate.png') })
   await expect(panel.getByText('100%', { exact: true })).toBeVisible()
   await panel.getByRole('button', { name: 'Bar graph', exact: true }).click()
   await expect(panel.locator('.recharts-bar')).toHaveCount(1)
@@ -147,5 +165,25 @@ test('unique lead totals and cohort conversion rate work in timeline, bars and t
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: test.info().outputPath('lead-conversion-rate-mobile.png') })
   expect(requests).toHaveLength(1)
+  expect(errors).toEqual([])
+})
+
+test('November inquiry retains its December conversion when viewing November only', async ({ page }) => {
+  const { errors, requests } = await prepare(page, { delayed: true })
+  const panel = page.getByRole('region', { name: 'Leads & conversions', exact: true })
+  await panel.getByRole('button', { name: 'Table', exact: true }).click()
+  const table = panel.getByRole('table')
+  await expect(table.getByRole('row', { name: /^Nov 1,/ }).getByRole('cell')).toHaveText(['1', '1', '0', '0', '1', '1', '100.0%'])
+  await expect(table.getByRole('row', { name: /^Dec 1,/ }).getByRole('cell')).toHaveText(['0', '0', '0', '1', '1', '1', '100.0%'])
+  await panel.getByLabel('Through', { exact: true }).fill('2026-11-30')
+  await panel.getByRole('button', { name: 'Apply dates', exact: true }).click()
+  await expect.poll(() => requests.at(-1)?.searchParams.get('end')).toBe('2026-11-30')
+  await expect(table.getByRole('row')).toHaveCount(3)
+  await expect(table.getByRole('row', { name: /^Nov 1,/ }).getByRole('cell')).toHaveText(['1', '1', '0', '0', '1', '1', '100.0%'])
+  await expect(panel.getByRole('group', { name: 'Conversion rate', exact: true })).toContainText('1 converted leads ÷ 1 total leads')
+  await expect(panel.getByText('Leads first recorded in this range who signed up by Dec 10, 2026', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await expect(panel.getByRole('img', { name: /Timeline of lead activity/ })).toBeVisible()
+  await expect(panel.locator('.recharts-line')).toHaveCount(7)
   expect(errors).toEqual([])
 })

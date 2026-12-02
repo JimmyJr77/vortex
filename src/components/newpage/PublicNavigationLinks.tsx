@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, ChevronDown, Home } from 'lucide-react'
 import { ENROLL_PATH } from '../../config/enrollSites'
-import guideIndex from '../../config/publicGuideIndex.json'
 
 const programNavigation = [
   { label: 'All programs', key: 'programs', to: '/#programs' },
@@ -65,15 +64,6 @@ export default function PublicNavigationLinks({ mobile = false, onNavigate }: { 
       onClick={onNavigate}
     >
       Jobs
-      {mobile && <ArrowUpRight size={18} aria-hidden="true" />}
-    </Link>
-    <Link
-      to={guideIndex.path}
-      data-analytics-cta="training_guides"
-      data-analytics-section="navigation"
-      onClick={onNavigate}
-    >
-      Training Blog
       {mobile && <ArrowUpRight size={18} aria-hidden="true" />}
     </Link>
   </>

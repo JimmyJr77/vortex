@@ -6,6 +6,82 @@ const historical = (family_id, start_date, end_date = null) => ({ family_id, sta
 const live = (id, family_id, start_date, cancel_date = null) => ({ id, family_id, start_date, cancel_date, status: cancel_date ? 'cancelled' : 'confirmed' })
 const build = (data, date = '2026-04-15') => buildEnrollmentTrend(data, at(date))
 
+test('custom month ranges span years and retain full opening cohorts and current dashboard metrics', () => {
+  const source = { live: [
+    { ...live(1, 1, '2025-11-01', '2026-01-01'), member_id: 10 },
+    { ...live(2, 2, '2025-12-01'), member_id: 20 },
+    { ...live(3, 2, '2026-01-15'), member_id: 21 },
+    { ...live(4, 3, '2026-04-01'), member_id: 30 },
+  ], spending: [{ month: '2026-04', amount_cents: 10000, version: 1 }] }
+  const baseline = build(source)
+  const data = build({ ...source, start: '2025-12', end: '2026-01' })
+  assert.deepEqual(data.months.map(row => row.key), ['2025-12', '2026-01'])
+  assert.deepEqual(data.months.map(row => row.openingFamilies), [1, 2])
+  assert.deepEqual(data.months.map(row => row.totalFamilies), [2, 1])
+  assert.deepEqual(data.studentMonths.map(row => row.totalStudents), [2, 2])
+  assert.equal(data.studentMonths[1].lossRate, 50)
+  assert.equal(data.studentMonths[1].newStudents, 1)
+  assert.ok(data.months.every(row => !row.partial))
+  for (const key of ['asOf', 'current', 'quarters', 'studentQuarters', 'summary', 'studentSummary', 'rollingMonths', 'acquisition']) {
+    assert.deepEqual(data[key], baseline[key], `${key} remains anchored to today`)
+  }
+})
+
+test('custom ranges support a single partial month and unavailable historical months', () => {
+  const source = { live: [{ ...live(1, 1, '2026-04-01'), member_id: 10 }] }
+  const data = build({ ...source, start: '2026-04', end: '2026-04' })
+  assert.equal(data.months.length, 1)
+  assert.equal(data.studentMonths[0].partial, true)
+  assert.equal(data.studentMonths[0].totalStudents, 1)
+  const unavailable = build({ ...source, start: '2024-11', end: '2024-12' })
+  assert.ok(unavailable.studentMonths.every(row => row.totalStudents === null && row.newStudents === null))
+})
+
+test('custom ranges reject invalid, reversed, future and excessive month selections', () => {
+  for (const range of [
+    { start: '2026-13' }, { start: ['2026-01'] }, { end: '2026-04-15' },
+    { start: '2026-03', end: '2026-02' }, { end: '2026-05' },
+    { start: '2016-04', end: '2026-04' },
+  ]) assert.throws(() => build(range), error => error.statusCode === 400)
+})
+
+test('loader forwards selected months while using the facility local date as the cutoff', async () => {
+  const client = { query: async sql => ({ rows: sql.includes('new-admin:enrollment-trend') ? [{ today: '2026-03-31' }] : [] }), release() {} }
+  const data = await loadEnrollmentTrend({ connect: async () => client }, 7, at('2026-04-01'), { start: '2025-12', end: '2026-03' })
+  assert.deepEqual(data.studentMonths.map(row => row.key), ['2025-12', '2026-01', '2026-02', '2026-03'])
+  assert.equal(data.asOf, '2026-03-31')
+  await assert.rejects(loadEnrollmentTrend({ connect: async () => client }, 7, at('2026-04-01'), { end: '2026-04' }), error => error.statusCode === 400)
+})
+
+test('enrollment HTTP handler applies query months and returns validation errors', async () => {
+  const { registerNewAdminRoutes } = await import('../registerRoutes.js')
+  let chain
+  const app = { use() {}, post() {}, patch() {}, delete() {}, put() {}, get(path, ...handlers) {
+    if (path === '/api/admin/new-admin/enrollment-trend') chain = handlers
+  } }
+  const client = { query: async (sql, params) => {
+    if (!sql.includes('new-admin:enrollment-trend')) return { rows: [] }
+    assert.equal(params[0], 7)
+    return { rows: [{ today: '2026-04-15', enrollments: [
+      { ...live(1, 1, '2025-12-01'), member_id: 10 },
+    ] }] }
+  }, release() {} }
+  registerNewAdminRoutes(app, { connect: async () => client }, { jwtSecret: 'unit-only' })
+  const req = { canonicalAccess: { portalAccess: { admin: true }, facilityId: 7 },
+    newAdminPermissions: new Map([['members.view', Promise.resolve(true)]]), query: { start: '2025-12', end: '2026-01' } }
+  const res = { status(code) { this.statusCode = code; return this }, json(body) { this.body = body } }
+  let allowed = false
+  await chain[0](req, res, () => { allowed = true })
+  assert.equal(allowed, true)
+  await chain[1](req, res)
+  assert.equal(res.body.success, true)
+  assert.deepEqual(res.body.data.studentMonths.map(row => row.key), ['2025-12', '2026-01'])
+  req.query.end = '2025-11'
+  await chain[1](req, res)
+  assert.equal(res.statusCode, 400)
+  assert.equal(res.body.success, false)
+})
+
 test('monthly totals count unique active students and families, including returns and partial months', () => {
   const enrollment = (id, family, member, start, end) => ({ ...live(id, family, start, end), member_id: member })
   const data = build({ live: [

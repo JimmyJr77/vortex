@@ -47,6 +47,9 @@ async function mockClasses(page: Page, {
     const json = (data: unknown) => route.fulfill({ json: { success: true, data } })
     if (/^\/api\/scheduling\/forms\/\d+$/.test(path)) formRequests.push(path)
     switch (path) {
+      case '/api/scheduling/auth/member-session':
+        expect(route.request().headers().authorization).toBe('Bearer test-member-token')
+        return json({ memberId: 42, email: 'adult@example.test', signupAuthToken: 'signup-fixture' })
       case '/api/public/classes-offered':
         await catalogGate
         if (catalogError) return route.fulfill({ status: 503, json: { success: false } })
@@ -288,7 +291,7 @@ for (const [scenario, mockOptions, expectsFormRequest] of [
     await expect(schedule.getByRole('list')).toHaveCount(0)
     await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath)
     await expect(page.getByRole('link', { name: 'See recurring class times', exact: true })).toHaveAttribute('href', adultBookingPath)
-    expect(formRequests.length > 0).toBe(expectsFormRequest)
+    await expect.poll(() => formRequests.length > 0).toBe(expectsFormRequest)
     expect(formRequests.every((path) => path === `/api/scheduling/forms/${adultFormId}`)).toBe(true)
   })
 }

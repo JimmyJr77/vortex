@@ -69,7 +69,7 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.get(`${base}/enrollment-trend`,allow('members.view'),handler(async req=>{
     const canViewFinancial = await canonicalAdminPermission(pool,req.canonicalAccess.userId,'billing.view')
     const canEditMarketing = canViewFinancial && await canonicalAdminPermission(pool,req.canonicalAccess.userId,'marketing.manage')
-    return { ...await loadEnrollmentTrend(pool,facility(req),new Date(),{canViewFinancial}), permissions: {canViewFinancial,canEditMarketing} }
+    return { ...await loadEnrollmentTrend(pool,facility(req),new Date(),{canViewFinancial,start:req.query.start,end:req.query.end}), permissions: {canViewFinancial,canEditMarketing} }
   }))
   app.put(`${base}/marketing-spend/:month`,allow(['members.view','billing.view','marketing.manage']),
     handler(req=>saveMarketingSpend(pool,facility(req),req.canonicalAccess.userId,req.params.month,req.body)))

@@ -573,16 +573,21 @@ const verifyHtml = (
   const pageIds = new Set([...html.matchAll(/\sid=["']([^"']+)["']/g)].map((match) => match[1]))
   const usesLegacyHeader = HUB_LEGACY_CHROME_PATHS.includes(pagePath)
   if (shouldIndex && (usesLegacyHeader || [
-    '/', ...HUB_PROGRAM_PATHS, HUB_GUIDE_INDEX_PATH, ...HUB_ARTICLE_PATHS, '/read-board', '/enroll', '/drop-in', '/contact', '/jobs',
+    '/', ...HUB_PROGRAM_PATHS, HUB_GUIDE_INDEX_PATH, ...HUB_ARTICLE_PATHS, '/read-board', '/enroll', '/drop-in', '/contact', '/jobs', '/store',
   ].includes(pagePath))) {
     const navigation = html.match(/<nav\b[^>]*\baria-label=["']Main navigation["'][^>]*>[\s\S]*?<\/nav>/i)?.[0] ?? ''
     const links = anchorUrls(navigation)
-    const expectedPaths = [...HUB_PROGRAM_PATHS, HUB_GUIDE_INDEX_PATH, '/jobs']
+    const expectedPaths = [...HUB_PROGRAM_PATHS, '/jobs']
     if (!usesLegacyHeader) expectedPaths.push('/#programs', '/contact')
     for (const path of expectedPaths) {
       assert(links.filter((url) => url.href === canonicalFor(HUB_ORIGIN, path)).length === 1,
         `${label}: expected one crawlable main navigation link to ${path}`)
     }
+    assert(!links.some(url => url.href === canonicalFor(HUB_ORIGIN, HUB_GUIDE_INDEX_PATH)),
+      `${label}: the training blog link must be in the footer instead of main navigation`)
+    const publicFooter = [...html.matchAll(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi)].at(-1)?.[0] ?? ''
+    assert(anchorUrls(publicFooter).filter(url => url.href === canonicalFor(HUB_ORIGIN, HUB_GUIDE_INDEX_PATH)).length === 1,
+      `${label}: expected one crawlable footer link to the training blog`)
     if (usesLegacyHeader) {
       const footer = html.match(/<footer\b[^>]*>[\s\S]*?<\/footer>/i)?.[0] ?? ''
       const footerLinks = anchorUrls(footer)
@@ -645,7 +650,7 @@ const verifyHtml = (
     const classLinks = anchorUrls(classList)
     const ageNav = startingClasses.match(/<nav\b[^>]*\baria-label=["']Choose a program by age["'][^>]*>[\s\S]*?<\/nav>/i)?.[0] ?? ''
     const ageLinks = anchorUrls(ageNav)
-    for (const path of ['/gymnastics#preschool', '/gymnastics#choose-a-class', '/fit-and-flip#fit-flip-schedule', '/adult-gymnastics']) {
+    for (const path of ['/gymnastics#youth-gymnastics-schedule', '/fit-and-flip#fit-flip-schedule', '/adult-gymnastics#adult-class-schedule']) {
       assert(classLinks.some((url) => url.href === canonicalFor(HUB_ORIGIN, path)) &&
         ageLinks.some((url) => url.href === canonicalFor(HUB_ORIGIN, path)),
         `${label}: the starting class details and age navigation must link directly to ${path}`)
@@ -981,25 +986,17 @@ const verifyHtml = (
       `${label}: missing the adult competition section, outline link, or official eligibility and calendar links`)
     const nearby = html.match(/<section\b[^>]*\sid=["']nearby-adult-gymnastics["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const nearbyLinks = anchorUrls(nearby)
-    assert(/Typhoons is a 90-minute coached class/.test(nearby) && /College Park/.test(nearby) && /Millersville/.test(nearby) &&
+    assert(/Typhoons is a 90-minute coached class/.test(nearby) &&
       hasDropInProgramLink(nearbyLinks, 'Adult Fitness & Acrobatics') &&
-      nearbyLinks.some(url => url.href === 'https://sph.umd.edu/student-opportunities/student-organizations-honor-societies-and-honor-programs/gymkana/gymkana-classes') &&
-      nearbyLinks.some(url => url.href === 'https://www.docksidersgymnastics.com/adults'),
-      `${label}: missing adult gymnastics options or links to their official class information`)
-    assert(/Fairland/.test(nearby) && /Upper Marlboro/.test(nearby) &&
-      nearbyLinks.some(url => url.href === 'https://www.pgparks.com/your-guide') &&
-      nearbyLinks.some(url => url.href === 'https://www.mga-gymnastics.com/opengym.html'),
-      `${label}: missing adult county classes or the Upper Marlboro open gym and their official links`)
-    assert(nearbyLinks.some(url => url.href === 'https://www.eagcgym.com/recclasses'),
-      `${label}: missing the coached floor and trampoline class in Laurel`)
+      nearbyLinks.some(url => url.href === `${HUB_ORIGIN}/adult-gymnastics#adult-class-schedule`) &&
+      nearbyLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
+      `${label}: adult class format guidance must lead to Vortex dates, weekly classes, and inquiry`)
     const apparatus = html.match(/<section\b[^>]*\sid=["']adult-gymnastics-apparatus["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const apparatusLinks = anchorUrls(apparatus)
     assert(tags(html, 'a').some(tag => attribute(tag, 'href') === '#adult-gymnastics-apparatus') &&
-      apparatusLinks.some(url => url.href === 'https://www.dynamitegc.com/adult-gymnastics') &&
-      apparatusLinks.some(url => url.href === 'https://www.mga-gymnastics.com/opengym.html') &&
       apparatusLinks.some(url => url.href === `${HUB_ORIGIN}/contact#gymnastics-equipment`) &&
       apparatusLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
-      `${label}: missing coached apparatus, open gym, or Vortex inquiry links in the adult apparatus comparison`)
+      `${label}: missing Vortex equipment or inquiry links in the adult apparatus guidance`)
   }
 
   if (shouldIndex) {
@@ -1130,9 +1127,9 @@ const verifyHtml = (
       const assessment = progress.match(/<div\b[^>]*\sid=["']youth-performance-assessment["'][^>]*>[\s\S]*?<\/div>/i)?.[0] ?? ''
       const assessmentLinks = anchorUrls(assessment)
       assert(assessmentLinks.some(url => url.href === `${fitAndFlipCanonical}#training-fit`) &&
-        assessmentLinks.some(url => url.href === 'https://www.goatlabperformance.com/programs/get-started') &&
+        assessmentLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`) &&
         assessmentLinks.some(url => url.hostname === 'www.nsca.com' && url.pathname.endsWith('.pdf')),
-        `${label}: missing the first-class and youth performance assessment comparison or its sources`)
+        `${label}: missing Vortex first-class guidance, inquiry, or assessment sources`)
       assert(links.some((url) => url.href === fitAndFlipCanonical),
         `${label}: missing a crawlable link from the guide to the Fit & Flip program page`)
       assert(links.some((url) => url.href === `${fitAndFlipCanonical}#strength`),
@@ -1198,10 +1195,6 @@ const verifyHtml = (
       `${HUB_ORIGIN}/gymnastics`,
       `${HUB_ORIGIN}/gymnastics#first-visit`,
       `${HUB_ORIGIN}/gymnastics#youth-gymnastics-schedule`,
-      'https://www.trainforgreatnessmd.com/gymnastics',
-      'https://www.trainforgreatnessmd.com/private-lessons',
-      'https://www.thrivegym.org/classes',
-      'https://www.docksidersgymnastics.com/class-info',
     ]) {
       assert(nearbyGymnasticsLinks.some(url => url.href === destination),
         `${label}: the youth gymnastics comparison is missing ${destination}`)
@@ -1240,10 +1233,9 @@ const verifyHtml = (
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#compare-athletic-training') &&
       trainingLinks.some(url => url.href === `${fitAndFlipCanonical}#fit-flip-class-example`) &&
       hasDropInProgramLink(trainingLinks, 'Fit & Flip') &&
-      trainingLinks.some(url => url.href === 'https://booking.redlineathletics.com/free-trial-booking-page-bowie') &&
-      trainingLinks.some(url => url.href === 'https://www.goatlabperformance.com/programs/youth-athlete-development') &&
-      trainingLinks.some(url => url.href === 'https://www.goatlabperformance.com/programs/the-performance-lab'),
-      `${label}: missing the crawlable comparison of Fit & Flip, Redline and The GOAT Lab`)
+      trainingLinks.some(url => url.href === `${fitAndFlipCanonical}#fit-flip-class-pricing`) &&
+      trainingLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
+      `${label}: missing Vortex class format, prices, dates, or age-specific inquiry`)
     assert(pageIds.has('high-school-sports-training') &&
       tags(content, 'a').some(tag => attribute(tag, 'href') === '#high-school-sports-training'),
       `${label}: missing the training comparison for high school athletes or its contents link`)
@@ -1253,16 +1245,13 @@ const verifyHtml = (
       homeschoolLinks.some(url => url.href === `${HUB_ORIGIN}/gymnastics#youth-gymnastics-schedule`) &&
       homeschoolLinks.some(url => url.href === `${HUB_ORIGIN}/gymnastics#first-visit`) &&
       hasDropInProgramLink(homeschoolLinks, 'Developmental Gymnastics') &&
-      homeschoolLinks.some(url => url.href === 'https://www.pgparks.com/your-guide') &&
-      homeschoolLinks.some(url => url.href === 'https://www.pgparks.com/facilities/prince-georges-sports-and-learning-complex') &&
-      /individual enrollment/.test(homeschool) && /homeschool groups ages 5–17/.test(homeschool),
-      `${label}: missing the comparison of regular gymnastics, daytime homeschool classes, and group PE`)
+      homeschoolLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
+      `${label}: missing Vortex homeschool class guidance, dates, enrollment, or group inquiry`)
     const youthTeam = content.match(/<section\b[^>]*\sid=["']youth-team-training["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const youthTeamLinks = anchorUrls(youthTeam)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#youth-team-training') &&
       youthTeamLinks.some(url => url.href === `${fitAndFlipCanonical}#fit-flip-schedule`) &&
-      youthTeamLinks.some(url => url.href === 'https://redlineathletics.com/location/bowie/#programs') &&
-      youthTeamLinks.some(url => url.href === 'https://www.goatlabperformance.com/programs/team-training'),
+      youthTeamLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
       `${label}: missing the youth team training contents link or a verified training option`)
     const fitness = content.match(/<section\b[^>]*\sid=["']fitness-without-a-team["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const fitnessLinks = anchorUrls(fitness)
@@ -1273,10 +1262,9 @@ const verifyHtml = (
       `${label}: missing the local comparison of coached youth gymnastics, open gym, and movement sessions`)
     assert(/\sid=["']parkour-and-ninja["']/.test(fitness) &&
       tags(content, 'a').some(tag => attribute(tag, 'href') === '#parkour-and-ninja') &&
-      fitnessLinks.some(url => url.href === 'https://www.pgparks.com/your-guide') &&
-      fitnessLinks.some(url => url.href === 'https://www.mga-gymnastics.com/ninja.html') &&
-      fitnessLinks.some(url => url.href === 'https://www.skyzone.com/bowie/attractions/ninja-warrior-course/'),
-      `${label}: missing parkour and obstacle-course choices or the provider links`)
+      fitnessLinks.some(url => url.href === `${fitAndFlipCanonical}#body-control`) &&
+      fitnessLinks.some(url => url.href === `${fitAndFlipCanonical}#training-fit`),
+      `${label}: missing obstacle skills context or links to Vortex body-control training and first classes`)
     assert(/\sid=["']teen-fitness-rooms["']/.test(fitness) &&
       /13–17/.test(fitness) && /13–15/.test(fitness) && /valid fitness pass/.test(fitness) &&
       fitnessLinks.some(url => url.href === `${fitAndFlipCanonical}#fit-flip-schedule`) &&
@@ -1385,11 +1373,11 @@ const verifyHtml = (
         url.searchParams.get('program') === 'Developmental Gymnastics'),
       `${label}: the siblings section must link families to scoped enrollment and current weekly times`)
     const youngerToddlers = content.match(/<section\b[^>]*\sid=["']gymnastics-before-age-2["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
-    const countyLinks = anchorUrls(youngerToddlers)
+    const youngerToddlerLinks = anchorUrls(youngerToddlers)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#gymnastics-before-age-2') &&
-      countyLinks.some(url => url.href === 'https://www.pgparks.com/your-guide') &&
-      countyLinks.some(url => url.href === 'https://www.pgparks.com/facilities/fairland-aquatic-center'),
-      `${label}: missing the under-two gymnastics option or the county's official links`)
+      /start at age 2/.test(youngerToddlers) &&
+      youngerToddlerLinks.some(url => url.href === `${HUB_ORIGIN}/gymnastics#preschool`),
+      `${label}: the under-two section must explain Vortex's starting age and link to preschool classes`)
   }
   if (shouldIndex && pagePath === '/fit-and-flip') {
     const articleTag = tags(html, 'article').find(tag => attribute(tag, 'id') === 'body-control')
@@ -1421,30 +1409,24 @@ const verifyHtml = (
     const handspring = content.match(/<h3\b[^>]*\sid=["']handspring-class-placement["'][^>]*>[\s\S]*?<\/h3>(?:\s*<p\b[^>]*>[\s\S]*?<\/p>){2}/i)?.[0] ?? ''
     const handspringLinks = anchorUrls(handspring)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#handspring-class-placement') &&
-      handspringLinks.some(url => url.href === 'https://www.trainforgreatnessmd.com/tumbling') &&
       handspringLinks.some(url => url.href === `${HUB_ORIGIN}/gymnastics#class-placement`),
-      `${label}: the handspring comparison must link to its provider source and Vortex class placement`)
+      `${label}: the handspring guidance must link to Vortex class placement`)
     const nearbyTumbling = content.match(/<section\b[^>]*\sid=["']nearby-tumbling-classes["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const nearbyTumblingLinks = anchorUrls(nearbyTumbling)
-    for (const provider of [
-      'https://www.trainforgreatnessmd.com/tumbling',
-      'https://www.trainforgreatnessmd.com/private-lessons',
-      'https://www.marlborocheer.org/tumbling.php',
-      'https://www.mga-gymnastics.com/tumbling.html',
-      'https://www.platinumforceathletics.com/tumbling-classes',
-      'https://www.pgparks.com/your-guide',
+    for (const destination of [
+      `${HUB_ORIGIN}/gymnastics#beginner`,
+      `${HUB_ORIGIN}/gymnastics#open-free-trial`,
+      `${fitAndFlipCanonical}#body-control`,
+      `${HUB_ORIGIN}/contact?topic=trampoline-tumbling#inquiry`,
     ]) {
-      assert(nearbyTumblingLinks.some(url => url.href === provider),
-        `${label}: missing the dedicated tumbling provider link to ${provider}`)
+      assert(nearbyTumblingLinks.some(url => url.href === destination),
+        `${label}: missing the Vortex tumbling pathway link to ${destination}`)
     }
     const nearbyTrampoline = content.match(/<section\b[^>]*\sid=["']nearby-trampoline-gymnastics["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const nearbyTrampolineLinks = anchorUrls(nearbyTrampoline)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#nearby-trampoline-gymnastics'),
       `${label}: missing the jump link to the coached trampoline comparison`)
     for (const destination of [
-      'https://www.docksidersgymnastics.com/special-programs',
-      'https://www.pgparks.com/your-guide',
-      'https://www.trainforgreatnessmd.com/services',
       `${HUB_ORIGIN}/contact?topic=trampoline-tumbling#inquiry`,
     ]) {
       assert(nearbyTrampolineLinks.some(url => url.href === destination),
@@ -1455,8 +1437,6 @@ const verifyHtml = (
     for (const destination of [
       `${HUB_ORIGIN}/gymnastics#first-visit`,
       'https://members.usagym.org/pages/gymnastics101/men/events.html',
-      'https://www.mga-gymnastics.com/boys.html',
-      'https://www.pgparks.com/your-guide',
     ]) {
       assert(boysGymnasticsLinks.some(url => url.href === destination),
         `${label}: the boys’ gymnastics comparison is missing ${destination}`)
@@ -1464,11 +1444,29 @@ const verifyHtml = (
     const accessibleGymnastics = content.match(/<section\b[^>]*\sid=["']accessible-gymnastics["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const accessibleLinks = anchorUrls(accessibleGymnastics)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#accessible-gymnastics') &&
-      accessibleLinks.some(url => url.href === 'https://www.eagcgym.com/recclasses') &&
-      accessibleLinks.some(url => url.href === 'https://www.pgparks.com/things-to-do/disability-services#disability') &&
-      accessibleLinks.some(url => url.href === 'https://www.pgparks.com/facilities/prince-georges-sports-and-learning-complex') &&
       accessibleLinks.some(url => url.href === `${HUB_ORIGIN}/contact#inquiry`),
-      `${label}: missing links to adaptive gymnastics, county Program Access, or the Vortex inquiry form`)
+      `${label}: missing the accessible gymnastics guidance or Vortex inquiry form`)
+  }
+
+  if (shouldIndex && HUB_ARTICLE_PATHS.includes(pagePath)) {
+    const content = html.match(/<article\b[^>]*>[\s\S]*?<\/article>/i)?.[0] ?? ''
+    const hero = content.match(/<header\b[^>]*>[\s\S]*?<\/header>/i)?.[0] ?? ''
+    const primary = tags(hero, 'a').filter(tag => attribute(tag, 'data-analytics-cta') === 'guide_start_training')
+    const primaryHref = primary.length === 1 ? attribute(primary[0], 'href') : ''
+    const primaryUrl = new URL(primaryHref || '/', HUB_ORIGIN)
+    const conversionPaths = new Set(['/gymnastics', '/fit-and-flip', '/adult-gymnastics', '/drop-in', '/contact', '/enroll'])
+    assert(primary.length === 1 && primaryUrl.origin === HUB_ORIGIN && conversionPaths.has(primaryUrl.pathname) &&
+      attribute(primary[0], 'data-analytics-section'),
+      `${label}: each article must have an early tracked Vortex class, trial, or inquiry link`)
+    const competitorDomains = [
+      'trainforgreatnessmd.com', 'thrivegym.org', 'docksidersgymnastics.com', 'redlineathletics.com',
+      'goatlabperformance.com', 'mga-gymnastics.com', 'skyzone.com', 'marlborocheer.org',
+      'platinumforceathletics.com', 'eagcgym.com', 'dynamitegc.com', 'powerathleticsmd.com',
+    ]
+    for (const url of anchorUrls(content)) {
+      assert(!competitorDomains.some(domain => url.hostname === domain || url.hostname.endsWith(`.${domain}`)),
+        `${label}: competitor comparisons must not send leads to ${url.hostname}`)
+    }
   }
 
   if (requireSchema) {

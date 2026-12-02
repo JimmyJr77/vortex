@@ -1556,6 +1556,7 @@ function handleRouteError(res, error, fallback = 'Store request failed.') {
 
 export function registerStoreRoutes(app, pool, { memberAuth, requirePermission }) {
   app.get('/api/store/products', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
     try {
       const facilityId = await resolveFacilityId(pool)
       if (!facilityId) return res.json({ success: true, data: [] })
@@ -1572,6 +1573,7 @@ export function registerStoreRoutes(app, pool, { memberAuth, requirePermission }
   })
 
   app.get('/api/members/store/products', ...memberAuth, async (req, res) => {
+    res.setHeader('Cache-Control', 'private, no-store')
     try {
       const facilityId = await resolveFacilityId(pool, req.platformAuth)
       const result = await pool.query(

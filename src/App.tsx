@@ -1,6 +1,6 @@
 import { Suspense, useState, useEffect, useCallback, type ComponentType } from 'react'
 import { lazyWithRetry } from './utils/chunkLoadRecovery'
-import { Routes, Route, useLocation, Navigate, matchPath } from 'react-router-dom'
+import { Routes, Route, useLocation, useNavigate, Navigate, matchPath } from 'react-router-dom'
 import HubSeo from './components/HubSeo'
 import { getContactInquiryMessage } from './config/contact'
 import {
@@ -94,6 +94,7 @@ function PublicLandingRedirect({ destination }: { destination: string }) {
 }
 
 function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
+  const navigate = useNavigate()
   const HomePage = snapshotPage?.kind === 'home' ? snapshotPage.Component : NewPage
   const programSnapshot = snapshotPage?.kind === 'program' ? snapshotPage : undefined
   const ProgramPage = programSnapshot?.Component ?? PublicProgramPage
@@ -146,6 +147,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     || Boolean(matchPath(publicPageLoaders.trainingWatch.path, location.pathname))
     || Boolean(matchPath(publicPageLoaders.contact.path, location.pathname))
     || Boolean(matchPath(publicPageLoaders.jobs.path, location.pathname))
+    || Boolean(matchPath(publicPageLoaders.store.path, location.pathname))
     || isEnrollmentPage
     || ['/read-board', '/drop-in'].some(path => Boolean(matchPath(path, location.pathname)))
   // Clear any inline overlay scroll lock when returning to the public website.
@@ -365,6 +367,10 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
           member={member} 
           onLogout={handleMemberLogout}
           onReturnToWebsite={() => switchPortal('website')}
+          onOpenStore={() => {
+            switchPortal('website')
+            navigate(publicPageLoaders.store.path)
+          }}
           availablePortals={availablePortals}
           onSwitchPortal={switchPortal}
           onCredentialsChanged={(credentials) => {
@@ -431,7 +437,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
           />
           <Route
             path={publicPageLoaders.store.path}
-            element={<Storefront memberToken={memberToken} mode="public" onSignIn={() => setIsLoginOpen(true)} />}
+            element={<Storefront memberToken={memberToken} onSignIn={() => setIsLoginOpen(true)} />}
           />
           <Route path={publicPageLoaders.dropIn.path} element={<DropInPage />} />
           <Route path={publicPageLoaders.trainingWatch.path} element={<TrainingWatchPage />} />
