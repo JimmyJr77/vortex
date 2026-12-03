@@ -16,7 +16,7 @@ test('lead timeline counts first family purchases, direct signups and scoped con
   const pool = new pg.Pool({ connectionString, options: `-c search_path=${schema} -c timezone=UTC` })
   try {
     await pool.query((await readFile(new URL('../../billing/__tests__/fixtures/turnover-schema.sql', import.meta.url), 'utf8')).replaceAll('public.', `${schema}.`))
-    await pool.query(`CREATE TABLE registrations(id bigint PRIMARY KEY,facility_id bigint,first_name text,last_name text,email text,
+    await pool.query(`CREATE TABLE registrations(id bigint PRIMARY KEY,facility_id bigint,first_name text,last_name text,email text,phone text,
       inquiry_source text,member_id bigint,converted_member_id bigint,trial_contact_member_id bigint,campers jsonb DEFAULT '[]',
       archived boolean DEFAULT FALSE,created_at timestamp,converted_at timestamptz,lead_status text,contacted boolean,
       follow_up boolean,first_contacted_at timestamptz,last_contacted_date date);

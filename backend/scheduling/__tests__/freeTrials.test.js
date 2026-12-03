@@ -191,6 +191,17 @@ test('a repeated successful booking is idempotent even if its reserved seat fill
   assert.equal(client.calls.some(({ sql }) => sql.includes('INSERT INTO drop_in_registration')), false)
 })
 
+test('staff can reissue a trial while public input cannot override the one-time credit', async () => {
+  const previous = [{ id: 20, slot_group_id: 18, class_date: '2026-12-15', status: 'attended' }]
+  const client = bookingClient({ previous })
+  assert.equal((await bookMemberFreeTrial(client, selection, { ...context, allowRepeatTrial: true })).totalCents, 0)
+  await assert.rejects(bookMemberFreeTrial(bookingClient({ previous }), { ...selection, allowRepeatTrial: true }, context), /already used/)
+  await assert.rejects(bookMemberFreeTrial(bookingClient({ previous, counts: { monthly: 10, drop_ins: 0 } }), selection,
+    { ...context, allowRepeatTrial: true }), /filled up/)
+  await assert.rejects(bookMemberFreeTrial(bookingClient({ previous, requiredWaivers: [] }), selection,
+    { ...context, allowRepeatTrial: true }), /waivers are unavailable/)
+})
+
 test('a private evaluation is free, marked as an assessment, and locks all overlapping assessment groups before the selected group', async () => {
   const client = privateEvaluationClient()
   const result = await bookMemberFreeTrial(client, experiencedSelection, context)

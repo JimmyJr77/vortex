@@ -1,7 +1,7 @@
 import { relatedAthletes } from './leadParticipation.js'
 
-// Trial tags describe requests as well as attendance. Action availability uses
-// actual reservations: every noncancelled trial booking consumes that credit.
+// Retain actual trial usage for history. Staff may reissue a trial regardless
+// of this flag; public booking still enforces the one-time entitlement.
 export function leadActionEligibilityJoin() {
   return `LEFT JOIN LATERAL (
     SELECT EXISTS (${relatedAthletes} SELECT 1 FROM athletes athlete

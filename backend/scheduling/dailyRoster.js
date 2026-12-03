@@ -1,4 +1,3 @@
-import { monthlyAccounting } from '../billing/monthlyAccounting.js'
 import { loadSchedulingCalendarRows } from './calendarQuery.js'
 import { expandCalendarRange } from './calendarExpansion.js'
 import { firstDayBySignup } from './dailyRosterFirstDay.js'
@@ -405,12 +404,11 @@ export async function buildDailyRoster(pool, date = dateInTimeZone(), {
 
 export async function buildVortexDailyReport(pool, date, { through = new Date() } = {}) {
   const since = new Date(through.getTime() - DAY_MS)
-  const [roster, inquiries, unpaid, trials, balances] = await Promise.all([
+  const [roster, inquiries, unpaid, trials] = await Promise.all([
     buildDailyRoster(pool, date, { registeredSince: since, registeredThrough: through }),
     loadDailyReportInquiries(pool, { since, through }),
     loadDailyReportUnpaid(pool, { date }),
     loadDailyReportTrials(pool, { since, through }),
-    monthlyAccounting(pool,{date}),
   ])
   const newEnrollees = roster.newRegistrations.filter(({ status }) => status === 'confirmed')
   const guardiansByMemberId = new Map()
@@ -429,11 +427,11 @@ export async function buildVortexDailyReport(pool, date, { through = new Date() 
     registrationDetails,
     loadDailyReportActivity(pool, { since, through, newSignupIds: newEnrollees.map(({ signupId }) => signupId) }),
   ])
-  return { ...roster, report: { inquiries, enrollees, adds, drops, unpaid, trials, balances } }
+  return { ...roster, report: { inquiries, enrollees, adds, drops, unpaid, trials } }
 }
 
 function reportSections(roster, textLines) {
-  const { inquiries, enrollees, adds, drops, unpaid, trials = [], balances = [] } = roster.report
+  const { inquiries, enrollees, adds, drops, unpaid, trials = [] } = roster.report
   const missing = 'Not recorded'
   const money = (cents) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100)
   const age = (years) => years == null ? 'Age not recorded' : `Age ${years}`
@@ -544,16 +542,6 @@ function reportSections(roster, textLines) {
       const rows = unpaidRows(billingMonth)
       return rows.length ? section(`Unpaid tuition for ${label} — arrears`, rows, '') : ''
     }),
-    section('Household balances by service month', balances.map(row => {
-      const payments = row.lines.filter(line=>line.paid>0 && line.paymentDate)
-      const explanation = row.setupIssue || (row.currentDue ? 'Balance due' : row.credit ? 'Household credit'
-        : payments.length ? 'Paid' : row.lines.some(line=>line.appliedCredit || line.householdFunds || line.adjustment<0)
-          ? 'Covered by payments or credits' : row.lines.length ? 'No amount due' : row.enrolled ? 'Billing setup incomplete: no bill posted' : 'No billable enrollment')
-      return {heading:row.name,details:[explanation,
-        `Prior arrears ${money(row.arrears)} · ${month} due ${money(row.currentDue)} · Future due ${money(row.future)}`,
-        ...(row.credit ? [`Credit remaining ${money(row.credit)}`] : []),
-        ...payments.map(line=>`${line.description} · service ${line.serviceDate} · paid ${money(line.paid)} on ${line.paymentDate}`)]}
-    }), 'No active billing households.'),
     section(`Unpaid tuition due for ${month}`, unpaidRows(reportMonth), reviewMonths.includes(reportMonth)
       ? 'No confirmed unpaid tuition; see the billing review section below.' : 'No outstanding tuition due for this month.'),
     ...reviewMonths.map(billingMonth => {

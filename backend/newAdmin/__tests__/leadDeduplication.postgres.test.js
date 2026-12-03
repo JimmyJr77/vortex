@@ -12,7 +12,51 @@ import { changeLeadLifecycle } from '../leadLifecycle.js'
 const connectionString=process.env.NEW_ADMIN_TEST_DATABASE_URL
 if(connectionString)validateRehearsalDatabaseUrl(connectionString,{nodeEnv:'development'})
 
-test('generated trial history combines with its verified original inquiry without erasing repeated submissions or evidence', {skip:!connectionString},async t=>{
+test('email or full normalized phone groups contacts transitively before counting, searching and pagination', {skip:!connectionString},async()=>{
+  const db=new pg.Client({connectionString});await db.connect()
+  const one=async(sql,values=[])=>(await db.query(sql,values)).rows[0]
+  try{
+    await db.query('BEGIN')
+    await db.query(await readFile(new URL('../../migrations/883_lead_last_contacted_date.sql',import.meta.url),'utf8'))
+    const suffix=randomUUID()
+    const facilityId=Number((await one("INSERT INTO facility(name) VALUES('Repeat contact regression') RETURNING id")).id)
+    const email=`contact-${suffix}@example.test`
+    const add=async(name,email,phone,archived=false)=>Number((await one(`INSERT INTO registrations
+      (facility_id,first_name,last_name,email,phone,archived,inquiry_source,created_at)
+      VALUES($1,$2,$3,$4,$5,$6,'admin_portal','2026-01-01') RETURNING id`,[facilityId,name,suffix,email,phone,archived])).id)
+    const original=await add('First',` ${email.toUpperCase()} `,'(212) 555-0100')
+    const repeated=await add('Second',email,'646-555-0101')
+    const changed=await add('Third',`changed-${suffix}@example.test`,'+1 (646) 555-0101')
+    const phoneOnly=await add('Fourth','','2125550100')
+    const blankA=await add('Blank A','',null),blankB=await add('Blank B','',null)
+    const shortA=await add('Short A','','555'),shortB=await add('Short B','','555')
+    const archived=await add('Archived',email,null,true)
+    const query={includeMembers:'true',search:suffix}
+    const result=await listLeads(db,facilityId,query)
+    assert.equal(result.total,5)
+    assert.deepEqual(result.rows.find(row=>row.id===original).relatedRegistrationIds,[original,repeated,changed,phoneOnly])
+    assert.deepEqual(result.rows.filter(row=>row.id!==original).map(row=>row.id).sort((a,b)=>a-b),[blankA,blankB,shortA,shortB])
+    assert.deepEqual((await listLeads(db,facilityId,{...query,search:'changed-'})).rows.map(row=>row.id),[original])
+    assert.deepEqual((await listLeads(db,facilityId,{...query,search:'6465550101'})).rows.map(row=>row.id),[original])
+    const paged=await listLeads(db,facilityId,{...query,pageSize:1,page:2})
+    assert.equal(paged.total,5);assert.equal(paged.rows.length,1)
+    assert.deepEqual((await listLeads(db,facilityId,{...query,archived:'true'})).rows.map(row=>row.id),[archived])
+    const member=Number((await one("INSERT INTO member(facility_id,first_name,last_name) VALUES($1,'Converted','Contact') RETURNING id",[facilityId])).id)
+    await db.query("UPDATE registrations SET member_id=$2,converted_at='2026-02-01' WHERE id=$1",[changed,member])
+    const converted=(await listLeads(db,facilityId,{...query,converted:'true'})).rows[0]
+    assert.equal(converted.id,original)
+    assert.equal(converted.convertedMemberId,member)
+    assert.equal(converted.linkedMemberId,member)
+    assert.equal(converted.displayStatus,'converted')
+    assert.equal((await listLeads(db,facilityId,{search:suffix})).total,4)
+    const foreignFacility=Number((await one("INSERT INTO facility(name) VALUES('Other repeat contact facility') RETURNING id")).id)
+    await db.query("INSERT INTO registrations(facility_id,first_name,last_name,email,phone) VALUES($1,'Foreign',$2,$3,'212-555-0100')",[foreignFacility,suffix,email])
+    assert.equal((await listLeads(db,foreignFacility,query)).total,1)
+    assert.deepEqual((await loadCanonicalLeadGroup(db,facilityId,changed)).registrationIds,[original,repeated,changed,phoneOnly])
+  }finally{await db.query('ROLLBACK');await db.end()}
+})
+
+test('repeat inquiries and generated trial history count once without erasing submissions or evidence', {skip:!connectionString},async t=>{
   const db=new pg.Client({connectionString});await db.connect()
   const one=async(sql,values=[])=>(await db.query(sql,values)).rows[0]
   try{
@@ -53,10 +97,10 @@ test('generated trial history combines with its verified original inquiry withou
     const filter={search:suffix,includeMembers:'true'}
     await t.test('grouping precedes filters/pagination and retains child identity, original date, trial rows and all notes',async()=>{
       const result=await listLeads(db,facilityId,filter)
-      assert.equal(result.total,2)
-      assert.deepEqual(result.rows.map(row=>row.id),[repeated,original])
+      assert.equal(result.total,1)
+      assert.deepEqual(result.rows.map(row=>row.id),[original])
       const canonical=result.rows.find(row=>row.id===original)
-      assert.deepEqual(canonical.relatedRegistrationIds,[original,auto,secondAuto])
+      assert.deepEqual(canonical.relatedRegistrationIds,[original,repeated,auto,secondAuto])
       assert.equal(new Date(canonical.createdAt).toISOString(),(await one('SELECT created_at FROM registrations WHERE id=$1',[original])).created_at.toISOString())
       assert.equal(canonical.inquiry.source,'/')
       assert.equal(canonical.convertedMemberId,null)
@@ -70,20 +114,20 @@ test('generated trial history combines with its verified original inquiry withou
       assert.deepEqual((await listLeads(db,facilityId,{...filter,followUp:'true',pageSize:1,page:2})).rows,[])
       const keywords=await listLeads(db,facilityId,{...filter,keywords:'Preserve trial notes'})
       assert.deepEqual(keywords.rows.map(row=>row.id),[original])
-      assert.deepEqual((await leadNotes(db,facilityId,auto)).map(note=>note.body).sort(),['Original public question','Preserve trial notes','Verified household member note'])
-      assert.deepEqual(await loadCanonicalLeadGroup(db,facilityId,secondAuto),{canonicalId:original,registrationIds:[original,auto,secondAuto],memberId:contact})
+      assert.deepEqual((await leadNotes(db,facilityId,auto)).map(note=>note.body).sort(),['Legitimate repeated inquiry','Original public question','Preserve trial notes','Verified household member note'])
+      assert.deepEqual(await loadCanonicalLeadGroup(db,facilityId,secondAuto),{canonicalId:original,registrationIds:[original,repeated,auto,secondAuto],memberId:contact})
       assert.equal((await one('SELECT count(*)::int AS count FROM registrations WHERE facility_id=$1',[facilityId])).count,4)
     })
-    await t.test('explicit linked original wins over older contact guesses and conversion data remains dated',async()=>{
+    await t.test('conversion on any repeated submission supplies the member action and date for the whole group',async()=>{
       await db.query('SAVEPOINT stronger_identity')
       const linked=await addLead({trialContact:contact,created:'2026-02-01',message:'Verified original'})
       await db.query("UPDATE registrations SET converted_member_id=$2,converted_at='2026-10-01T15:00:00Z' WHERE id=$1",[auto,contact])
-      const canonical=(await listLeads(db,facilityId,filter)).rows.find(row=>row.id===linked)
-      assert.deepEqual(canonical.relatedRegistrationIds,[linked,auto,secondAuto])
+      const canonical=(await listLeads(db,facilityId,filter)).rows.find(row=>row.id===original)
+      assert.deepEqual(canonical.relatedRegistrationIds,[original,repeated,linked,auto,secondAuto])
       assert.equal(canonical.displayStatus,'converted')
       assert.equal(canonical.convertedAt,'2026-10-01T15:00:00.000Z')
       assert.equal(canonical.convertedMemberId,contact)
-      assert.deepEqual((await listLeads(db,facilityId,{...filter,converted:'true'})).rows.map(row=>row.id),[linked])
+      assert.deepEqual((await listLeads(db,facilityId,{...filter,converted:'true'})).rows.map(row=>row.id),[original])
       await db.query('ROLLBACK TO SAVEPOINT stronger_identity')
     })
     await t.test('group edits clear merged flags and preserve identity, trusted children and correspondence after a contact correction',async()=>{
@@ -91,12 +135,12 @@ test('generated trial history combines with its verified original inquiry withou
       await saveLead({connect:async()=>client},facilityId,original,{firstName:'Jordan Corrected',email:`corrected-${suffix}@example.test`,
         contacted:false,followUp:false,inquiry:{campers:[{memberId:child,firstName:'Avery',lastName:'Contact',dateOfBirth:'2016-01-01',gender:'female'}]}},{})
       const edited=(await listLeads(db,facilityId,filter)).rows.find(row=>row.id===original)
-      assert.deepEqual(edited.relatedRegistrationIds,[original,auto,secondAuto])
+      assert.deepEqual(edited.relatedRegistrationIds,[original,repeated,auto,secondAuto])
       assert.equal(edited.followUp,false)
       assert.equal(edited.contacted,false)
       assert.equal(edited.inquiry.campers[0].memberId,child)
-      assert.deepEqual((await db.query('SELECT follow_up FROM registrations WHERE id=ANY($1::bigint[])',[[original,auto,secondAuto]])).rows,
-        [{follow_up:false},{follow_up:false},{follow_up:false}])
+      assert.deepEqual((await db.query('SELECT follow_up FROM registrations WHERE id=ANY($1::bigint[])',[[original,repeated,auto,secondAuto]])).rows,
+        [{follow_up:false},{follow_up:false},{follow_up:false},{follow_up:false}])
       assert.ok((await leadNotes(db,facilityId,original)).some(note=>note.body==='Verified household member note'))
       assert.ok((await listLeads(db,facilityId,{...filter,keywords:'Verified household member note'})).rows.some(row=>row.id===original))
     })
@@ -120,12 +164,12 @@ test('generated trial history combines with its verified original inquiry withou
       const client={query:(sql,values)=>db.query(sql==='BEGIN'?'SAVEPOINT grouped_lifecycle':sql==='COMMIT'?'RELEASE SAVEPOINT grouped_lifecycle':sql==='ROLLBACK'?'ROLLBACK TO SAVEPOINT grouped_lifecycle':sql,values),release(){}}
       const pool={connect:async()=>client}
       await changeLeadLifecycle(pool,facilityId,original,'archive')
-      assert.deepEqual((await listLeads(db,facilityId,filter)).rows.map(row=>row.id),[repeated])
+      assert.deepEqual((await listLeads(db,facilityId,filter)).rows.map(row=>row.id),[])
       const archived=await listLeads(db,facilityId,{...filter,archived:'true'})
       assert.equal(archived.total,1)
-      assert.deepEqual(archived.rows[0].relatedRegistrationIds,[original,auto,secondAuto])
+      assert.deepEqual(archived.rows[0].relatedRegistrationIds,[original,repeated,auto,secondAuto])
       await changeLeadLifecycle(pool,facilityId,original,'restore')
-      assert.equal((await listLeads(db,facilityId,filter)).total,2)
+      assert.equal((await listLeads(db,facilityId,filter)).total,1)
       assert.equal((await listLeads(db,facilityId,{...filter,archived:'true'})).total,0)
     })
     await t.test('another guardian and a foreign facility never merge by household or shared email alone',async()=>{

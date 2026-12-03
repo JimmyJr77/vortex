@@ -161,7 +161,7 @@ export async function assertCurrentTrialWaivers(client, memberId, facilityId) {
 }
 
 /** Caller owns the transaction, guardian authorization, and waiver acceptance. Never creates billing or monthly enrollments. */
-export async function bookMemberFreeTrial(client, value, { memberId, facilityId, contactEmail, contactPhone = null }) {
+export async function bookMemberFreeTrial(client, value, { memberId, facilityId, contactEmail, contactPhone = null, allowRepeatTrial = false }) {
   const selection = validateTrialSelection(value)
   const member = (await client.query(
     `SELECT id, facility_id, first_name, last_name, date_of_birth
@@ -243,7 +243,9 @@ export async function bookMemberFreeTrial(client, value, { memberId, facilityId,
   )).rows
   const same = previous.find(row => Number(row.slot_group_id) === selection.slotGroupId && formatDateOnly(row.class_date) === selection.classDate && ['confirmed', 'attended'].includes(row.status))
   if (same && Number(same.amount_cents) === 0) return { id: Number(same.id), memberId: Number(memberId), status: 'confirmed', benefitType: 'free_trial', totalCents: 0, ...selection, ...(slot.is_trial_assessment ? { isTrialAssessment: true } : {}), reused: true }
-  if (previous.length || Number(entitlement?.lifetime_trial_granted ?? 0) < 1) throw trialError('This athlete has already used their one-time free trial.', 409)
+  // Only the authenticated staff lead-booking path can reissue a trial. Public
+  // signup and member booking retain the one-time entitlement check.
+  if (!allowRepeatTrial && (previous.length || Number(entitlement?.lifetime_trial_granted ?? 0) < 1)) throw trialError('This athlete has already used their one-time free trial.', 409)
 
   if (slot.is_trial_assessment) {
     const overlap = await client.query(`SELECT booking.id AS overlapping_assessment_id
@@ -301,10 +303,11 @@ export async function bookMemberFreeTrial(client, value, { memberId, facilityId,
   const price = calculateDropInPrice({ monthlyCents: effectivePricing.costUnit === 'per_month' ? effectivePricing.costAmountCents : 0, isFree: true })
   const booking = (await client.query(
     `INSERT INTO drop_in_registration (member_id, form_id, slot_group_id, class_date,
-       first_name, last_name, email, phone, benefit_type, base_price_cents, discount_percent, amount_cents, status)
-     VALUES ($1,$2,$3,$4,$5,$6,lower($7),$8,'free_trial',$9,$10,0,'confirmed') RETURNING id`,
+       first_name, last_name, email, phone, benefit_type, base_price_cents, discount_percent, amount_cents, status, staff_reissued_trial)
+     VALUES ($1,$2,$3,$4,$5,$6,lower($7),$8,'free_trial',$9,$10,0,'confirmed',$11) RETURNING id`,
     [memberId, slot.form_id, selection.slotGroupId, selection.classDate, member.first_name, member.last_name,
-      contactEmail, contactPhone, price.baseCents, price.discountPercent],
+      contactEmail, contactPhone, price.baseCents, price.discountPercent,
+      Boolean(allowRepeatTrial && (previous.length || Number(entitlement?.lifetime_trial_granted ?? 0) < 1))],
   )).rows[0]
   return { id: Number(booking.id), memberId: Number(memberId), status: 'confirmed', benefitType: 'free_trial', totalCents: 0, ...selection, ...(slot.is_trial_assessment ? { isTrialAssessment: true } : {}) }
 }

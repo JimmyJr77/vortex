@@ -189,7 +189,7 @@ test('only master admins see the archive icon and it appears on row hover or key
   expect(writes).toEqual([])
 })
 
-test('lead actions distinguish conversions and free trials already reserved or used', async ({ page }) => {
+test('lead actions always include notes and free trial with convert or member', async ({ page }) => {
   const booking = { id: 1, memberId: 100, childName: 'Casey', childIndex: 0, date: '2026-11-25', className: 'Gymnastics', status: 'confirmed' }
   const records = [
     lead(1, { firstName: 'Converted', lastName: 'Family', displayStatus: 'converted', convertedMemberId: 200, hasFreeTrialUsed: true }),
@@ -202,7 +202,7 @@ test('lead actions distinguish conversions and free trials already reserved or u
   ]
   await openLeads(page, records)
   const convertedActions = await rowCell(page, 'Converted Family', 'Actions')
-  await expect(convertedActions.getByRole('button')).toHaveText(['Notes', 'Member'])
+  await expect(convertedActions.getByRole('button')).toHaveText(['Notes', 'Free trial', 'Member'])
   const convertedStatus = (await rowCell(page, 'Converted Family', 'Status')).getByText('Converted', { exact: true })
   const green = (await convertedStatus.evaluate(element => getComputedStyle(element).color)).match(/[\d.]+/g)!.map(Number)
   expect(green[1]).toBeGreaterThan(green[0])
@@ -215,7 +215,7 @@ test('lead actions distinguish conversions and free trials already reserved or u
   }
   for (const name of ['Scheduled Trial', 'Attended Trial', 'Legacy Booking']) {
     const actions = await rowCell(page, name, 'Actions')
-    await expect(actions.getByRole('button', { name: /^free trial$/i })).toHaveCount(0)
+    await expect(actions.getByRole('button', { name: /^free trial$/i })).toBeVisible()
     await expect(actions.getByRole('button', { name: 'Convert', exact: true })).toBeVisible()
   }
   const leadStatus = (await rowCell(page, 'Unused Trial', 'Status')).getByText('Lead', { exact: true })
@@ -228,7 +228,7 @@ test('lead actions distinguish conversions and free trials already reserved or u
   await expect(page.getByRole('button', { name: /^Archive / })).toHaveCount(0)
 })
 
-test('staff book a linked lead trial through the authenticated admin flow and its action disappears after refresh', async ({ page }) => {
+test('staff book a linked lead trial and can reopen it to issue another', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-11-27T15:00:00Z'))
   const record = lead(7, { linkedMemberId: 200, hasFreeTrialUsed: false,
     inquiry: { campers: [{ memberId: 100, firstName: 'Casey', lastName: 'Rivera', dateOfBirth: '2016-01-01' }] } })
@@ -238,17 +238,21 @@ test('staff book a linked lead trial through the authenticated admin flow and it
   await page.route('**/api/admin/new-admin/leads/7/trial-booking', async route => {
     expect(route.request().headers().authorization).toBe('Bearer fixture')
     if (route.request().method() === 'GET') return route.fulfill({ json: { success: true, data: {
-      facilityId: 1, children: [{ memberId: 100, memberIndex: 1, firstName: 'Casey', lastName: 'Rivera', dateOfBirth: '2016-01-01' }], bookings: [],
+      facilityId: 1, children: [{ memberId: 100, memberIndex: 1, firstName: 'Casey', lastName: 'Rivera', dateOfBirth: '2016-01-01' }],
+      bookings: (record.freeTrials ?? []).map(trial => ({ ...trial, classDate: trial.date, benefitType: 'free_trial', totalCents: 0 })),
     } } })
-    bookingWrites.push(route.request().postDataJSON())
+    const body = route.request().postDataJSON()
+    bookingWrites.push(body)
+    const id = 49 + bookingWrites.length
     record.hasFreeTrialUsed = true
-    record.freeTrials = [{ id: 50, memberId: 100, childName: 'Casey Rivera', childIndex: 0, date: '2026-12-01', className: 'Cyclones', status: 'confirmed' }]
-    return route.fulfill({ json: { success: true, data: { id: 50, memberId: 100, status: 'confirmed', benefitType: 'free_trial', totalCents: 0, classDate: '2026-12-01' } } })
+    record.freeTrials = [...record.freeTrials ?? [], { id, memberId: 100, childName: 'Casey Rivera', childIndex: 0, date: body.freeTrial.classDate, className: 'Cyclones', status: 'confirmed' }]
+    return route.fulfill({ json: { success: true, data: { id, memberId: 100, status: 'confirmed', benefitType: 'free_trial', totalCents: 0, classDate: body.freeTrial.classDate } } })
   })
   await page.route('**/api/public/free-trials?*', route => {
     availability.push(new URL(route.request().url()).searchParams)
     return route.fulfill({ json: { success: true, data: { program: 'fit-flip', sessions: [
       { classId: 20, className: 'Cyclones', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
+      { classId: 20, className: 'Cyclones', slotGroupId: 30, date: '2026-12-08', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
     ] } } })
   })
   const initialRequests = requests.length
@@ -264,10 +268,27 @@ test('staff book a linked lead trial through the authenticated admin flow and it
   await expect(child.getByRole('status')).toContainText('Free trial confirmed · $0')
   expect(bookingWrites).toEqual([{ memberId: 100, freeTrial: { program: 'fit-flip', slotGroupId: 30, classDate: '2026-12-01' } }])
   await dialog.getByRole('button', { name: 'Done', exact: true }).click()
-  await expect((await rowCell(page, 'Jordan Rivera', 'Actions')).getByRole('button', { name: /^Free trial$/i })).toHaveCount(0)
+  await expect((await rowCell(page, 'Jordan Rivera', 'Actions')).getByRole('button', { name: /^Free trial$/i })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Free trials for Casey Rivera', exact: true })).toContainText('Dec 1, 2026')
   expect(queries.length).toBeGreaterThan(initialReads)
   expect(requests.slice(initialRequests).filter(path => path.includes('/signup/') || path.includes('/members/'))).toEqual([])
+  record.displayStatus = 'converted'
+  record.convertedMemberId = 200
+  await page.getByRole('button', { name: 'Show active and converted members', exact: true }).click()
+  await expect((await rowCell(page, 'Jordan Rivera', 'Actions')).getByRole('button')).toHaveText(['Notes', 'Free trial', 'Member'])
+  await (await rowCell(page, 'Jordan Rivera', 'Actions')).getByRole('button', { name: /^Free trial$/i }).click()
+  await expect(child.getByRole('status')).toContainText('Free trial confirmed')
+  await dialog.getByRole('button', { name: 'Issue another free trial for Casey', exact: true }).click()
+  await child.getByRole('combobox', { name: 'Program for Casey', exact: true }).selectOption('fit-flip')
+  await child.getByRole('button', { name: 'Find trial dates', exact: true }).click()
+  await child.getByRole('combobox', { name: 'Free trial class and date for Casey', exact: true }).selectOption('30:2026-12-08')
+  await child.getByRole('button', { name: 'Confirm free trial · $0', exact: true }).click()
+  await expect(child.getByRole('status')).toContainText('Tuesday, December 8, 2026')
+  expect(bookingWrites).toHaveLength(2)
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click()
+  const trialHistory = page.getByRole('list', { name: 'Free trials for Casey Rivera', exact: true })
+  await expect(trialHistory).toContainText('Dec 1, 2026')
+  await expect(trialHistory).toContainText('Dec 8, 2026')
 })
 
 test('a matching contact must be explicitly linked before staff can find or book trial dates', async ({ page }) => {

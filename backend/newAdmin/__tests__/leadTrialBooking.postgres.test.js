@@ -10,7 +10,7 @@ import { validateRehearsalDatabaseUrl } from '../migrationAudit.js'
 const connectionString=process.env.NEW_ADMIN_TEST_DATABASE_URL
 if(connectionString)validateRehearsalDatabaseUrl(connectionString,{nodeEnv:'development'})
 
-test('staff booking uses a verified lead family, existing waivers and the canonical one-time trial credit', {skip:!connectionString},async t=>{
+test('staff can reissue trials for a verified lead family with current waivers', {skip:!connectionString},async t=>{
   const db=new pg.Client({connectionString});await db.connect()
   const one=async(sql,values=[])=>(await db.query(sql,values)).rows[0]
   let depth=0
@@ -19,7 +19,7 @@ test('staff booking uses a verified lead family, existing waivers and the canoni
   const pool={connect:async()=>client}
   try{
     await db.query('BEGIN')
-    for(const file of ['882_lead_trial_contact_identity.sql','883_lead_last_contacted_date.sql'])
+    for(const file of ['882_lead_trial_contact_identity.sql','883_lead_last_contacted_date.sql','888_staff_reissued_free_trials.sql'])
       await db.query(await readFile(new URL(`../../migrations/${file}`,import.meta.url),'utf8'))
     const suffix=randomUUID()
     const facilityId=Number((await one("INSERT INTO facility(name,timezone) VALUES('Staff lead trial regression','America/New_York') RETURNING id")).id)
@@ -94,23 +94,35 @@ test('staff booking uses a verified lead family, existing waivers and the canoni
       assert.equal(Number((await one('SELECT count(*) AS count FROM member_waiver_acceptance WHERE member_id=ANY($1::bigint[])',[children])).count),1)
       assert.equal(Number((await one('SELECT count(*) AS count FROM drop_in_registration WHERE member_id=ANY($1::bigint[])',[children])).count),0)
     })
-    await t.test('booking is free and retry-safe, while another date cannot consume a second credit',async()=>{
+    await t.test('booking is free and retry-safe and staff can issue another date',async()=>{
       const booking=await bookLeadTrialForStaff(pool,{facilityId,leadId,body})
       assert.equal(booking.memberId,children[0]);assert.equal(booking.totalCents,0);assert.equal(booking.status,'confirmed')
       assert.equal(booking.classDate,date);assert.equal(booking.className,'Cyclones (8-11)')
       assert.equal((await bookLeadTrialForStaff(pool,{facilityId,leadId,body})).id,booking.id)
       assert.equal((await loadLeadTrialBooking(db,facilityId,leadId)).bookings[0].id,booking.id)
-      await assert.rejects(bookLeadTrialForStaff(pool,{facilityId,leadId,body:{...body,freeTrial:{...body.freeTrial,classDate:secondDate}}}),/already used/)
-      assert.equal(Number((await one('SELECT count(*) AS count FROM drop_in_registration WHERE member_id=$1',[children[0]])).count),1)
+      const repeat=await bookLeadTrialForStaff(pool,{facilityId,leadId,body:{...body,freeTrial:{...body.freeTrial,classDate:secondDate}}})
+      assert.notEqual(repeat.id,booking.id)
+      assert.equal(repeat.totalCents,0)
+      assert.equal(repeat.classDate,secondDate)
+      assert.deepEqual((await db.query('SELECT staff_reissued_trial FROM drop_in_registration WHERE member_id=$1 ORDER BY id',[children[0]])).rows,
+        [{staff_reissued_trial:false},{staff_reissued_trial:true}])
+      // Replaying the migration preserves issued trials and the public constraint.
+      await db.query(await readFile(new URL('../../migrations/888_staff_reissued_free_trials.sql',import.meta.url),'utf8'))
+      await db.query('SAVEPOINT public_trial_constraint')
+      await assert.rejects(db.query(`INSERT INTO drop_in_registration(member_id,form_id,slot_group_id,class_date,first_name,last_name,email,benefit_type)
+        VALUES($1,$2,$3,$4::date+1,'First','Stafftrial',$5,'free_trial')`,[children[0],form,group,date,`${suffix}@example.test`]),{code:'23505'})
+      await db.query('ROLLBACK TO SAVEPOINT public_trial_constraint')
+      assert.equal(Number((await one('SELECT count(*) AS count FROM drop_in_registration WHERE member_id=$1',[children[0]])).count),2)
       assert.equal(Number((await one('SELECT count(*) AS count FROM registrations WHERE facility_id=$1',[facilityId])).count),1)
       assert.equal(Number((await one('SELECT count(*) AS count FROM member_waiver_acceptance WHERE member_id=ANY($1::bigint[])',[children])).count),1)
     })
-    await t.test('archived and converted leads cannot use the staff trial action',async()=>{
+    await t.test('archived leads cannot book, while converted members retain the trial action',async()=>{
       await db.query('SAVEPOINT closed_lead')
       await db.query('UPDATE registrations SET archived=TRUE WHERE id=$1',[leadId])
       await assert.rejects(bookLeadTrialForStaff(pool,{facilityId,leadId,body}),/no longer open/)
       await db.query('UPDATE registrations SET archived=FALSE,converted_member_id=$2 WHERE id=$1',[leadId,contact])
-      await assert.rejects(bookLeadTrialForStaff(pool,{facilityId,leadId,body}),/member account/)
+      assert.deepEqual((await loadLeadTrialBooking(db,facilityId,leadId)).children.map(child=>child.memberId),children)
+      assert.equal((await bookLeadTrialForStaff(pool,{facilityId,leadId,body})).totalCents,0)
       await db.query('ROLLBACK TO SAVEPOINT closed_lead')
     })
   }finally{await db.query('ROLLBACK');await db.end()}

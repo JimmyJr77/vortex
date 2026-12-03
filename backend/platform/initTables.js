@@ -85,6 +85,7 @@ export const RUNTIME_COMPATIBILITY_MIGRATIONS = Object.freeze([
   '883_lead_last_contacted_date.sql',
   '884_note_contact_tracking.sql',
   '885_vortex_shirt_adult_xxl.sql',
+  '888_staff_reissued_free_trials.sql',
 ])
 
 const REQUIRED_BILLING_MIGRATION_SET = new Set(REQUIRED_BILLING_MIGRATIONS)

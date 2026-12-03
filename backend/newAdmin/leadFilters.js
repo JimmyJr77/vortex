@@ -32,6 +32,10 @@ export function leadFilters(query, facilityId, statuses) {
     const nameTokens = bind([...new Set(search.split(/\s+/))].map(searchValue))
     const phoneSearch = phoneSearchPattern(search)
     clauses.push(`(concat_ws(' ',r.first_name,r.last_name,r.email,r.phone) ILIKE ${text} ESCAPE '\\'
+      OR EXISTS (SELECT 1 FROM registrations submitted WHERE submitted.facility_id=r.facility_id
+        AND submitted.id=ANY(r.related_registration_ids)
+        AND (concat_ws(' ',submitted.first_name,submitted.last_name,submitted.email,submitted.phone) ILIKE ${text} ESCAPE '\\'
+          ${phoneSearch ? ` OR regexp_replace(COALESCE(submitted.phone,''),'[^0-9]','','g') LIKE ${bind(phoneSearch)}` : ''}))
       OR EXISTS (
         SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.campers)='array' THEN r.campers ELSE '[]'::jsonb END) search_child
         LEFT JOIN member search_athlete ON search_athlete.facility_id=r.facility_id AND search_athlete.id=
