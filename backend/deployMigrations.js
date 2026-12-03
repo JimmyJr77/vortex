@@ -61,6 +61,7 @@ export const DEPLOY_APPLICATION_MIGRATION_FILES = Object.freeze([
   '883_lead_last_contacted_date.sql',
   '884_note_contact_tracking.sql',
   '885_vortex_shirt_adult_xxl.sql',
+  '888_staff_reissued_free_trials.sql',
   '840_staff_legal_signatures.sql',
 ])
 export const DEPLOY_RELEASE_MIGRATION_FILES = Object.freeze([

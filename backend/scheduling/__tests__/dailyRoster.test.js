@@ -7,6 +7,33 @@ import {
   validateRosterDate,
 } from '../dailyRoster.js'
 
+test('daily report uses the overdue tuition list without an added household snapshot', () => {
+  const result = renderDailyRosterEmail({
+    date: '2026-12-03', dateLabel: 'Thursday, December 3, 2026', classCount: 0, athleteCount: 0, classes: [],
+    report: {
+      inquiries: [], enrollees: [], adds: [], drops: [],
+      unpaid: [{ accountId: 1, payerName: 'Overdue household', remainingCents: 15000, charges: [
+        { billingMonth: '2026-11-01', description: 'November overdue tuition', remainingCents: 10000 },
+        { billingMonth: '2026-12-01', description: 'December overdue tuition', remainingCents: 5000 },
+      ] }],
+      balances: [
+        { name: 'Paid household', arrears: 0, currentDue: 0, lines: [{ description: 'Paid tuition history', paid: 15000 }] },
+        { name: 'Not-yet-due household', arrears: 0, currentDue: 36000, lines: [] },
+        { name: 'Credit household', arrears: 0, currentDue: 0, credit: 8500, lines: [] },
+        { name: 'No-enrollment household', arrears: 0, currentDue: 0, lines: [] },
+        { name: 'Duplicate snapshot', arrears: 10000, currentDue: 5000, lines: [] },
+      ],
+    },
+  })
+  for (const body of [result.text, result.html]) {
+    assert.match(body, /Unpaid tuition for November 2026 — arrears[\s\S]*Overdue household — \$100\.00 due/)
+    assert.match(body, /Unpaid tuition due for December 2026[\s\S]*Overdue household — \$50\.00 due/)
+    assert.doesNotMatch(body, /Households with balances due|Household balances by service month|Prior arrears|Future due/)
+    assert.doesNotMatch(body, /Paid household|Paid tuition history|Not-yet-due household|Credit household|No-enrollment household|Duplicate snapshot/)
+    assert.match(body, /Class roster for Thursday, December 3, 2026/)
+  }
+})
+
 test('daily report separates each prior service month from current tuition and excludes future obligations', () => {
   const result = renderDailyRosterEmail({
     date: '2027-01-01', dateLabel: 'Friday, January 1, 2027', classCount: 0, athleteCount: 0, classes: [],

@@ -72,6 +72,7 @@ test('platform boot includes every schema contract required by current Admin rou
     '883_lead_last_contacted_date.sql',
     '884_note_contact_tracking.sql',
     '885_vortex_shirt_adult_xxl.sql',
+    '888_staff_reissued_free_trials.sql',
   ])
 })
 

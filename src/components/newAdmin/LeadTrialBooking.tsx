@@ -10,6 +10,7 @@ export default function LeadTrialBooking({ lead, onClose, onBooked, onOpenMember
   const endpoint = `/api/admin/new-admin/leads/${lead.id}/trial-booking`
   const setup = useRead<TrialSetup>(endpoint)
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [reissuing, setReissuing] = useState<number[]>([])
   const [linked, setLinked] = useState<TrialSetup | null>(null)
   const [linking, setLinking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,10 +33,16 @@ export default function LeadTrialBooking({ lead, onClose, onBooked, onOpenMember
       <div className="flex flex-wrap gap-2"><button className={button} onClick={() => onOpenMember(data.matchedContact!.memberId)}>Review member</button><button className={button} disabled={linking} onClick={() => void confirmContact()}>{linking ? 'Linking…' : 'Use this member for this lead'}</button></div>
     </div> : data ? <div className="space-y-4">
       <p className="text-sm text-slate-600">Choose a free trial for this family’s athlete. The family’s required information and current signed waivers must be complete before booking.</p>
-      {!data.children.length ? <><Empty>No eligible children are linked to this lead. Complete the family’s athlete details in their member account.</Empty>{memberId != null ? <button className={button} onClick={() => onOpenMember(memberId)}>Member</button> : null}</> : data.children.map(child => <ChildTrialScheduling key={child.memberId} child={child} facilityId={data.facilityId} staff
-        booking={[...bookings, ...data.bookings].find(booking => booking.memberId === child.memberId && ['confirmed', 'attended'].includes(booking.status))}
-        bookTrial={selection => request<Booking>(endpoint, { method: 'POST', body: JSON.stringify({ memberId: child.memberId, freeTrial: selection }) })}
-        onBooked={booking => { setBookings(current => [...current.filter(saved => saved.memberId !== booking.memberId), booking]); onBooked() }} />)}
+      {!data.children.length ? <><Empty>No eligible children are linked to this lead. Complete the family’s athlete details in their member account.</Empty>{memberId != null ? <button className={button} onClick={() => onOpenMember(memberId)}>Member</button> : null}</> : data.children.map(child => {
+        const booking = [...bookings, ...data.bookings].find(booking => booking.memberId === child.memberId && ['confirmed', 'attended'].includes(booking.status))
+        const repeat = reissuing.includes(child.memberId)
+        return <div key={child.memberId} className="space-y-2"><ChildTrialScheduling child={child} facilityId={data.facilityId} staff
+          booking={repeat ? undefined : booking}
+          bookTrial={selection => request<Booking>(endpoint, { method: 'POST', body: JSON.stringify({ memberId: child.memberId, freeTrial: selection }) })}
+          onBooked={booking => { setBookings(current => [...current.filter(saved => saved.memberId !== booking.memberId), booking]); setReissuing(current => current.filter(id => id !== child.memberId)); onBooked() }} />
+          {booking && <button className={button} onClick={() => setReissuing(current => repeat ? current.filter(id => id !== child.memberId) : [...current, child.memberId])}>{repeat ? 'Cancel additional trial' : `Issue another free trial for ${child.firstName}`}</button>}
+        </div>
+      })}
       <button className={button} onClick={onClose}>Done</button>
     </div> : null}
   </Dialog>

@@ -22,7 +22,6 @@ async function trialContext(db, facilityId, leadId, {lock=false,allowMatch=false
   const lead=(await db.query(`WITH ${leadDirectoryCtes('$1')}
     SELECT id,archived,is_converted FROM effective_leads WHERE id=$2`,[facilityId,group.canonicalId])).rows[0]
   if(!lead||lead.archived===true)throw inputError('This lead is no longer open for a free trial.',409)
-  if(lead.is_converted===true)throw inputError('Open this member account to manage its registrations.',409)
   if(group.memberId==null){
     const matchedContact=allowMatch?await matchingContact(db,facilityId,group.canonicalId):null
     if(!matchedContact)throw inputError('A verified parent or guardian account is required before booking a trial.',409)
@@ -98,10 +97,10 @@ export async function bookLeadTrialForStaff(pool,{facilityId,leadId,body={}}) {
     const email=normalizeSignupEmail(contact?.email)
     if(!email)throw inputError('The guardian account needs a valid contact email before booking.',400)
     const booking=await bookMemberFreeTrial(db,body.freeTrial,{memberId,facilityId:context.facilityId,
-      contactEmail:email,contactPhone:contact.phone})
+      contactEmail:email,contactPhone:contact.phone,allowRepeatTrial:true})
     await recordFreeTrialLead(db,{facilityId:context.facilityId,payerMemberId:context.contactMemberId,memberId})
     // Recheck after the shared booking lock order (child, entitlement, class,
-    // guardian, household, lead). A concurrent archive/conversion rolls back all.
+    // guardian, household, lead). A concurrent archive rolls back all.
     const current=await trialContext(db,context.facilityId,leadId,{lock:true})
     if(!current.children.some(child=>child.memberId===memberId))throw inputError('This child is no longer available for this lead.',409)
     const details=(await db.query(`SELECT booking.class_date::text AS "classDate",

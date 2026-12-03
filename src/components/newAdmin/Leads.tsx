@@ -10,7 +10,7 @@ import ConvertLead from './ConvertLead'
 import TrialLead from './TrialLead'
 import LeadLastContacted from './LeadLastContacted'
 import LeadTrialBooking from './LeadTrialBooking'
-import { leadChildRows, leadDisplayName, leadHasUsedFreeTrial, leadIsConverted, type Lead, type LeadParticipationTag, type LeadSortKey } from './leadTypes'
+import { leadChildRows, leadDisplayName, leadIsConverted, type Lead, type LeadParticipationTag, type LeadSortKey } from './leadTypes'
 import { formatDateShort } from '../../utils/dateUtils'
 import { allowed, request, useRead, useSearch, type Access, type Page } from './api'
 
@@ -141,10 +141,9 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
               {index === 0 && <td rowSpan={childRows.length} className={`${cell} whitespace-nowrap`}><LeadDate value={lead.convertedAt} /></td>}
               {index === 0 && <td rowSpan={childRows.length} className={cell}><div className="flex items-start gap-1 [&_button]:whitespace-nowrap [&_button]:px-1.5 [&_button]:!text-xs">
                 <button className={button} onClick={() => setNotes(lead)}>Notes</button>
-                {converted ? memberId != null ? <button className={button} onClick={() => onOpenMember(Number(memberId))}>Member</button> : null : canManage && !lead.archived ? <>
-                  {!leadHasUsedFreeTrial(lead) ? <button className={button} disabled={memberId != null && !allowed(access, 'scheduling.manage')} title={memberId != null && !allowed(access, 'scheduling.manage') ? 'Scheduling permission is required to book a trial.' : undefined} onClick={() => memberId != null ? setTrialBooking(lead) : setTrial(lead)}>Free trial</button> : null}
-                  <button className={button} onClick={() => memberId != null ? onOpenMember(Number(memberId)) : setConvert(lead)}>Convert</button>
-                </> : null}
+                <button className={button} disabled={!canManage || lead.archived || (memberId != null && !allowed(access, 'scheduling.manage'))} title={memberId != null && !allowed(access, 'scheduling.manage') ? 'Scheduling permission is required to book a trial.' : undefined} onClick={() => memberId != null ? setTrialBooking(lead) : setTrial(lead)}>Free trial</button>
+                {converted ? <button className={button} disabled={memberId == null} onClick={() => onOpenMember(Number(memberId))}>Member</button>
+                  : <button className={button} disabled={!canManage || lead.archived} onClick={() => memberId != null ? onOpenMember(Number(memberId)) : setConvert(lead)}>Convert</button>}
                 {access.isMasterAdmin && <MemberRecordActions iconOnly compact archiveClassName="opacity-0 transition-opacity group-hover/lead:opacity-100 group-focus-within/lead:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" record={{ kind: 'lead', id: lead.id, name, archived: lead.archived === true }} onChanged={refresh} />}
               </div></td>}
             </tr>)}</tbody>
