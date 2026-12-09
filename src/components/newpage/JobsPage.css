@@ -72,6 +72,31 @@
   scroll-margin-top: 16px;
 }
 
+.np-jobs-page .np-jobs-opening {
+  max-width: 1000px;
+  padding-block: clamp(30px, 5vw, 60px);
+  border-bottom: 1px solid var(--np-line);
+  line-height: 1.7;
+}
+
+.np-jobs-opening h2 {
+  font-size: clamp(27px, 4vw, 40px);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+
+.np-jobs-opening h3 {
+  margin-top: 24px;
+  font-size: 19px;
+}
+
+.np-jobs-opening p { margin-block: 14px; }
+.np-jobs-opening ul { list-style: disc; padding-left: 22px; }
+.np-jobs-opening li { margin-block: 8px; }
+.np-jobs-opening .np-button { margin-top: 10px; }
+.np-jobs-address { overflow-wrap: anywhere; }
+.np-jobs-address a { text-decoration: underline; }
+
 .np-jobs-application h2 {
   font-size: clamp(28px, 4vw, 44px);
 }

@@ -80,7 +80,7 @@ export const HUB_ROUTES: HubRouteSeo[] = [
     path: '/jobs',
     title: 'Coaching Jobs in Bowie, MD | Vortex Athletics',
     description:
-      'Apply to coach tumbling, gymnastics, or youth fitness at Vortex Athletics in Bowie, MD. Tell us about your experience training children and your availability.',
+      'Apply for Gymnastics Program Director / Head Coach in Bowie, MD, at $60,000–$75,000, or other coaching roles. Upload your résumé and share your experience.',
   },
   { path: guideIndex.path, title: guideIndex.title, description: guideIndex.description },
   {

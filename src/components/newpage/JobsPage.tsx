@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowRight, Check } from 'lucide-react'
-import { BUSINESS_FACILITY_PHOTO } from '../../config/contact'
+import { BUSINESS_FACILITY_PHOTO, BUSINESS_NAP } from '../../config/contact'
 import {
+  JOB_APPLICATION_URL,
   JOB_AGE_GROUPS,
   JOB_CERTIFICATIONS,
   JOB_DISCIPLINES,
   JOB_EMPLOYMENT_TYPES,
   JOB_ROLES,
+  JOB_RESUME_ACCEPT,
+  JOB_RESUME_MAX_BYTES,
 } from '../../config/jobApplication'
 import { getApiUrl } from '../../utils/api'
 import { isCompletePhoneNumber, PHONE_FORMAT_ERROR } from '../../utils/phoneUtils'
@@ -15,6 +18,15 @@ import './JobsPage.css'
 
 const ratings = [1, 2, 3, 4, 5] as const
 const getText = (data: FormData, field: string) => String(data.get(field) ?? '').trim()
+
+function readResume(file: File): Promise<{ name: string; contentBase64: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Unable to read your résumé. Please select the file again.'))
+    reader.onload = () => resolve({ name: file.name, contentBase64: String(reader.result).split(',')[1] })
+    reader.readAsDataURL(file)
+  })
+}
 
 export default function JobsPage() {
   const [coachingExperience, setCoachingExperience] = useState('')
@@ -47,6 +59,13 @@ export default function JobsPage() {
     const coachedChildren = getText(data, 'coachedChildren') === 'yes'
     const ageGroups = coachedChildren ? data.getAll('ageGroup').map(String) : []
     const youthCoachingDetails = coachedChildren ? getText(data, 'youthCoachingDetails') : ''
+    const selectedResume = data.get('resumeFile')
+    const resumeFile = selectedResume instanceof File && selectedResume.size > 0 ? selectedResume : null
+
+    if (resumeFile && (resumeFile.size > JOB_RESUME_MAX_BYTES || !/\.(pdf|doc|docx)$/i.test(resumeFile.name))) {
+      setError('Upload your résumé as a PDF, DOC, or DOCX file, up to 5 MB.')
+      return
+    }
 
     if (!firstName || !lastName) {
       setError('Enter your first and last name.')
@@ -84,12 +103,6 @@ export default function JobsPage() {
       resumeUrl: getText(data, 'resumeUrl') || undefined,
       additionalInfo: getText(data, 'additionalInfo') || undefined,
     }
-    const details = JSON.stringify(payload)
-    // An unchanged submission can be retried without creating a second application.
-    if (submission.current?.details !== details) {
-      submission.current = { requestId: crypto.randomUUID(), details }
-    }
-
     const controller = new AbortController()
     activeRequest.current = controller
     const timeout = window.setTimeout(() => controller.abort(), 15000)
@@ -97,10 +110,17 @@ export default function JobsPage() {
     setStatus('sending')
 
     try {
+      const completePayload = { ...payload, ...(resumeFile ? { resumeFile: await readResume(resumeFile) } : {}) }
+      if (activeRequest.current !== controller) return
+      const details = JSON.stringify(completePayload)
+      // An unchanged application and attachment can be retried without creating a second submission.
+      if (submission.current?.details !== details) {
+        submission.current = { requestId: crypto.randomUUID(), details }
+      }
       const response = await fetch(`${getApiUrl()}/api/public/job-applications`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestId: submission.current.requestId, ...payload }),
+        body: JSON.stringify({ requestId: submission.current.requestId, ...completePayload }),
         signal: controller.signal,
       })
       const result: { success?: boolean; message?: string } | null = await response.json().catch(() => null)
@@ -114,9 +134,10 @@ export default function JobsPage() {
       }
       submission.current = null
       setStatus('success')
-    } catch {
+    } catch (cause) {
       if (activeRequest.current !== controller) return
-      setError('We couldn’t confirm that your application was received. Check your connection and try again.')
+      setError(cause instanceof Error && cause.message.startsWith('Unable to read your résumé')
+        ? cause.message : 'We couldn’t confirm that your application was received. Check your connection and try again.')
       setStatus('idle')
     } finally {
       window.clearTimeout(timeout)
@@ -145,6 +166,30 @@ export default function JobsPage() {
             alt={BUSINESS_FACILITY_PHOTO.alt}
           />
         </div>
+      </section>
+
+      <section className="np-container np-jobs-opening" aria-labelledby="np-jobs-director-heading">
+        <p className="np-eyebrow">Now hiring · Full-time · In person</p>
+        <h2 id="np-jobs-director-heading">Gymnastics Program Director / Head Coach</h2>
+        <p><strong>$60,000–$75,000 annually</strong>, depending on experience and readiness for the role.</p>
+        <p>{BUSINESS_NAP.streetAddress}, {BUSINESS_NAP.addressLocality}, {BUSINESS_NAP.addressRegion} {BUSINESS_NAP.postalCode}</p>
+        <p><strong>Initial expected hours:</strong> Monday–Friday, 2–9 p.m.; Saturday, 8 a.m.–noon (39 scheduled hours per week). As the program and coaching staff grow, the days and hours will become more flexible.</p>
+        <p>Bring your energy, positive coaching style, and love of working with kids to a growing program. Working alongside the owner, you’ll help lead the program, develop athletes, and mentor our coaches. Former collegiate gymnasts with experience coaching children are encouraged to apply.</p>
+        <p>Our boys’ and girls’ beginner and developmental programs serve children through approximately age 14, with a focus on tumbling, children’s bars, beam, and rings.</p>
+        <h3>What you’ll do</h3>
+        <ul>
+          <li>Run the gymnastics team: plan practices, set goals, develop athletes, and communicate team expectations.</li>
+          <li>Write curriculum, lesson plans, and skill progressions using our available equipment.</li>
+          <li>Coach classes, evaluate athletes, track progress, and guide class and team placements.</li>
+          <li>Communicate with parents about athlete progress, goals, questions, and concerns.</li>
+          <li>Mentor coaches through demonstrations, feedback, and staff training.</li>
+          <li>Share program leadership with the owner on quality, scheduling, staffing needs, and growth.</li>
+        </ul>
+        <h3>What you bring</h3>
+        <p>A strong gymnastics background; experience coaching children and team athletes; knowledge of skill progressions, spotting, and equipment use; clear communication; dependability; and the initiative to grow as a leader.</p>
+        <p>There is opportunity for professional development, expanded leadership responsibility, and salary growth as the program grows. We’re interviewing immediately and seeking someone who can start within three weeks.</p>
+        <a className="np-button" href="#job-application">Apply online <ArrowDown size={17} aria-hidden="true" /></a>
+        <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
       </section>
 
       <section id="job-application" className="np-container np-jobs-application" aria-labelledby="np-jobs-application-heading">
@@ -287,6 +332,10 @@ export default function JobsPage() {
                   <div className="np-jobs-grid">
                     <label className="np-jobs-field np-jobs-wide">Relevant work or volunteer experience <span>(optional)</span>
                       <textarea name="workExperience" rows={4} maxLength={3000} placeholder="Include organizations, roles, and approximate dates." />
+                    </label>
+                    <label className="np-jobs-field np-jobs-wide">Upload your résumé <span>(optional)</span>
+                      <input name="resumeFile" type="file" accept={JOB_RESUME_ACCEPT} aria-describedby="resume-file-help" />
+                      <span id="resume-file-help">PDF, DOC, or DOCX, up to 5 MB. Your résumé is shared only with authorized hiring staff.</span>
                     </label>
                     <label className="np-jobs-field np-jobs-wide">Link to your résumé or portfolio <span>(optional)</span>
                       <input name="resumeUrl" type="url" maxLength={2048} placeholder="https://" />

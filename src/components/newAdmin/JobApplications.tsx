@@ -5,6 +5,7 @@ import {
 } from '../../config/jobApplication'
 import { formatDateShort, formatTimestampDate } from '../../utils/dateUtils'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
+import { adminApiRequest } from '../../utils/api'
 import { request, useRead, type Page } from './api'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, Pager, primary } from './shared'
 
@@ -49,6 +50,7 @@ interface Application extends ApplicationSummary {
   certificationKeys: JobCertification[]
   certifications: string | null
   resumeUrl: string | null
+  resumeFile?: { name: string; type: string; size: number } | null
   additionalInfo: string | null
 }
 
@@ -64,8 +66,35 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ApplicationDetails({ application }: { application: Application }) {
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
   const ageGroups = JOB_AGE_GROUPS.filter(({ value }) => application.ageGroups.includes(value))
   const certifications = JOB_CERTIFICATIONS.filter(({ value }) => application.certificationKeys.includes(value))
+
+  async function downloadResume() {
+    if (!application.resumeFile || downloading) return
+    setDownloading(true)
+    setDownloadError(null)
+    try {
+      const response = await adminApiRequest(`${applicationsPath}/${application.id}/resume`)
+      if (!response.ok) {
+        const result = await response.json().catch(() => null)
+        throw new Error(result?.message || 'Unable to download the résumé. Please try again.')
+      }
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = application.resumeFile.name
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setDownloadError(error instanceof Error ? error.message : 'Unable to download the résumé. Please try again.')
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   return <div className="space-y-6 text-sm">
     <dl className="grid gap-4 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
@@ -109,6 +138,13 @@ function ApplicationDetails({ application }: { application: Application }) {
 
     <dl className="space-y-3">
       {application.workExperience ? <Detail label="Work, coaching, or volunteer experience">{application.workExperience}</Detail> : null}
+      {application.resumeFile ? <Detail label="Uploaded résumé">
+        <span className="block">{application.resumeFile.name} · {Math.ceil(application.resumeFile.size / 1024)} KB</span>
+        <button type="button" className={`${button} mt-2`} disabled={downloading} onClick={() => void downloadResume()}>
+          {downloading ? 'Downloading résumé…' : 'Download résumé'}
+        </button>
+        <ErrorNotice message={downloadError} />
+      </Detail> : null}
       {application.resumeUrl ? <Detail label="Résumé or portfolio">
         <a className="font-medium text-red-700 underline" href={application.resumeUrl} target="_blank" rel="noopener noreferrer">Open résumé or portfolio</a>
       </Detail> : null}
