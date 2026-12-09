@@ -4,8 +4,9 @@ import Joi from 'joi'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 import { normalizePhoneNumber, PHONE_FORMAT_ERROR } from '../phoneNumbers.js'
 import { id, inputError, pagination, pageResult } from './common.js'
+import { jobApplicationResume, MAX_RESUME_BASE64_LENGTH } from './jobApplicationResume.js'
 
-const roles = ['gymnastics', 'youth_fitness', 'both']
+const roles = ['gymnastics_director', 'gymnastics', 'youth_fitness', 'both']
 const ageGroups = ['under_5', '5_7', '8_11', '12_15', '16_17']
 const certificationKeys = [
   'cpr_aed', 'first_aid', 'safesport', 'usag_u100', 'usag_u101', 'usag_coaching',
@@ -95,6 +96,10 @@ const submissionSchema = Joi.object({
       ? helpers.error('any.invalid')
       : url.href
   }).messages({ 'any.invalid': 'Enter a valid http or https résumé link without embedded credentials.' }),
+  resumeFile: Joi.object({
+    name: text('Résumé filename', 250).required(),
+    contentBase64: Joi.string().max(MAX_RESUME_BASE64_LENGTH).required().label('Résumé file'),
+  }).allow(null).default(null),
   additionalInfo: optionalText('Additional information', 1500),
 }).required()
 
@@ -109,15 +114,18 @@ export function jobApplicationInput(body) {
 }
 
 export async function submitJobApplication(db, body) {
-  const { requestId, firstName, lastName, email, phone, role, ...details } = jobApplicationInput(body)
+  const { requestId, firstName, lastName, email, phone, role, resumeFile, ...details } = jobApplicationInput(body)
+  const resume = jobApplicationResume(resumeFile)
+  // Retain metadata in the application, with file bytes stored separately and never included in JSON reads.
+  if (resume.metadata) details.resumeFile = resume.metadata
   const { rows: [facility] } = await db.query(`SELECT facility_id FROM new_admin_public_lead_facility WHERE singleton = TRUE`)
   if (!facility) throw inputError('Job applications are temporarily unavailable. Please try again later.', 503)
 
   const values = [facility.facility_id, requestId, firstName, lastName, email, phone, role, JSON.stringify(details)]
   const { rows: [application] } = await db.query(`INSERT INTO job_application
-    (facility_id, request_id, first_name, last_name, email, phone, role, details)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
-    ON CONFLICT (facility_id, request_id) DO NOTHING RETURNING id`, values)
+    (facility_id, request_id, first_name, last_name, email, phone, role, details, resume_data)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
+    ON CONFLICT (facility_id, request_id) DO NOTHING RETURNING id`, [...values, resume.bytes])
   if (application) return { id: Number(application.id) }
 
   // An exact replay can safely return the original receipt without updating it.
@@ -159,6 +167,17 @@ export async function getJobApplication(db, facilityId, applicationId) {
   return applicationDetail(application)
 }
 
+export async function downloadJobApplicationResume(db, facilityId, applicationId, res) {
+  const { rows: [application] } = await db.query(`SELECT resume_data, details->'resumeFile' AS resume_file
+    FROM job_application WHERE facility_id=$1 AND id=$2`,
+  [id(facilityId, 'facility'), id(applicationId, 'application')])
+  if (!application?.resume_data || !application.resume_file) throw inputError('Résumé not found.', 404)
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Type', application.resume_file.type)
+  res.attachment(application.resume_file.name)
+  res.send(application.resume_data)
+}
+
 export async function updateJobApplication(db, facilityId, applicationId, body) {
   const { error, value } = Joi.object({ status: Joi.string().valid(...statuses).required().label('Status') }).required().validate(body)
   if (error) throw inputError(error.details[0].message)
@@ -180,11 +199,11 @@ export function registerPublicJobApplicationRoutes(app, db) {
     legacyHeaders: false,
     message: { success: false, message: 'Too many application attempts. Please try again later.' },
   })
-  const parse = express.json({ limit: '64kb' })
+  const parse = express.json({ limit: '8mb' })
   app.post('/api/public/job-applications', setApplicationCacheControl, limit, (req, res, next) => {
     parse(req, res, error => {
       if (!error) return next()
-      if (error.status === 413) return res.status(413).json({ success: false, message: 'The application is too long.' })
+      if (error.status === 413) return res.status(413).json({ success: false, message: 'The application is too large. Résumés must be 5 MB or smaller.' })
       return res.status(400).json({ success: false, message: 'Unable to read the application.' })
     })
   }, async (req, res) => {

@@ -5,6 +5,7 @@ import test from 'node:test'
 import express from 'express'
 import pg from 'pg'
 import { jobApplicationInput, registerPublicJobApplicationRoutes } from '../jobApplications.js'
+import { jobApplicationResume, MAX_RESUME_BYTES } from '../jobApplicationResume.js'
 import { validateRehearsalDatabaseUrl } from '../migrationAudit.js'
 import { registerNewAdminRoutes } from '../registerRoutes.js'
 
@@ -31,6 +32,31 @@ function application(ratings = currentRatings) {
     employmentType: 'part_time', earliestStartDate: '2030-08-15', resumeUrl: 'https://example.com/resume',
   }
 }
+
+const resumeBytes = Buffer.from('%PDF-1.4\nSynthetic coaching resume\n%%EOF')
+const resumeFile = { name: 'Coaching résumé.pdf', contentBase64: resumeBytes.toString('base64') }
+
+test('résumé validation checks document contents, size, filenames, and input fields', () => {
+  const parsed = jobApplicationResume(resumeFile)
+  assert.deepEqual(parsed.bytes, resumeBytes)
+  assert.equal(parsed.metadata.name, resumeFile.name)
+  assert.equal(parsed.metadata.type, 'application/pdf')
+  assert.equal(parsed.metadata.size, resumeBytes.length)
+  assert.match(parsed.metadata.sha256, /^[a-f0-9]{64}$/)
+  assert.deepEqual(jobApplicationResume(null), { metadata: null, bytes: null })
+  assert.equal(jobApplicationResume({ ...resumeFile, name: '../../private/resume.pdf' }).metadata.name, 'resume.pdf')
+  for (const file of [
+    { ...resumeFile, name: 'resume.html' },
+    { ...resumeFile, contentBase64: Buffer.from('<script>bad()</script>').toString('base64') },
+    { ...resumeFile, contentBase64: 'not-base64' },
+    { ...resumeFile, contentBase64: '' },
+    { ...resumeFile, name: 'resume.docx' },
+  ]) assert.throws(() => jobApplicationResume(file))
+  assert.throws(() => jobApplicationResume({ ...resumeFile,
+    contentBase64: Buffer.alloc(MAX_RESUME_BYTES + 1).toString('base64') }), { statusCode: 413 })
+  assert.throws(() => jobApplicationInput({ ...application(), resumeFile: { ...resumeFile, downloadUrl: '/public' } }), { statusCode: 400 })
+  assert.equal(jobApplicationInput({ ...application(), role: 'gymnastics_director', resumeFile }).role, 'gymnastics_director')
+})
 
 test('job application validation requires the youth coaching details that apply and integer ratings for every discipline', () => {
   const body = application()
@@ -96,6 +122,9 @@ test('job applications are replay-safe and staff can read/update only their own 
     );
   `)
   await db.query(await readFile(new URL('../../migrations/876_job_applications.sql', import.meta.url), 'utf8'))
+  const resumeMigration = await readFile(new URL('../../migrations/889_job_application_resumes.sql', import.meta.url), 'utf8')
+  await db.query(resumeMigration)
+  await db.query(resumeMigration)
 
   const app = express()
   registerPublicJobApplicationRoutes(app, db)
@@ -121,21 +150,34 @@ test('job applications are replay-safe and staff can read/update only their own 
     headers: { ...headers, 'x-test-role': 'manager', ...options.headers },
   })
 
-  const body = application()
+  const body = { ...application(), role: 'gymnastics_director', resumeFile }
   assert.equal((await submit(body)).status, 503)
   await db.query('INSERT INTO new_admin_public_lead_facility(facility_id) VALUES(1)')
-  assert.equal((await submit({ ...body, availability: 'a'.repeat(70_000) })).status, 413)
+  assert.equal((await submit({ ...body, availability: 'a'.repeat(9 * 1024 * 1024) })).status, 413)
   const responses = await Promise.all([submit(body), submit(body)])
   assert.deepEqual(responses.map(response => response.status), [200, 200])
   const receipts = await Promise.all(responses.map(response => response.json()))
   const { id } = receipts[0].data
   assert.deepEqual(receipts, [{ success: true, data: { id } }, { success: true, data: { id } }])
   assert.equal((await submit({ ...body, availability: 'Sunday' })).status, 409)
+  assert.equal((await submit({ ...body, resumeFile: { ...resumeFile,
+    contentBase64: Buffer.from('%PDF-1.4\nDifferent resume\n%%EOF').toString('base64') } })).status, 409)
 
   const olderFormResponse = await submit(application(legacyRatings))
   assert.equal(olderFormResponse.status, 200)
   const { data: { id: olderFormId } } = await olderFormResponse.json()
   assert.deepEqual((await (await staff(`/${olderFormId}`)).json()).data.ratings, legacyRatings)
+  assert.equal((await staff(`/${olderFormId}/resume`)).status, 404)
+  assert.equal((await staff(`/${id}/resume`, { headers: { 'x-test-role': 'viewer' } })).status, 403)
+  assert.equal((await staff(`/${id}/resume`, { headers: { 'x-test-facility': '2' } })).status, 404)
+  const downloaded = await staff(`/${id}/resume`)
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers.get('Content-Type'), 'application/pdf')
+  assert.equal(downloaded.headers.get('Cache-Control'), 'private, no-store')
+  assert.equal(downloaded.headers.get('X-Content-Type-Options'), 'nosniff')
+  assert.match(downloaded.headers.get('Content-Disposition'), /^attachment;/)
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), resumeBytes)
+  assert.equal((await fetch(`${origin}/api/public/job-applications/${id}/resume`)).status, 404)
 
   assert.equal((await staff('', { headers: { 'x-test-role': 'viewer' } })).status, 403)
   const list = await staff('?pageSize=1')
@@ -157,6 +199,10 @@ test('job applications are replay-safe and staff can read/update only their own 
   assert.deepEqual(detail.ratings, body.ratings)
   assert.deepEqual(detail.certificationKeys, ['cpr_aed', 'first_aid'])
   assert.equal(detail.certifications, body.certifications)
+  assert.equal(detail.resumeFile.name, resumeFile.name)
+  assert.equal(detail.resumeFile.size, resumeBytes.length)
+  assert.equal(Object.hasOwn(detail.resumeFile, 'contentBase64'), false)
+  assert.equal(Object.hasOwn(detail, 'resume_data'), false)
   assert.equal(Object.hasOwn(detail, 'requestId'), false)
   assert.equal((await (await staff(`/${id}`)).json()).data.status, 'interview')
 })

@@ -24,7 +24,7 @@ import { timesheetOptions,listTimesheets,changeTimesheet } from './timesheets.js
 import { weeklyTimesheets,saveWeeklyHours,assignTime } from './weeklyTimesheets.js'
 import { listCrm, loadCrmDetail } from './crm.js'
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
-import { getJobApplication, listJobApplications, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
+import { downloadJobApplicationResume, getJobApplication, listJobApplications, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
 import { createDashboardCache, invalidateDashboardOnWrite } from './dashboardCache.js'
 export { registerLegacySchedulingScopeGuards } from './scope.js'
 
@@ -125,6 +125,8 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
     handler(req=>listJobApplications(pool,facility(req),req.query)))
   app.get(`${base}/job-applications/:id`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>getJobApplication(pool,facility(req),req.params.id)))
+  app.get(`${base}/job-applications/:id/resume`,allow('admin_access.manage'),setApplicationCacheControl,
+    handler((req,res)=>downloadJobApplicationResume(pool,facility(req),req.params.id,res)))
   app.patch(`${base}/job-applications/:id`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>updateJobApplication(pool,facility(req),req.params.id,req.body)))
   app.get(`${base}/crm`,allow('members.view'),handler(req=>listCrm(pool,facility(req),req.query)))

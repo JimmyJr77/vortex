@@ -62,6 +62,7 @@ export const DEPLOY_APPLICATION_MIGRATION_FILES = Object.freeze([
   '884_note_contact_tracking.sql',
   '885_vortex_shirt_adult_xxl.sql',
   '888_staff_reissued_free_trials.sql',
+  '889_job_application_resumes.sql',
   '840_staff_legal_signatures.sql',
 ])
 export const DEPLOY_RELEASE_MIGRATION_FILES = Object.freeze([
