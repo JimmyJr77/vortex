@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { buildLeadConversionTrend } from '../../backend/newAdmin/leadConversionTrend.js'
 
-async function prepare(page: Page, { failure = false, permission = true, empty = false, legacy = false, cohort = false, delayed = false } = {}) {
-  const requests: URL[] = [], errors: string[] = []
+async function prepare(page: Page, { failure = false, permission = true, empty = false, legacy = false, cohort = false, delayed = false, failureCount = 1, failureStatus = 503, financial = false } = {}) {
+  const requests: URL[] = [], errors: string[] = [], reportRequests: string[] = []
+  let failuresLeft = failure ? failureCount : 0
   page.on('pageerror', error => errors.push(error.message))
   await page.addInitScript(() => {
     localStorage.setItem('vortex_admin', 'true')
@@ -12,12 +13,16 @@ async function prepare(page: Page, { failure = false, permission = true, empty =
   })
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url())
+    if (['lead-conversion-trend', 'enrollment-trend', 'billing-dashboard'].some(path => url.pathname.endsWith(path))) reportRequests.push(url.pathname)
     let data: unknown = null
-    if (url.pathname === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: [permission ? 'members.view' : 'classes.view'], roles: ['ADMIN'], user: { id: 1 } }
+    if (url.pathname === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: [permission ? 'members.view' : 'classes.view', ...(financial ? ['billing.view'] : [])], roles: ['ADMIN'], user: { id: 1 } }
     if (url.pathname.endsWith('/families') || url.pathname.endsWith('/classes')) data = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 0 }
     if (url.pathname.endsWith('/lead-conversion-trend')) {
       requests.push(url)
-      if (failure) { failure = false; return route.fulfill({ status: 503, json: { success: false, message: 'Lead history is temporarily unavailable.' } }) }
+      if (failuresLeft-- > 0) {
+        if (failureStatus === 0) return route.abort('failed')
+        return route.fulfill({ status: failureStatus, json: { success: false, message: 'Lead history is temporarily unavailable.' } })
+      }
       const totals: { inquiries: number; freeTrials: number; dropIns: number; directSignups: number; conversions: number; totalLeads?: number; convertedLeads?: number; conversionRate?: number | null } = empty
         ? { inquiries: 0, freeTrials: 0, dropIns: 0, directSignups: 0, conversions: 0, totalLeads: 0, convertedLeads: 0, conversionRate: null }
         : { inquiries: 18, freeTrials: 5, dropIns: 3, directSignups: 2, conversions: 6, convertedLeads: 6, totalLeads: url.searchParams.get('interval') === 'day' ? 10 : 20, conversionRate: url.searchParams.get('interval') === 'day' ? 60 : 30 }
@@ -46,7 +51,7 @@ async function prepare(page: Page, { failure = false, permission = true, empty =
   })
   await page.goto('/')
   if (permission) await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Dashboard', exact: true }).click()
-  return { requests, errors }
+  return { requests, errors, reportRequests }
 }
 
 test('dashboard opens with lead timeline, selectable breakdowns, bar graph and exact table totals', async ({ page }) => {
@@ -56,7 +61,8 @@ test('dashboard opens with lead timeline, selectable breakdowns, bar graph and e
   const rate = panel.getByRole('group', { name: 'Conversion rate', exact: true })
   await expect(rate.getByText('30.0%', { exact: true })).toBeVisible()
   await expect(rate.getByText('6 converted leads ÷ 20 total leads', { exact: true })).toBeVisible()
-  expect(await panel.evaluate(element => element.nextElementSibling?.getAttribute('aria-label'))).toBe('Enrollment & Loss Data')
+  await expect(page.getByRole('tab', { name: 'Leads & conversions', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('region', { name: 'Enrollment & Loss Data' })).toHaveCount(0)
   await expect(panel.getByRole('img', { name: /Timeline of lead activity/ })).toBeVisible()
   await panel.getByRole('button', { name: 'Bar graph', exact: true }).click()
   await expect(panel.getByRole('img', { name: /Bar graph of lead activity/ })).toBeVisible()
@@ -97,17 +103,85 @@ test('date controls request daily and weekly data and can reset the range', asyn
   expect(errors).toEqual([])
 })
 
-test('failed history can retry and an empty date range is explicit', async ({ page }) => {
-  const { errors } = await prepare(page, { failure: true, empty: true })
+test('temporary lead history failure recovers automatically and an empty date range is explicit', async ({ page }) => {
+  const { errors, requests } = await prepare(page, { failure: true, empty: true })
   const panel = page.getByRole('region', { name: 'Leads & conversions', exact: true })
-  await expect(panel.getByText('Lead history is temporarily unavailable.')).toBeVisible()
-  await panel.getByRole('button', { name: /retry/i }).click()
   await expect(panel.getByText('No recorded lead or conversion activity in this date range.')).toBeVisible()
   const rate = panel.getByRole('group', { name: 'Conversion rate', exact: true })
   await expect(rate.getByText('—', { exact: true })).toBeVisible()
   await expect(rate.getByText('0 converted leads ÷ 0 total leads', { exact: true })).toBeVisible()
   await expect(rate.getByText('No new leads in this range.')).toBeVisible()
+  await expect(panel.getByRole('button', { name: /retry/i })).toHaveCount(0)
+  expect(requests).toHaveLength(2)
   expect(errors).toEqual([])
+})
+
+test('persistent failures offer manual retry after two automatic attempts', async ({ page }) => {
+  const { requests } = await prepare(page, { failure: true, failureCount: 3 })
+  const panel = page.getByRole('region', { name: 'Leads & conversions', exact: true })
+  await expect(panel.getByText('Lead history is temporarily unavailable.')).toBeVisible()
+  expect(requests).toHaveLength(3)
+  await panel.getByRole('button', { name: /retry/i }).click()
+  await expect(panel.getByRole('group', { name: 'Conversion rate' })).toContainText('30.0%')
+  expect(requests).toHaveLength(4)
+})
+
+test('validation failures are shown immediately without retrying', async ({ page }) => {
+  const { requests } = await prepare(page, { failure: true, failureCount: 10, failureStatus: 400 })
+  await expect(page.getByText('Lead history is temporarily unavailable.')).toBeVisible()
+  expect(requests).toHaveLength(1)
+})
+
+test('network failures recover automatically and explicit Refresh requests fresh summaries', async ({ page }) => {
+  const { requests } = await prepare(page, { failure: true, failureStatus: 0 })
+  await expect(page.getByRole('group', { name: 'Conversion rate' })).toContainText('30.0%')
+  expect(requests).toHaveLength(2)
+  await page.getByRole('button', { name: 'Refresh Admin', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(3)
+  expect(requests.at(-1)?.searchParams.get('refresh')).toBe('1')
+  await expect(page.getByRole('group', { name: 'Conversion rate' })).toContainText('30.0%')
+})
+
+test('permission failures never retry and billing tabs stay hidden without access', async ({ page }) => {
+  const { requests } = await prepare(page, { failure: true, failureCount: 10, failureStatus: 403 })
+  await expect(page.getByText('Lead history is temporarily unavailable.')).toBeVisible()
+  expect(requests).toHaveLength(1)
+  await expect(page.getByRole('tab', { name: 'Billing & revenue', exact: true })).toHaveCount(0)
+})
+
+test('tabs load only their selected report and keyboard navigation does not prefetch reports', async ({ page }) => {
+  const { reportRequests, errors } = await prepare(page, { financial: true })
+  const leads = page.getByRole('tab', { name: 'Leads & conversions', exact: true })
+  const enrollment = page.getByRole('tab', { name: 'Enrollment & retention', exact: true })
+  await expect(page.getByRole('group', { name: 'Conversion rate' })).toContainText('30.0%')
+  expect(reportRequests).toEqual(['/api/admin/new-admin/lead-conversion-trend'])
+  await leads.press('ArrowRight')
+  await expect(enrollment).toBeFocused()
+  await expect(leads).toHaveAttribute('aria-selected', 'true')
+  expect(reportRequests).toHaveLength(1)
+  await enrollment.press('Enter')
+  await expect(page.getByRole('region', { name: 'Enrollment & Loss Data' })).toBeVisible()
+  await expect.poll(() => reportRequests.length).toBe(2)
+  expect(reportRequests.at(-1)).toBe('/api/admin/new-admin/enrollment-trend')
+  await expect(page.getByRole('region', { name: 'Leads & conversions', exact: true })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Billing & revenue', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Billing & Revenue', exact: true })).toBeVisible()
+  await expect.poll(() => reportRequests.length).toBe(3)
+  expect(reportRequests.at(-1)).toBe('/api/admin/new-admin/billing-dashboard')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: test.info().outputPath('dashboard-tabs-mobile.png') })
+  expect(errors).toEqual([])
+})
+
+test('leaving a failed report cancels its pending automatic retry', async ({ page }) => {
+  await page.clock.install()
+  const { requests } = await prepare(page, { failure: true, failureCount: 10 })
+  await expect.poll(() => requests.length).toBe(1)
+  await page.getByRole('tab', { name: 'Enrollment & retention', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Enrollment & Loss Data' })).toBeVisible()
+  await page.clock.fastForward(10_000)
+  expect(requests).toHaveLength(1)
 })
 
 test('staff without dashboard permission cannot load lead history', async ({ page }) => {

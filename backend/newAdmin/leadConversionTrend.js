@@ -1,5 +1,5 @@
 import { id, inputError } from './common.js'
-import { familyFirstPurchaseAtSql } from './familyMemberSince.js'
+import { annualMembershipPurchaseHistorySql } from '../scheduling/annualMembership.js'
 import { leadDirectoryCtes } from './leadDeduplication.js'
 import { memberHasActiveMembershipSql } from './memberActivity.js'
 
@@ -78,11 +78,33 @@ export async function loadLeadConversionTrend(pool, facilityId, query = {}, now 
           JOIN program class ON class.id=form.program_id AND class.facility_id=$1
           LEFT JOIN member athlete ON athlete.id=booking.member_id AND athlete.facility_id=$1
         WHERE booking.member_id IS NULL OR athlete.id IS NOT NULL
+      -- Read membership history once, then resolve its household ownership in
+      -- bulk. Billed purchases stay with their original household after moves;
+      -- unbilled purchases require exactly one household, including old links.
+      ), membership_history AS MATERIALIZED (
+        SELECT purchase.* FROM (${annualMembershipPurchaseHistorySql()}) purchase
+        WHERE EXISTS(SELECT 1 FROM family_billing_account account JOIN family owner ON owner.id=account.family_id
+          WHERE account.id=purchase.family_billing_account_id AND owner.facility_id=$1)
+          OR (purchase.family_billing_account_id IS NULL AND EXISTS(SELECT 1 FROM member athlete
+            WHERE athlete.id=purchase.member_id AND athlete.facility_id=$1))
+      ), owned_purchases AS (
+        SELECT account.family_id,purchase.purchased_at
+        FROM membership_history purchase
+          JOIN family_billing_account account ON account.id=purchase.family_billing_account_id
+          JOIN family owner ON owner.id=account.family_id AND owner.facility_id=$1
+        UNION ALL
+        SELECT household.family_id,purchase.purchased_at
+        FROM membership_history purchase JOIN member athlete ON athlete.id=purchase.member_id AND athlete.facility_id=$1
+          CROSS JOIN LATERAL (
+            SELECT min(link.family_id) AS family_id FROM family_member link WHERE link.member_id=athlete.id
+              HAVING count(DISTINCT link.family_id)=1
+            UNION ALL SELECT athlete.family_id WHERE NOT EXISTS(SELECT 1 FROM family_member link WHERE link.member_id=athlete.id)
+          ) household
+          JOIN family owner ON owner.id=household.family_id AND owner.facility_id=$1
+        WHERE purchase.family_billing_account_id IS NULL
       ), first_purchases AS MATERIALIZED (
-        SELECT purchase.*,${localDay('purchase.purchased_at')} AS day FROM (
-          SELECT f.id AS family_id,${familyFirstPurchaseAtSql('f.id', '$1', '$5::date')} AS purchased_at
-          FROM family f WHERE f.facility_id=$1
-        ) purchase
+        SELECT family_id,min(purchased_at) AS purchased_at,${localDay('min(purchased_at)')} AS day
+        FROM owned_purchases WHERE ${localDay('purchased_at')}<=$5::date GROUP BY family_id
       ), lead_families AS (
         SELECT prospect.id,count(DISTINCT household.family_id) AS family_count,min(household.family_id) AS family_id
         FROM prospect_events prospect LEFT JOIN lead_members linked ON linked.id=prospect.id

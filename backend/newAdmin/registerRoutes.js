@@ -25,6 +25,7 @@ import { weeklyTimesheets,saveWeeklyHours,assignTime } from './weeklyTimesheets.
 import { listCrm, loadCrmDetail } from './crm.js'
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
 import { getJobApplication, listJobApplications, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
+import { createDashboardCache, invalidateDashboardOnWrite } from './dashboardCache.js'
 export { registerLegacySchedulingScopeGuards } from './scope.js'
 
 export function permissionMiddleware(pool,permission) {
@@ -45,6 +46,18 @@ export function permissionMiddleware(pool,permission) {
 
 export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   const base='/api/admin/new-admin',auth=createCanonicalAdminAuth(pool,jwtSecret)
+  const summaries = createDashboardCache()
+  app.use('/api', invalidateDashboardOnWrite(summaries))
+  const summary = (req, section, filters, load) => summaries.read(id(req.canonicalAccess.facilityId, 'facility'), [section, filters], async () => {
+    const started = performance.now()
+    try { return await load() }
+    finally {
+      console.info('[dashboard-read]', { section, facilityId: req.canonicalAccess.facilityId,
+        durationMs: Math.round(performance.now() - started), waitingCount: pool.waitingCount, totalCount: pool.totalCount })
+    }
+  }, { refresh: req.query.refresh === '1' })
+  const privateSummary = (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() }
+  app.use([`${base}/lead-conversion-trend`, `${base}/enrollment-trend`, `${base}/billing-dashboard`], privateSummary)
   app.use(base,(req,res,next)=>req.canonicalAccess?next():auth(req,res,next))
   const allow=permission=>permissionMiddleware(pool,permission)
   const facility=req=>req.canonicalAccess.facilityId
@@ -65,15 +78,18 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
     facilityId: facility(req), ...target,
     canViewBilling: await canonicalAdminPermission(pool, req.canonicalAccess.userId, 'billing.view'),
   })
-  app.get(`${base}/lead-conversion-trend`,allow('members.view'),handler(req=>loadLeadConversionTrend(pool,facility(req),req.query)))
+  app.get(`${base}/lead-conversion-trend`,allow('members.view'),handler(req=>summary(req, 'leads',
+    [req.query.start, req.query.end, req.query.interval], () => loadLeadConversionTrend(pool,facility(req),req.query))))
   app.get(`${base}/enrollment-trend`,allow('members.view'),handler(async req=>{
     const canViewFinancial = await canonicalAdminPermission(pool,req.canonicalAccess.userId,'billing.view')
     const canEditMarketing = canViewFinancial && await canonicalAdminPermission(pool,req.canonicalAccess.userId,'marketing.manage')
-    return { ...await loadEnrollmentTrend(pool,facility(req),new Date(),{canViewFinancial,start:req.query.start,end:req.query.end}), permissions: {canViewFinancial,canEditMarketing} }
+    const data = await summary(req, 'enrollment', [canViewFinancial, req.query.start, req.query.end],
+      () => loadEnrollmentTrend(pool,facility(req),new Date(),{canViewFinancial,start:req.query.start,end:req.query.end}))
+    return { ...data, permissions: {canViewFinancial,canEditMarketing} }
   }))
   app.put(`${base}/marketing-spend/:month`,allow(['members.view','billing.view','marketing.manage']),
     handler(req=>saveMarketingSpend(pool,facility(req),req.canonicalAccess.userId,req.params.month,req.body)))
-  app.get(`${base}/billing-dashboard`,allow('billing.view'),handler(req=>loadBillingDashboard(pool,facility(req))))
+  app.get(`${base}/billing-dashboard`,allow('billing.view'),handler(req=>summary(req, 'billing', [], () => loadBillingDashboard(pool,facility(req)))))
   app.get(`${base}/families`,allow('members.view'),handler(req=>listFamilies(pool,facility(req),req.query)))
   app.get(`${base}/families/:id/workspace`,allow('members.view'),handler(req=>workspace(req,{familyId:req.params.id})))
   app.get(`${base}/families/:id/history`,allow('members.view'),handler(req=>workspace(req,{familyId:req.params.id,historyCursor:req.query.cursor || null})))

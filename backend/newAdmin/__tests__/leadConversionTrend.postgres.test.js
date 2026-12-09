@@ -237,6 +237,23 @@ test('lead timeline counts first family purchases, direct signups and scoped con
     assert.equal(inquiryWeek.buckets[0].conversionRate, 50)
     const afterFutureSignup = await loadLeadConversionTrend(pool, 1, { start: '2026-11-06', end: '2026-11-06', interval: 'day' }, new Date('2026-12-12T17:00:00Z'))
     assert.equal(afterFutureSignup.totals.conversions, 1, 'a later signup updates its original November inquiry day')
+
+    await pool.query(`INSERT INTO family(id,facility_id,family_name) VALUES
+      (1000,1,'Legacy household'),(1001,1,'Ambiguous first'),(1002,1,'Ambiguous second'),
+      (1003,1,'Cross-facility ambiguity'),(1004,1,'Former household'),(1006,2,'Foreign link');
+      INSERT INTO member(id,facility_id,family_id,first_name,last_name) VALUES
+        (1000,1,1000,'Legacy','Person'),(1001,1,1001,'Ambiguous','Person'),
+        (1002,1,1003,'Cross-facility','Person'),(1004,1,1004,'Former','Person');
+      INSERT INTO family_member(family_id,member_id,is_active) VALUES
+        (1001,1001,TRUE),(1002,1001,FALSE),(1003,1002,TRUE),(1006,1002,FALSE),(1004,1004,FALSE);
+      INSERT INTO additional_fee_redemption(fee_id,member_id,period_key,amount_cents,satisfied_at) VALUES
+        (1,1000,'2027-12-09',8500,'2026-12-09T15:00:00Z'),(1,1001,'2027-12-09',8500,'2026-12-09T15:00:00Z'),
+        (1,1002,'2027-12-09',8500,'2026-12-09T15:00:00Z'),(1,1004,'2027-12-09',0,'2026-12-09T15:00:00Z');`)
+    const ownership = await loadLeadConversionTrend(pool, 1, { start: '2026-12-09', end: '2026-12-09', interval: 'day' }, decemberClock)
+    assert.equal(ownership.totals.totalLeads, 2, 'legacy fallback and unambiguous inactive links retain purchase history')
+    assert.equal(ownership.totals.conversions, 2, 'ambiguous household links, including foreign links, cannot claim an unbilled purchase')
+    assert.equal(ownership.totals.directSignups, 2)
+    assert.equal(ownership.totals.conversionRate, 100)
   } finally {
     await pool.end()
     await admin.query(`DROP SCHEMA ${schema} CASCADE`)
