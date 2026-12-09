@@ -48,9 +48,9 @@ test('successful writes invalidate snapshots and an older in-flight read cannot 
 test('failed writes and ordinary GET reads do not invalidate summaries, and capacity is bounded', async () => {
   const cache = createDashboardCache({ maxEntries: 2 })
   await cache.read(1, [], async () => 1)
-  for (const [method, statusCode] of [['PUT', 400], ['POST', 500], ['GET', 200]]) {
+  for (const [method, statusCode, path] of [['PUT', 400], ['POST', 500], ['GET', 200], ['POST', 200, '/analytics/event']]) {
     const res = Object.assign(new EventEmitter(), { statusCode })
-    invalidateDashboardOnWrite(cache)({ method }, res, () => {})
+    invalidateDashboardOnWrite(cache)({ method, path }, res, () => {})
     res.emit('finish')
     assert.equal(await cache.read(1, [], async () => 'unused'), 1)
   }

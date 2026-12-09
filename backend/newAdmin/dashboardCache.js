@@ -30,7 +30,9 @@ export function createDashboardCache({ ttlMs = 45_000, maxEntries = 100, now = D
 
 export function invalidateDashboardOnWrite(cache) {
   return (req, res, next) => {
-    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    // Public page views and clicks cannot change report data. Counting them as
+    // writes would discard the cache whenever anyone browses the website.
+    if (req.path !== '/analytics/event' && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
       res.once('finish', () => {
         // Include member signups, legacy admin writes and payment webhooks. A
         // removed in-flight entry cannot repopulate the cache after this clear.
