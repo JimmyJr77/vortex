@@ -32,7 +32,7 @@ const panel = 'mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm s
 export default function BillingDashboard({ revision, onBilling }: { revision: number; onBilling: (target: BillingTarget) => void }) {
   const [retry, setRetry] = useState(0)
   const result = useRead<BillingData>('/api/admin/new-admin/billing-dashboard', revision + retry)
-  return <section aria-label="Billing & Revenue" className="mt-10 border-t border-slate-200 pt-8">
+  return <section aria-label="Billing & Revenue">
     <p className="text-xs font-bold uppercase tracking-widest text-red-700">Income &amp; account balances</p>
     <h2 className="mt-1 text-2xl font-bold">Billing &amp; Revenue</h2>
     <p className="mt-2 text-sm text-slate-600">Collected income, next month’s expected revenue, outstanding bills and available account credits.</p>

@@ -9,10 +9,10 @@ import { NOTIFICATION_NAV_EVENT, type NotificationNavigateDetail } from '../../u
 import PortalNavButtons from '../PortalNavButtons'
 import NotificationBell from '../NotificationBell'
 import { button, Dialog, ErrorNotice, Loading } from './shared'
-import { allowed, useRead, type Access, type BillingTarget } from './api'
+import { allowed, refreshDashboardSummaries, useRead, type Access, type BillingTarget } from './api'
 import type { AccountingWorkspaceState } from './accounting/Accounting'
 
-const Dashboard = lazyWithRetry(() => import('./EnrollmentDashboard'))
+const Dashboard = lazyWithRetry(() => import('./Dashboard'))
 const Members = lazyWithRetry(() => import('./Members'))
 const Leads = lazyWithRetry(() => import('./Leads'))
 const JobApplications = lazyWithRetry(() => import('./JobApplications'))
@@ -195,7 +195,7 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
             </button>)}
           </div>
         </div> : null}
-        {current && current.id !== 'home' && current.id !== 'billing' && !fixedPanel ? <div className="flex justify-end mb-4"><button type="button" className={button} onClick={refresh} aria-label="Refresh Admin"><RefreshCw className="h-4 w-4" />Refresh</button></div> : null}
+        {current && current.id !== 'home' && current.id !== 'billing' && !fixedPanel ? <div className="flex justify-end mb-4"><button type="button" className={button} onClick={() => { if (current.id === 'dashboard') refreshDashboardSummaries(); refresh() }} aria-label="Refresh Admin"><RefreshCw className="h-4 w-4" />Refresh</button></div> : null}
         <Suspense fallback={<Loading label="Opening workspace…" />}>
         {access.data && legacy ? <LegacyWorkspaces key={`${legacy.id}-${revision}`} section={legacy.id} access={access.data} threadId={threadId} onThreadOpened={() => setThreadId(null)} maximized={fullscreen} onMaximizedChange={setMessagesMaximized} /> : null}
         {access.data && current?.id === 'dashboard' ? <Dashboard revision={revision} canViewBilling={allowed(access.data, 'billing.view')} onBilling={openBilling} /> : null}

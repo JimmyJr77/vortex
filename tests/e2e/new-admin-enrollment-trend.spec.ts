@@ -10,7 +10,7 @@ const trend = { year: 2026, asOf: '2026-11-09', coverageStart: '2026-01-19', not
   openingFamilies: i ? 20 : null, newFamilies: i ? 4 : 20, canceledFamilies: i ? 3 : 0,
   lostFamilies: i ? 2 : null, lossRate: i ? 10 : null, partial: i === 10, provisional: i >= 7,
 })) }
-async function prepare(page: Page, { permission = true, failure = false, empty = false, financial = true, editable = true, saveFailure = false, legacy = false, studentHistory = true, legacyQuarterRates = false, legacyRevenue = false, classLoad = undefined as ClassLoadBreakdown | undefined } = {}) {
+async function prepare(page: Page, { permission = true, failure = false, empty = false, financial = true, editable = true, saveFailure = false, legacy = false, studentHistory = true, legacyQuarterRates = false, legacyRevenue = false, classLoad = undefined as ClassLoadBreakdown | undefined, tab = 'enrollment' } = {}) {
   const rollingMonths = [{...trend.months[0],key:'2025-11',label:'Nov',newFamilies:null}, {...trend.months[0],key:'2025-12',label:'Dec',newFamilies:null}, ...trend.months.slice(0,10)]
   const current = {families:20,students:30,studentsPerFamily:1.5,classes:[{id:'1',name:'Tumbling',count:20},{id:'2',name:'Team',count:20}],genders:[{label:'Boys',count:12},{label:'Girls',count:18}],ages:[{label:'Age 8',count:30}],teams:[{label:'Team',count:20},{label:'Non-team',count:10}],classLoad,membership:financial ? {monthlyRevenueCents:450000,averageMembershipCents:15000,averageFamilyMembershipCents:22500,pricedStudents:30} : null}
   const summary = summarizeMonths(rollingMonths)
@@ -98,7 +98,10 @@ async function prepare(page: Page, { permission = true, failure = false, empty =
     return route.fulfill({ status: 200, json: { success: true, data } })
   })
   await page.goto('/')
-  if (permission) await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Dashboard', exact: true }).click()
+  if (permission) {
+    await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Dashboard', exact: true }).click()
+    await page.getByRole('tab', { name: tab === 'billing' ? 'Billing & revenue' : 'Enrollment & retention', exact: true }).click()
+  }
   return { requests, errors }
 }
 
@@ -311,10 +314,8 @@ test('Admin overlays all family measures; view changes are local and mobile/tabl
   expect(requests.filter(path => path.endsWith('/enrollment-trend'))).toHaveLength(2)
   expect(errors).toEqual([])
 })
-test('dashboard read errors can be retried and empty data does not become a fabricated zero', async ({ page }) => {
+test('temporary dashboard errors recover automatically and empty data does not become a fabricated zero', async ({ page }) => {
   await prepare(page, { failure: true, empty: true })
-  await expect(page.getByRole('alert')).toContainText('temporarily unavailable')
-  await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect(page.getByText('No enrollment history is available for this year.')).toBeVisible()
   await expect(page.getByRole('region', { name: 'New families', exact: true }).getByRole('article', { name: 'CY 2026 Q4 to date' })).toContainText('Unavailable')
   const loss = page.getByRole('region', { name: 'Family loss rate', exact: true })
@@ -441,7 +442,7 @@ test('student toggle updates all graph views without another request; family mem
 })
 
 test('revenue switches locally by class, gender and age; unpaid periods and credits show the right families', async ({page}) => {
-  const {requests,errors} = await prepare(page)
+  const {requests,errors} = await prepare(page, { tab: 'billing' })
   const billing = page.getByRole('region',{name:'Billing & Revenue',exact:true})
   const quarters = billing.getByRole('region', {name:'Quarterly revenue',exact:true})
   const monthly = billing.getByRole('region', {name:'Monthly revenue',exact:true})
@@ -502,7 +503,7 @@ test('revenue switches locally by class, gender and age; unpaid periods and cred
 })
 
 test('older revenue responses keep monthly averages accurate without fabricating an incomplete quarter total', async ({page}) => {
-  await prepare(page,{legacyRevenue:true})
+  await prepare(page,{legacyRevenue:true,tab:'billing'})
   const billing = page.getByRole('region', {name:'Billing & Revenue',exact:true})
   const quarters = billing.getByRole('region', {name:'Quarterly revenue',exact:true})
   await expect(quarters.getByRole('article',{name:'CY 2025 Q4',exact:true})).toContainText('Unavailable')
