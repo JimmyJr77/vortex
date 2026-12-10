@@ -118,6 +118,7 @@ test('an archived lead explains its separate member account and opens that accou
       person: lead, people: [], children: [], classes: paged([]), inquiries: [],
       linkedMember: { id: 62, name: 'Current Member', archived: false },
     }
+    if (path === '/api/admin/new-admin/families/42/enrollment-requests') data = { people: [], payerMemberId: null, requests: [] }
     if (path === '/api/admin/new-admin/members/62/workspace') {
       workspaceRequests.push(path)
       data = {
