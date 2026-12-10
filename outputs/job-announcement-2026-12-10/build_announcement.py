@@ -123,9 +123,9 @@ def make_pdf(path, phone):
     qr = QrCodeWidget(URL, barLevel='M')
     bounds = qr.getBounds(); size = 74
     d = Drawing(size, size, transform=[size / (bounds[2] - bounds[0]), 0, 0, size / (bounds[3] - bounds[1]), 0, 0])
-    d.add(qr); renderPDF.draw(d, c, 514, 25)
-    c.linkURL(URL, (514, 25, 588, 99), relative=0)
-    text(c, 528, 19, 'Scan to apply', 7, color=GRAY)
+    d.add(qr); renderPDF.draw(d, c, 514, 17)
+    c.linkURL(URL, (514, 17, 588, 91), relative=0)
+    text(c, 528, 11, 'Scan to apply', 7, color=GRAY)
     text(c, 29, 14, '4961 Tesla Dr, Suite E, Bowie, MD 20715 | All positions are in person', 7.5, color=GRAY)
     c.showPage(); c.save()
 
