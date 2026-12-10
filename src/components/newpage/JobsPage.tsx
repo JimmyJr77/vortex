@@ -184,10 +184,13 @@ export default function JobsPage() {
         </div>
       </section>
 
-      <nav className="np-container np-jobs-openings-nav" aria-label="Director openings">
+      <nav className="np-container np-jobs-openings-nav" aria-label="Current openings">
         {DIRECTOR_OPENINGS.map(opening => <a key={opening.value} href={`#${opening.value}-director`}>
           <strong>{opening.shortTitle}</strong><span>{opening.salary} annually</span>
         </a>)}
+        <a href="#gymnastics-tumbling-coach">
+          <strong>Gymnastics &amp; Tumbling Coach</strong><span>$18–$25 per hour · Flexible hours</span>
+        </a>
       </nav>
 
       {DIRECTOR_OPENINGS.map(opening => <section key={opening.value} id={`${opening.value}-director`} className="np-container np-jobs-opening" aria-labelledby={`np-jobs-${opening.value}-heading`}>
@@ -213,6 +216,37 @@ export default function JobsPage() {
         }}>Apply for {opening.value === 'developing' ? 'the developing director role' : 'the experienced director role'} <ArrowDown size={17} aria-hidden="true" /></a>
         <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
       </section>)}
+
+      <section id="gymnastics-tumbling-coach" className="np-container np-jobs-opening" aria-labelledby="np-jobs-coach-heading">
+        <p className="np-eyebrow">Now hiring · Flexible hours · In person</p>
+        <h2 id="np-jobs-coach-heading">Gymnastics &amp; Tumbling Coach</h2>
+        <p><strong>$18–$25 per hour</strong>, depending on relevant experience and coaching ability.</p>
+        <p>{BUSINESS_NAP.streetAddress}, {BUSINESS_NAP.addressLocality}, {BUSINESS_NAP.addressRegion} {BUSINESS_NAP.postalCode}</p>
+        <h3>Bring the energy. Help kids build skills and confidence.</h3>
+        <p>Join the day-to-day coaching team at Vortex Athletics. We’re looking for positive, energetic gymnastics and tumbling coaches who love working with kids and can make every class engaging, encouraging, and productive.</p>
+        <p>Your focus is coaching classes: teach skills, keep kids moving, and deliver a great experience using the program’s lesson plans and progressions.</p>
+        <p>{DIRECTOR_PROGRAM_DESCRIPTION}</p>
+        <h3>What you’ll do</h3>
+        <ul>
+          <li>Coach gymnastics and tumbling classes using the program’s lesson plans and skill progressions.</li>
+          <li>Demonstrate skills clearly and give age-appropriate feedback and encouragement.</li>
+          <li>Bring positive energy, keep students engaged, and help every child feel welcome.</li>
+          <li>Maintain safe class routines, use equipment appropriately, and spot skills within your training and qualifications.</li>
+          <li>Arrive prepared and dependable for your scheduled classes.</li>
+        </ul>
+        <h3>What you bring</h3>
+        <ul>
+          <li>A strong gymnastics or tumbling background and the ability to teach foundational skills.</li>
+          <li>Patience, enthusiasm, and a positive approach to working with children.</li>
+          <li>Clear communication, dependability, and a willingness to learn from the program’s coaches.</li>
+          <li>College athletes with gymnastics or tumbling experience, or candidates with considerable competitive gymnastics experience, are preferred.</li>
+        </ul>
+        <p><strong>Schedule:</strong> Flexible hours are available. Share the days and times you can coach in your application.</p>
+        <p><strong>Benefits and other compensation:</strong> Earned sick and safe leave is provided as required by Maryland law. No additional benefits or bonuses are offered.</p>
+        <p>Tell us about your gymnastics or tumbling background, experience working with kids, and availability.</p>
+        <a className="np-button" href="#job-application" onClick={() => setRole('gymnastics')}>Apply for a gymnastics and tumbling coach role <ArrowDown size={17} aria-hidden="true" /></a>
+        <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
+      </section>
 
       <section id="job-application" className="np-container np-jobs-application" aria-labelledby="np-jobs-application-heading">
         {status === 'success' ? (
