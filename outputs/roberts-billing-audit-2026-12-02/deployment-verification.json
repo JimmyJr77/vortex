@@ -1,0 +1,69 @@
+{
+  "capturedAt": "2026-12-02T06:05:39.522Z",
+  "deployId": "dep-dc7r9095efls739gios0",
+  "health": {
+    "status": "OK",
+    "buildId": "gymnastics-eval-list-2026-08-02",
+    "releaseCommit": "91d715cadb2c",
+    "timestamp": "2026-12-02T06:05:39.551Z",
+    "payrollDocumentStorageReady": true,
+    "emailConfigured": true,
+    "emailLayoutVersion": "v6-closer-signature-contacts",
+    "dbConnected": true,
+    "schemaMigrationsTracked": true,
+    "billingSchemaReady": true,
+    "accessSchemaReady": true,
+    "apiFeatures": {
+      "highlights": true,
+      "publicHighlights": true,
+      "scheduling": true,
+      "schedulingCalendar": true,
+      "schedulingAdditionalFees": true,
+      "schedulingFreePasses": true,
+      "schedulingBenefitSelections": true,
+      "memberPricingSummary": true,
+      "memberEnrollments": true,
+      "publicScheduling": true,
+      "dbQueries": true,
+      "schools": true,
+      "notes": true,
+      "adminEmailStatus": true,
+      "adminEmailTest": true,
+      "registrationInquiryOverhaul": true,
+      "schedulingEnrollSites": true,
+      "programPricingCostOptions": true,
+      "multiClassPassPackages": true,
+      "evergreenOfferings": true,
+      "needsEngineTemplates": true,
+      "needsEngineRequirements": true
+    }
+  },
+  "reportChecks": [
+    {
+      "date": "2026-11-30",
+      "householdCount": 1,
+      "roberts": null,
+      "passed": true
+    },
+    {
+      "date": "2026-12-02",
+      "householdCount": 23,
+      "roberts": {
+        "remainingCents": 15000,
+        "charges": [
+          {
+            "billingMonth": "2026-12-01",
+            "needsReview": true,
+            "remainingCents": 2250
+          },
+          {
+            "billingMonth": "2026-12-01",
+            "needsReview": true,
+            "remainingCents": 12750
+          }
+        ]
+      },
+      "passed": true
+    }
+  ]
+}

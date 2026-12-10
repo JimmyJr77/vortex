@@ -109,6 +109,9 @@ export async function deleteEmptyArchivedAccounts(db, { facilityId, familyId = n
     AND annual_credits_granted=0 AND admin_credits_granted=0 AND lifetime_trial_granted IN(0,1)
     AND annual_cycle_started_at IS NULL AND annual_cycle_expires_at IS NULL`, [memberIds])
   const progress = await capture('billing_recurring_account_progress', 'family_billing_account_id=ANY($1::bigint[])', [accounts.rows.map(account => account.id)])
+  // Unfinished family enrollment packets are setup data. Reviewed packets and
+  // another family's packets remain protected by the dependency guard.
+  const enrollmentRequests = await capture('family_enrollment_request', "family_id=$1 AND facility_id=$2 AND status IN ('draft','sent')", [familyId, facilityId])
   if (progress.rows.some(row => !emptyBillingProgress(row))) throw deletionBlocked('This account has billing work or billing review history that must be retained.')
 
   // A login also used by staff or another member is not part of this deletion.
@@ -126,7 +129,7 @@ export async function deleteEmptyArchivedAccounts(db, { facilityId, familyId = n
   // Unknown dependencies, financial records (even unpaid/pending), imported
   // history and another person's evidence all reject the entire transaction.
   await assertNoUnexpectedDeleteReferences(db, targets)
-  for (const target of [notes,signups,projections,invites,leadAudit,leads,waivers,guardians,contacts,schools,entitlements,progress,accounts,links,members,...loginDependencies,logins,...(family ? [family] : [])]) {
+  for (const target of [notes,signups,projections,invites,enrollmentRequests,leadAudit,leads,waivers,guardians,contacts,schools,entitlements,progress,accounts,links,members,...loginDependencies,logins,...(family ? [family] : [])]) {
     await deleteCapturedTarget(db, target)
   }
 }

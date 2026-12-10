@@ -1,0 +1,16 @@
+{
+  "verifiedAt": "2026-12-02T06:18:30Z",
+  "commit": "422edb5a3602bbf190ec48565a36c662acaf84a1",
+  "productionDeploy": { "id": "dep-dc7rflmk1f9s73b21id0", "status": "live" },
+  "cronDeploy": { "id": "dep-dc7rfibrjlhs73bqtlb0", "status": "live", "jobTriggered": false },
+  "health": { "httpStatus": 200, "status": "OK", "releaseCommit": "422edb5a3602", "billingSchemaReady": true },
+  "tests": { "passed": 1091, "failed": 0, "skipped": 25, "command": "node --test backend/billing/__tests__/*.test.js" },
+  "accounts": {
+    "seres": { "billingAccountId": 10923, "familyArchived": true, "activeClassSubscriptions": 0, "balanceCents": 0 },
+    "onodje": { "billingAccountId": 10925, "activeClassSubscriptions": 0, "balanceCents": -3750, "decemberTuitionCents": 0 }
+  },
+  "stripe": { "linkedCustomersVerified": 47, "blankNamesFilled": 45, "customNamesPreserved": 2, "blankNamesRemaining": 0, "johnsonPaymentAndChargeDescriptionsVerified": true },
+  "chargesDispatched": 0,
+  "refundsDispatched": 0,
+  "remainingSeparateWork": "Other December billing holds (missing subscription renewal dates and the Harris invoice/credit mismatch) were not repaired in this follow-up."
+}
