@@ -56,6 +56,7 @@ async function prepare(page: Page, billing = true, permissions = ['members.view'
       }))
       data = { rows, total: rows.length, page: 1, pageSize: 25, totalPages: 1 }
     }
+    if (path === '/api/admin/new-admin/families/42/enrollment-requests') data = { people: people.map(p => ({ id: p.id, first_name: p.firstName, last_name: p.lastName, is_adult: p.id === 10, email: p.email })), payerMemberId: 10, requests: [] }
     if (path === '/api/admin/new-admin/families/42/workspace') data = { ...workspace, people: household, financial: billing ? workspace.financial : null, permissions: { canViewBilling: billing } }
     if (path === '/api/admin/members/11/archive-check') return route.fulfill({ json: { success: true, canArchive: true } })
     if (path === '/api/admin/members/11/archive' && route.request().method() === 'PATCH') {

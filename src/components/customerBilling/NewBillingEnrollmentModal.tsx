@@ -48,6 +48,7 @@ interface Props {
   onCreated: (message: string) => void
   swapEnrollment?: Pick<CustomerBillingEnrollment, 'id' | 'memberName' | 'class_name' | 'program_name'> | null
   reenrollEnrollment?: { id: number; formId: number | null } | null
+  onPrepare?: (selection: { memberId: number; formId: number; slotGroupId: number; timeSlotId: number; enrollmentStartDate: string; scheduleLabel: string }) => Promise<void>
 }
 
 function money(cents: number) {
@@ -118,6 +119,7 @@ export default function NewBillingEnrollmentModal({
   onCreated,
   swapEnrollment = null,
   reenrollEnrollment = null,
+  onPrepare,
 }: Props) {
   const [selectedMemberId, setSelectedMemberId] = useState<number | ''>(
     initialMemberId ?? members[0]?.id ?? '',
@@ -249,12 +251,18 @@ export default function NewBillingEnrollmentModal({
     setError(null)
   }
 
-  const confirmEnrollment = async () => {
+  const confirmEnrollment = async (prepare = false) => {
     if (!selectedMember || !selectedForm || !selectedSchedule) return
     if (swapEnrollment && (!swapPreview || (swapPreview.notificationEmail && !emailBody.trim()))) return
     setSubmitting(true)
     setError(null)
     try {
+      if (prepare && onPrepare && !swapEnrollment) {
+        await onPrepare({ memberId: selectedMember.id, formId: selectedForm.id, slotGroupId: selectedSchedule.slotGroupId,
+          timeSlotId: selectedSchedule.timeSlotId, enrollmentStartDate: enrollmentDate, scheduleLabel: selectedSchedule.label })
+        onCreated('Class selection prepared for parent completion.')
+        return
+      }
       if (swapEnrollment) {
         const response = await adminApiRequest(
           `/api/admin/customer-billing/enrollments/${swapEnrollment.id}/class-swap`,
@@ -355,7 +363,7 @@ export default function NewBillingEnrollmentModal({
             <div className="mx-auto max-w-2xl space-y-5">
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-5">
                 <div className="flex items-center gap-2 text-emerald-800"><CheckCircle2 className="h-5 w-5" /><h3 className="font-bold">{isSwap ? 'Review class move' : 'Review enrollment addition'}</h3></div>
-                <p className="mt-2 text-sm text-emerald-900">{isSwap ? 'The current enrollment remains in the audit as cancelled and the replacement begins on the selected date.' : 'Are you sure you want to add this enrollment?'}</p>
+                <p className="mt-2 text-sm text-emerald-900">{isSwap ? 'The current enrollment remains in the audit as cancelled and the replacement begins on the selected date.' : onPrepare ? 'Review the selection, then enroll immediately or prepare it for parent completion.' : 'Are you sure you want to add this enrollment?'}</p>
               </div>
               <dl className="grid gap-x-6 gap-y-4 rounded-xl border border-gray-200 bg-gray-50 p-5 sm:grid-cols-2">
                 <div><dt className="text-xs font-bold uppercase tracking-wide text-gray-500">Family member</dt><dd className="mt-1 font-semibold text-gray-950">{selectedMember.name}</dd></div>
@@ -363,7 +371,7 @@ export default function NewBillingEnrollmentModal({
                 <div><dt className="text-xs font-bold uppercase tracking-wide text-gray-500">{isSwap ? 'Replacement class' : 'Class'}</dt><dd className="mt-1 font-semibold text-gray-950">{classLabel(selectedForm)}</dd><dd className="text-sm text-gray-600">{programLabel(selectedForm)}</dd></div>
                 <div><dt className="text-xs font-bold uppercase tracking-wide text-gray-500">Schedule</dt><dd className="mt-1 font-semibold text-gray-950">{selectedSchedule.label}</dd><dd className="text-sm text-gray-600">{selectedSchedule.availability}</dd></div>
               </dl>
-              {swapPreview ? <div className="rounded-xl border border-violet-200 bg-violet-50 p-5 text-sm text-violet-950"><strong>Billing impact</strong><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Original class through move date</span><strong className="mt-1 block text-lg">{money(swapPreview.sourceFirstPeriodCents)}</strong><span className="text-xs text-violet-800">{swapPreview.sourceRemainingClasses} unused scheduled session{swapPreview.sourceRemainingClasses === 1 ? '' : 's'} will be removed from its bill</span></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Replacement class for the remaining month</span><strong className="mt-1 block text-lg">{money(swapPreview.replacementFirstMonthCents)}</strong><span className="text-xs text-violet-800">{swapPreview.replacementRemainingClasses ?? 0} scheduled session{swapPreview.replacementRemainingClasses === 1 ? '' : 's'} in this billing month</span></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">New monthly price</span><strong className="mt-1 block text-lg">{money(swapPreview.replacementMonthlyCents)}</strong></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Account after move</span><strong className="mt-1 block text-lg">{money(swapPreview.resultingBalanceCents)}</strong></div></div>{Boolean(swapPreview.laterSourceCreditCents) && <p className="mt-3">Credits for later bills from the original class: <strong>{money(swapPreview.laterSourceCreditCents ?? 0)}</strong>.</p>}{Boolean(swapPreview.replacementCatchupCents) && <p className="mt-3">Replacement tuition for later months: <strong>{money(swapPreview.replacementCatchupCents ?? 0)}</strong>.</p>}<p className="mt-4 font-semibold">The original and replacement class lines will be prorated in place. Any settled payment is reassigned to the replacement class where applicable; no separate class-swap credit line is created.</p></div> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><strong>This will change the billing account for {selectedMember.name}.</strong><p className="mt-1 text-amber-800">The household’s recurring charges and discounts may be recalculated when the enrollment is added.</p></div>}
+              {swapPreview ? <div className="rounded-xl border border-violet-200 bg-violet-50 p-5 text-sm text-violet-950"><strong>Billing impact</strong><div className="mt-3 grid gap-3 sm:grid-cols-2"><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Original class through move date</span><strong className="mt-1 block text-lg">{money(swapPreview.sourceFirstPeriodCents)}</strong><span className="text-xs text-violet-800">{swapPreview.sourceRemainingClasses} unused scheduled session{swapPreview.sourceRemainingClasses === 1 ? '' : 's'} will be removed from its bill</span></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Replacement class for the remaining month</span><strong className="mt-1 block text-lg">{money(swapPreview.replacementFirstMonthCents)}</strong><span className="text-xs text-violet-800">{swapPreview.replacementRemainingClasses ?? 0} scheduled session{swapPreview.replacementRemainingClasses === 1 ? '' : 's'} in this billing month</span></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">New monthly price</span><strong className="mt-1 block text-lg">{money(swapPreview.replacementMonthlyCents)}</strong></div><div><span className="block text-xs font-semibold uppercase tracking-wide text-violet-700">Account after move</span><strong className="mt-1 block text-lg">{money(swapPreview.resultingBalanceCents)}</strong></div></div>{Boolean(swapPreview.laterSourceCreditCents) && <p className="mt-3">Credits for later bills from the original class: <strong>{money(swapPreview.laterSourceCreditCents ?? 0)}</strong>.</p>}{Boolean(swapPreview.replacementCatchupCents) && <p className="mt-3">Replacement tuition for later months: <strong>{money(swapPreview.replacementCatchupCents ?? 0)}</strong>.</p>}<p className="mt-4 font-semibold">The original and replacement class lines will be prorated in place. Any settled payment is reassigned to the replacement class where applicable; no separate class-swap credit line is created.</p></div> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><strong>{onPrepare ? 'Choose how to continue this enrollment.' : `This will change the billing account for ${selectedMember.name}.`}</strong><p className="mt-1 text-amber-800">{onPrepare ? 'Immediate enrollment adds the class and updates billing. Preparing saves the class selection for the parent to review before enrollment and payment.' : 'The household’s recurring charges and discounts may be recalculated when the enrollment is added.'}</p></div>}
               {isSwap && swapPreview?.notificationEmail ? <ClassChangeEmailPreview preview={swapPreview.notificationEmail} body={emailBody} onChange={setEmailBody} disabled={submitting} /> : null}
             </div>
           ) : (
@@ -400,7 +408,8 @@ export default function NewBillingEnrollmentModal({
 
         <div className="portal-dialog-footer flex flex-wrap justify-between gap-3 border-t border-gray-200 bg-gray-50 px-6 py-4">
           {reviewing ? <button type="button" onClick={() => setReviewing(false)} disabled={submitting} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-50"><ArrowLeft className="h-4 w-4" /> Back to edit</button> : <button type="button" onClick={onClose} disabled={submitting} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-50">Cancel</button>}
-          {reviewing ? <button type="button" onClick={() => void confirmEnrollment()} disabled={submitting || (isSwap && !swapPreview) || Boolean(isSwap && swapPreview?.notificationEmail && !emailBody.trim())} className="inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {isSwap ? 'Confirm class move' : 'Yes, add enrollment'}</button> : <button type="button" onClick={() => void reviewSelection()} disabled={!canReview || detailLoading || submitting} className="inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{isSwap ? 'Review class move' : 'Review addition'} <ChevronRight className="h-4 w-4" /></button>}
+          {reviewing && onPrepare && !isSwap ? <button type="button" disabled={submitting} onClick={() => void confirmEnrollment(true)} className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Prepare for parent completion</button> : null}
+          {reviewing ? <button type="button" onClick={() => void confirmEnrollment()} disabled={submitting || (isSwap && !swapPreview) || Boolean(isSwap && swapPreview?.notificationEmail && !emailBody.trim())} className="inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />} {isSwap ? 'Confirm class move' : onPrepare ? 'Enroll immediately' : 'Yes, add enrollment'}</button> : <button type="button" onClick={() => void reviewSelection()} disabled={!canReview || detailLoading || submitting} className="inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{isSwap ? 'Review class move' : 'Review addition'} <ChevronRight className="h-4 w-4" /></button>}
         </div>
       </div>
     </div>

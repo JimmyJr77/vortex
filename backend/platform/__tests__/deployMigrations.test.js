@@ -158,6 +158,7 @@ test('release deploy includes application content migrations without broadening 
     '885_vortex_shirt_adult_xxl.sql',
     '888_staff_reissued_free_trials.sql',
     '889_job_application_resumes.sql',
+    '890_family_enrollment_requests.sql',
     '840_staff_legal_signatures.sql',
   ])
   assert.deepEqual(DEPLOY_RELEASE_MIGRATION_FILES, [

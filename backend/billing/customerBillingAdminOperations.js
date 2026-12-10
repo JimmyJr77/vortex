@@ -222,7 +222,8 @@ export async function updateAdminCustomerBillingAccount(pool, {
     const updated = (
       await client.query(
         `UPDATE family_billing_account
-            SET payer_member_id = $2,
+            SET payer_revision = payer_revision + CASE WHEN payer_member_id IS DISTINCT FROM $2::bigint THEN 1 ELSE 0 END,
+                payer_member_id = $2,
                 billing_email = $3,
                 billing_phone = $4,
                 billing_street = $5,

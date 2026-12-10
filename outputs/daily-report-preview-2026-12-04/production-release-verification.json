@@ -1,0 +1,19 @@
+{
+  "verifiedAt": "2026-12-03T23:09:16.874Z",
+  "expectedRelease": "1201ebc557c30c59c0cf704fe641cb1ebfda5fec",
+  "health": {
+    "status": 200,
+    "releaseCommit": "1201ebc557c3",
+    "dbConnected": true,
+    "billingSchemaReady": true,
+    "accessSchemaReady": true
+  },
+  "migration": {
+    "filename": "888_staff_reissued_free_trials.sql",
+    "checksum": "3ee12b39552c9148fbd5fcf5004ddbc7ff29bbb8ce1fcc5fa7d6aaba4ee24cae"
+  },
+  "publicTrialConstraintRetained": true,
+  "rawSubmissions": 115,
+  "uniqueLeads": 108,
+  "returnedLeads": 100
+}

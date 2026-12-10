@@ -1,0 +1,11 @@
+# Family enrollment completion
+
+From a family workspace, **Enroll family member** retains **Enroll immediately** and adds **Prepare for parent completion**. Preparing appends to the family's draft request without creating an enrollment, charge, payment or class reservation. Send the prepared request to an adult with an existing Member Portal login. Additional classes can be prepared before sending.
+
+The invited parent signs in to review or correct names, dates of birth, email, phone, addresses, participants, classes, times and start dates. They may accept the details unchanged. Profile correction and release signing are restricted to self and authorized minor dependents. A correction that changes adult/minor status requires staff review. Another adult signs their own releases; the invited parent can email them a reminder. Previously signed releases remain signed; current required releases for the active family must be complete before handing the reviewed selections to normal family checkout. Optional media releases remain optional.
+
+**Add my card and become payer** opens Stripe's setup-only card collection. Verified successful setup assigns the signed-in adult as payer and updates the family billing contact. Cancellation leaves the payer unchanged. Setup receipts prevent replay or a late completion from undoing a subsequent payer switch. Staff with `family_billing.manage` may switch the parent payer from the family workspace at any time. The family billing account, saved card, charges and payments stay attached to the family.
+
+Migration `890_family_enrollment_requests.sql` is included in the release migration allowlist. Deploy the backend migration and frontend together. Request review is tracked separately from paid enrollment; ordinary checkout still owns pricing, availability, payment and final admission. Existing adults without logins need Account security setup before they can receive and complete their own releases.
+
+Regression coverage: `backend/newAdmin/__tests__/familyEnrollmentRequests.postgres.test.js`, the existing Stripe payment-method tests, and `tests/e2e/family-enrollment-review.spec.ts`. PostgreSQL tests require a dedicated loopback `NEW_ADMIN_TEST_DATABASE_URL` named `vortex_new_admin_dev[_suffix]`.

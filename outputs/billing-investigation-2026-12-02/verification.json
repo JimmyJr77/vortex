@@ -1,0 +1,33 @@
+{
+  "capturedAt": "2026-12-02T06:05:48.724Z",
+  "workspace": {
+    "id": "tea-d3vfbhbipnbc739k0rfg",
+    "name": "My Workspace"
+  },
+  "cronDeploy": {
+    "content": [
+      {
+        "type": "text",
+        "text": "[{\"commit\":{\"createdAt\":\"2026-11-28T05:42:04Z\",\"id\":\"156e286bec0840f959e9cbe89054988622cf218a\",\"message\":\"Update class booking cards and lead conversion reporting\"},\"createdAt\":\"2026-11-28T05:42:16.012594Z\",\"finishedAt\":\"2026-11-28T05:42:43.302958Z\",\"id\":\"dep-dc56je29lscs73f4je7g\",\"startedAt\":\"2026-11-28T05:42:16.012443Z\",\"status\":\"live\",\"trigger\":\"new_commit\",\"updatedAt\":\"2026-11-28T05:42:43.304441Z\"},{\"commit\":{\"createdAt\":\"2026-11-28T01:37:39Z\",\"id\":\"d09eb776ee85b9e1740e57f182321650da24d67a\",\"message\":\"Add dashboard lead activity and first-membership conversion timeline\"},\"createdAt\":\"2026-11-28T01:37:50.923949Z\",\"finishedAt\":\"2026-11-28T01:38:17.196303Z\",\"id\":\"dep-dc530rl9el5s73c7aqq0\",\"startedAt\":\"2026-11-28T01:37:50.923843Z\",\"status\":\"deactivated\",\"trigger\":\"new_commit\",\"updatedAt\":\"2026-11-28T05:42:43.303285Z\"},{\"commit\":{\"createdAt\":\"2026-11-28T00:26:31Z\",\"id\":\"fcfb7e186e66f6ae47abaa421bba799910781fce\",\"message\":\"Track note contact dates and improve family account actions\"},\"createdAt\":\"2026-11-28T00:26:42.040331Z\",\"finishedAt\":\"2026-11-28T00:27:08.662675Z\",\"id\":\"dep-dc51vgmtlv9c738tu1a0\",\"startedAt\":\"2026-11-28T00:26:42.040269Z\",\"status\":\"deactivated\",\"trigger\":\"new_commit\",\"updatedAt\":\"2026-11-28T01:38:17.19666Z\"}]\n\n cursor: d07ZMksuUJ92Z210bHY5YzczOHR1MWEw"
+      }
+    ],
+    "structuredContent": null,
+    "isError": false
+  },
+  "productionDeploy": {
+    "content": [
+      {
+        "type": "text",
+        "text": "[{\"commit\":{\"createdAt\":\"2026-11-28T01:37:39Z\",\"id\":\"d09eb776ee85b9e1740e57f182321650da24d67a\",\"message\":\"Add dashboard lead activity and first-membership conversion timeline\"},\"createdAt\":\"2026-11-28T01:47:47.538961Z\",\"finishedAt\":\"2026-11-28T01:48:59.722702Z\",\"id\":\"dep-dc535gu1egvs73adgql0\",\"startedAt\":\"2026-11-28T01:47:47.511546Z\",\"status\":\"live\",\"trigger\":\"manual\",\"updatedAt\":\"2026-11-28T01:49:30.8503Z\"},{\"commit\":{\"createdAt\":\"2026-11-27T23:19:04Z\",\"id\":\"2a59e93b601d244d6967ce3b2f5a06cbb55ad5b7\",\"message\":\"Improve lead management and reveal message actions on interaction\"},\"createdAt\":\"2026-11-27T23:40:47.083097Z\",\"finishedAt\":\"2026-11-27T23:41:59.053959Z\",\"id\":\"dep-dc519vvf3r2c73d4j8s0\",\"startedAt\":\"2026-11-27T23:40:47.053151Z\",\"status\":\"deactivated\",\"trigger\":\"manual\",\"updatedAt\":\"2026-11-28T01:48:59.72186Z\"}]\n\n cursor: d07ZMksuUJ85dnZmM3IyYzczZDRqOHMw"
+      }
+    ],
+    "structuredContent": null,
+    "isError": false
+  },
+  "tests": {
+    "command": "node --test backend/scheduling/__tests__/signupPaymentGate.test.js backend/billing/__tests__/stripeEnrollmentCheckout.test.js",
+    "passed": 78,
+    "failed": 0
+  },
+  "scope": "Read-only production investigation; no charges, refunds, ledger edits, enrollment changes, deployment, or job triggers."
+}

@@ -1,0 +1,115 @@
+{
+  "at": "2026-12-02T06:13:06.798Z",
+  "apply": true,
+  "chargesOrRefundsDispatched": false,
+  "accounts": [
+    {
+      "accountId": 10923,
+      "beforeBalanceCents": 28500,
+      "afterBalanceCents": 0,
+      "credits": [
+        {
+          "chargeId": 322,
+          "creditId": 828,
+          "amountCents": -10000
+        },
+        {
+          "chargeId": 326,
+          "creditId": 829,
+          "amountCents": -8500
+        },
+        {
+          "chargeId": 432,
+          "creditId": 830,
+          "amountCents": -10000
+        }
+      ],
+      "allocation": {
+        "applications": [],
+        "releasedApplications": [],
+        "activatedMemberships": [],
+        "advancedSubscriptions": [],
+        "restoredMembershipPromoCredits": []
+      },
+      "archive": {
+        "found": true,
+        "canArchive": true,
+        "blockers": []
+      }
+    },
+    {
+      "accountId": 10925,
+      "beforeBalanceCents": 11250,
+      "afterBalanceCents": -3750,
+      "credits": [
+        {
+          "chargeId": 653,
+          "creditId": 831,
+          "amountCents": -15000
+        }
+      ],
+      "allocation": {
+        "applications": [],
+        "releasedApplications": [
+          {
+            "applicationId": 458,
+            "paymentId": 609,
+            "chargeId": 653,
+            "amountCents": 3750,
+            "reversedCents": 0
+          }
+        ],
+        "activatedMemberships": [],
+        "advancedSubscriptions": [],
+        "restoredMembershipPromoCredits": []
+      }
+    }
+  ],
+  "finalReview": {
+    "reviewedAt": "2026-12-02T06:13:09.723Z",
+    "accountCount": 2,
+    "issueAccountCount": 0,
+    "expectedCents": 0,
+    "postedCents": 0,
+    "accounts": [
+      {
+        "accountId": 10923,
+        "familyId": 78,
+        "name": "Seres Family",
+        "billingMonth": "2026-12-01",
+        "issues": [],
+        "expectedCents": 0,
+        "expectedCount": 0,
+        "expectedLines": [],
+        "postedCount": 0,
+        "postedCents": 0,
+        "postedChargeIds": [],
+        "balanceCents": 0,
+        "outstandingCents": 0,
+        "creditCents": 0,
+        "missingPostedCents": 0,
+        "verified": true
+      },
+      {
+        "accountId": 10925,
+        "familyId": 80,
+        "name": "Onodje Family",
+        "billingMonth": "2026-12-01",
+        "issues": [],
+        "expectedCents": 0,
+        "expectedCount": 0,
+        "expectedLines": [],
+        "postedCount": 1,
+        "postedCents": 0,
+        "postedChargeIds": [
+          653
+        ],
+        "balanceCents": -3750,
+        "outstandingCents": 0,
+        "creditCents": 3750,
+        "missingPostedCents": 0,
+        "verified": true
+      }
+    ]
+  }
+}

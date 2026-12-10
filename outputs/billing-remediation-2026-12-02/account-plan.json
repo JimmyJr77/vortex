@@ -1,0 +1,41 @@
+{
+  "at": "2026-12-02T06:12:53.160Z",
+  "apply": false,
+  "chargesOrRefundsDispatched": false,
+  "accounts": [
+    {
+      "accountId": 10923,
+      "verifiedPlan": true,
+      "beforeBalanceCents": 28500,
+      "afterBalanceCents": 0,
+      "linkedCredits": [
+        [
+          322,
+          10000
+        ],
+        [
+          326,
+          8500
+        ],
+        [
+          432,
+          10000
+        ]
+      ],
+      "reason": "Owner confirmed trial-only family never registered or returned. Remove mistaken enrollment and all tuition/annual fee obligations."
+    },
+    {
+      "accountId": 10925,
+      "verifiedPlan": true,
+      "beforeBalanceCents": 11250,
+      "afterBalanceCents": -3750,
+      "linkedCredits": [
+        [
+          653,
+          15000
+        ]
+      ],
+      "reason": "Owner approved correction: December tuition was pre-posted against a superseded enrollment; service ended November 30 and cancellation is effective December 1. Preserve November adjustments and all received payments."
+    }
+  ]
+}
