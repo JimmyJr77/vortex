@@ -79,5 +79,7 @@ test('the required check accepts only the workload chosen by a successful planne
     assert.throws(() => verifyCheckResults(needs('full', 'skipped', status)))
   }
   assert.throws(() => verifyCheckResults({ ...needs('docs', 'skipped', 'skipped'), plan: { result: 'failure' } }))
-  assert.throws(() => verifyCheckResults(needs('unexpected', 'skipped', 'skipped')))
+  for (const scope of ['unexpected', '__proto__', 'constructor']) {
+    assert.throws(() => verifyCheckResults(needs(scope, 'skipped', 'skipped')))
+  }
 })
