@@ -69,4 +69,4 @@ export type DirectorOpening = typeof DIRECTOR_OPENINGS[number]['value']
 
 export const DIRECTOR_PROGRAM_DESCRIPTION = 'Our boys’ and girls’ beginner and developmental programs serve children ages 2 through approximately 14. We emphasize tumbling, strength, and foundational skills across artistic gymnastics, acrobatics, and trampoline and tumbling, using trampoline, bars, beam, vault, pommel, and rings.'
 export const DIRECTOR_SCHEDULE = 'Monday–Friday, 2–9 p.m.; Saturday, 8 a.m.–noon—39 scheduled hours per week. Additional time may be needed for planning, meetings, and team events; total workload expectations will be discussed during hiring. As the program and coaching staff grow, there will be opportunities for greater schedule flexibility as coverage allows.'
-export const DIRECTOR_BENEFITS = 'Earned sick and safe leave is provided as required by Maryland law. No additional benefits or bonuses are offered.'
+export const DIRECTOR_BENEFITS = 'Earned sick and safe leave is provided as required by Maryland law.'

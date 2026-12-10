@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowDown, ArrowRight, Check } from 'lucide-react'
+import { ArrowDown, ArrowRight, Check, ChevronDown } from 'lucide-react'
 import { BUSINESS_FACILITY_PHOTO, BUSINESS_NAP } from '../../config/contact'
 import { DIRECTOR_BENEFITS, DIRECTOR_OPENINGS, DIRECTOR_PROGRAM_DESCRIPTION, DIRECTOR_SCHEDULE } from '../../config/gymnasticsDirectorOpenings'
 import {
   JOB_APPLICATION_URL,
   JOB_AGE_GROUPS,
   JOB_CERTIFICATIONS,
+  JOB_COACHING_DURATIONS,
   JOB_DISCIPLINES,
   JOB_EMPLOYMENT_TYPES,
+  JOB_EXPERIENCE_SCALE,
   JOB_ROLES,
   JOB_RESUME_ACCEPT,
   JOB_RESUME_MAX_BYTES,
@@ -17,7 +19,7 @@ import { getApiUrl } from '../../utils/api'
 import { isCompletePhoneNumber, PHONE_FORMAT_ERROR } from '../../utils/phoneUtils'
 import './JobsPage.css'
 
-const ratings = [1, 2, 3, 4, 5] as const
+const coachingDetailsMaxLength = 2000 - Math.max(...JOB_COACHING_DURATIONS.map(duration => `Coaching experience duration: ${duration}.\n\n`.length))
 const getText = (data: FormData, field: string) => String(data.get(field) ?? '').trim()
 
 function readResume(file: File): Promise<{ name: string; contentBase64: string }> {
@@ -30,6 +32,7 @@ function readResume(file: File): Promise<{ name: string; contentBase64: string }
 }
 
 export default function JobsPage() {
+  const [openPosition, setOpenPosition] = useState<string | null>(null)
   const [role, setRole] = useState('')
   const [directorOpening, setDirectorOpening] = useState('')
   const [coachingExperience, setCoachingExperience] = useState('')
@@ -64,6 +67,7 @@ export default function JobsPage() {
     const phone = getText(data, 'phone')
     const availability = getText(data, 'availability')
     const coachedChildren = getText(data, 'coachedChildren') === 'yes'
+    const coachingDuration = coachedChildren ? getText(data, 'coachingDuration') : ''
     const ageGroups = coachedChildren ? data.getAll('ageGroup').map(String) : []
     const youthCoachingDetails = coachedChildren ? getText(data, 'youthCoachingDetails') : ''
     const selectedResume = data.get('resumeFile')
@@ -86,8 +90,8 @@ export default function JobsPage() {
       setError('Tell us what days and times you can work.')
       return
     }
-    if (coachedChildren && (!ageGroups.length || !youthCoachingDetails)) {
-      setError('Select the ages you’ve coached and describe the types of training you led.')
+    if (coachedChildren && (!JOB_COACHING_DURATIONS.some(duration => duration === coachingDuration) || !ageGroups.length || !youthCoachingDetails)) {
+      setError('Select how long you’ve coached, the ages you’ve coached, and describe the types of training you led.')
       return
     }
     if (role === 'gymnastics_director' && !selectedOpening) {
@@ -109,7 +113,7 @@ export default function JobsPage() {
       availability,
       coachedChildren,
       ageGroups,
-      youthCoachingDetails: youthCoachingDetails || undefined,
+      youthCoachingDetails: coachedChildren ? `Coaching experience duration: ${coachingDuration}.\n\n${youthCoachingDetails}` : undefined,
       ratings: Object.fromEntries(JOB_DISCIPLINES.map(({ value }) => [value, Number(data.get(value))])),
       employmentType: getText(data, 'employmentType') || undefined,
       earliestStartDate: getText(data, 'earliestStartDate') || undefined,
@@ -184,18 +188,20 @@ export default function JobsPage() {
         </div>
       </section>
 
-      <nav className="np-container np-jobs-openings-nav" aria-label="Current openings">
-        {DIRECTOR_OPENINGS.map(opening => <a key={opening.value} href={`#${opening.value}-director`}>
-          <strong>{opening.shortTitle}</strong><span>{opening.salary} annually</span>
-        </a>)}
-        <a href="#gymnastics-tumbling-coach">
-          <strong>Gymnastics &amp; Tumbling Coach</strong><span>$18–$25 per hour · Flexible hours</span>
-        </a>
-      </nav>
+      <div className="np-container np-jobs-openings-intro">
+        <p>Select position below for more details.</p>
+      </div>
 
       {DIRECTOR_OPENINGS.map(opening => <section key={opening.value} id={`${opening.value}-director`} className="np-container np-jobs-opening" aria-labelledby={`np-jobs-${opening.value}-heading`}>
-        <p className="np-eyebrow">Now hiring · Full-time · In person</p>
-        <h2 id={`np-jobs-${opening.value}-heading`}>{opening.title}</h2>
+        <h2 id={`np-jobs-${opening.value}-heading`}>
+          <button className="np-jobs-position-toggle" type="button"
+            aria-expanded={openPosition === opening.value} aria-controls={`np-jobs-${opening.value}-details`}
+            onClick={() => setOpenPosition(current => current === opening.value ? null : opening.value)}>
+            <span>{opening.title}</span><ChevronDown size={24} aria-hidden="true" />
+          </button>
+        </h2>
+        <p className="np-jobs-position-meta">{opening.salary} annually · Full-time · In person</p>
+        <div id={`np-jobs-${opening.value}-details`} hidden={openPosition !== opening.value}>
         <p><strong>{opening.salary} annually</strong>, depending on {opening.salaryBasis}.</p>
         <p>{BUSINESS_NAP.streetAddress}, {BUSINESS_NAP.addressLocality}, {BUSINESS_NAP.addressRegion} {BUSINESS_NAP.postalCode}</p>
         <p><strong>Initial expected on-site hours:</strong> {DIRECTOR_SCHEDULE}</p>
@@ -215,11 +221,19 @@ export default function JobsPage() {
           setDirectorOpening(opening.value)
         }}>Apply for {opening.value === 'developing' ? 'the developing director role' : 'the experienced director role'} <ArrowDown size={17} aria-hidden="true" /></a>
         <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
+        </div>
       </section>)}
 
       <section id="gymnastics-tumbling-coach" className="np-container np-jobs-opening" aria-labelledby="np-jobs-coach-heading">
-        <p className="np-eyebrow">Now hiring · Flexible hours · In person</p>
-        <h2 id="np-jobs-coach-heading">Gymnastics &amp; Tumbling Coach</h2>
+        <h2 id="np-jobs-coach-heading">
+          <button className="np-jobs-position-toggle" type="button"
+            aria-expanded={openPosition === 'coach'} aria-controls="np-jobs-coach-details"
+            onClick={() => setOpenPosition(current => current === 'coach' ? null : 'coach')}>
+            <span>Gymnastics &amp; Tumbling Coach</span><ChevronDown size={24} aria-hidden="true" />
+          </button>
+        </h2>
+        <p className="np-jobs-position-meta">$18–$25 per hour · FULL-TIME &amp; FLEXIBLE HOURS available · In person</p>
+        <div id="np-jobs-coach-details" hidden={openPosition !== 'coach'}>
         <p><strong>$18–$25 per hour</strong>, depending on relevant experience and coaching ability.</p>
         <p>{BUSINESS_NAP.streetAddress}, {BUSINESS_NAP.addressLocality}, {BUSINESS_NAP.addressRegion} {BUSINESS_NAP.postalCode}</p>
         <h3>Bring the energy. Help kids build skills and confidence.</h3>
@@ -241,11 +255,12 @@ export default function JobsPage() {
           <li>Clear communication, dependability, and a willingness to learn from the program’s coaches.</li>
           <li>College athletes with gymnastics or tumbling experience, or candidates with considerable competitive gymnastics experience, are preferred.</li>
         </ul>
-        <p><strong>Schedule:</strong> Flexible hours are available. Share the days and times you can coach in your application.</p>
-        <p><strong>Benefits and other compensation:</strong> Earned sick and safe leave is provided as required by Maryland law. No additional benefits or bonuses are offered.</p>
+        <p><strong>Schedule:</strong> Full-time &amp; flexible hours available. Share the days and times you can coach in your application.</p>
+        <p><strong>Benefits and other compensation:</strong> Earned sick and safe leave is provided as required by Maryland law.</p>
         <p>Tell us about your gymnastics or tumbling background, experience working with kids, and availability.</p>
         <a className="np-button" href="#job-application" onClick={() => setRole('gymnastics')}>Apply for a gymnastics and tumbling coach role <ArrowDown size={17} aria-hidden="true" /></a>
         <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
+        </div>
       </section>
 
       <section id="job-application" className="np-container np-jobs-application" aria-labelledby="np-jobs-application-heading">
@@ -328,6 +343,12 @@ export default function JobsPage() {
                     </div>
                   </fieldset>
                   {coachingExperience === 'yes' && <>
+                    <label className="np-jobs-field np-jobs-follow-up">How long have you coached or trained children?
+                      <select name="coachingDuration" defaultValue="" required>
+                        <option value="" disabled>Select length of time</option>
+                        {JOB_COACHING_DURATIONS.map(duration => <option key={duration} value={duration}>{duration}</option>)}
+                      </select>
+                    </label>
                     <fieldset className="np-jobs-choices np-jobs-follow-up">
                       <legend>Which ages did you coach? Select all that apply.</legend>
                       <div className="np-jobs-choice-list">
@@ -341,8 +362,8 @@ export default function JobsPage() {
                       <textarea
                         name="youthCoachingDetails"
                         rows={4}
-                        maxLength={2000}
-                        placeholder="Include where you coached, how long, and the types of classes or training you led."
+                        maxLength={coachingDetailsMaxLength}
+                        placeholder="Include where you coached and the types of classes or training you led."
                         required
                       />
                     </label>
@@ -351,21 +372,26 @@ export default function JobsPage() {
 
                 <fieldset className="np-jobs-section" aria-describedby="np-jobs-rating-scale">
                   <legend>Rate your experience</legend>
-                  <p id="np-jobs-rating-scale" className="np-jobs-help">Choose a rating for each discipline. 1 means no experience and 5 means expert level.</p>
+                  <div id="np-jobs-rating-scale" className="np-jobs-help">
+                    <p>Choose a rating for each discipline using this scale:</p>
+                    <ul className="np-jobs-scale">
+                      {JOB_EXPERIENCE_SCALE.map(rating => <li key={rating.value}><strong>{rating.value} = </strong>{rating.description}</li>)}
+                    </ul>
+                  </div>
                   <div className="np-jobs-ratings">
                     {JOB_DISCIPLINES.map(({ value, label }) => (
                       <fieldset key={value} className="np-jobs-rating">
                         <legend>{label}</legend>
                         <div className="np-jobs-rating-options">
-                          {ratings.map(rating => <label key={rating}>
+                          {JOB_EXPERIENCE_SCALE.map(rating => <label key={rating.value}>
                             <input
                               type="radio"
                               name={value}
-                              value={rating}
-                              aria-label={rating === 1 ? '1, no experience' : rating === 5 ? '5, expert level' : String(rating)}
+                              value={rating.value}
+                              aria-label={`${rating.value}, ${rating.description}`}
                               required
                             />
-                            <span aria-hidden="true">{rating}</span>
+                            <span aria-hidden="true">{rating.value}</span>
                           </label>)}
                         </div>
                       </fieldset>
@@ -392,15 +418,15 @@ export default function JobsPage() {
                 <fieldset className="np-jobs-section">
                   <legend>Work history and résumé</legend>
                   <div className="np-jobs-grid">
-                    <label className="np-jobs-field np-jobs-wide">Relevant work or volunteer experience <span>(optional)</span>
-                      <textarea name="workExperience" rows={4} maxLength={3000} placeholder="Include organizations, roles, and approximate dates." />
-                    </label>
                     <label className="np-jobs-field np-jobs-wide">Upload your résumé <span>(optional)</span>
                       <input name="resumeFile" type="file" accept={JOB_RESUME_ACCEPT} aria-describedby="resume-file-help" />
                       <span id="resume-file-help">PDF, DOC, or DOCX, up to 5 MB. Your résumé is shared only with authorized hiring staff.</span>
                     </label>
                     <label className="np-jobs-field np-jobs-wide">Link to your résumé or portfolio <span>(optional)</span>
                       <input name="resumeUrl" type="url" maxLength={2048} placeholder="https://" />
+                    </label>
+                    <label className="np-jobs-field np-jobs-wide">Relevant work or volunteer experience <span>(optional)</span>
+                      <textarea name="workExperience" rows={4} maxLength={3000} placeholder="Include organizations, roles, and approximate dates." />
                     </label>
                     <label className="np-jobs-field np-jobs-wide">Anything else you’d like us to know? <span>(optional)</span>
                       <textarea name="additionalInfo" rows={3} maxLength={additionalInfoLimit} />
