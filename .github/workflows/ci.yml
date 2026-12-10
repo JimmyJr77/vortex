@@ -4,13 +4,64 @@ on:
   pull_request:
   push:
     branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  checks:
+  plan:
+    name: Plan release checks
+    runs-on: ubuntu-latest
+    outputs:
+      scope: ${{ steps.plan.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Verify release planning and required-check behavior
+        run: node --test scripts/__tests__/ci-plan.test.mjs
+      - name: Check whitespace
+        run: git diff --check HEAD^ HEAD
+      - name: Select checks from changed files
+        id: plan
+        run: node scripts/ci-plan.mjs
+
+  frontend:
+    name: Focused frontend checks
+    needs: plan
+    if: needs.plan.outputs.scope == 'frontend'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Recreate focused test plan
+        run: node scripts/ci-plan.mjs
+      - name: Install browser
+        run: npx playwright install chromium
+      - name: Build and verify production output
+        run: npm run vercel-build
+      - name: Run navigation and affected feature tests
+        run: node scripts/ci-run-focused.mjs
+
+  full:
+    name: Full regression checks
+    needs: plan
+    if: needs.plan.outputs.scope == 'full'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -109,3 +160,15 @@ jobs:
           INTEGRATION_BASE_URL: ${{ secrets.INTEGRATION_BASE_URL }}
         if: ${{ vars.RUN_INTEGRATION_TESTS == 'true' && env.INTEGRATION_BASE_URL != '' }}
         run: npm run test:integration:backend
+
+  checks:
+    name: checks
+    if: always()
+    needs: [plan, frontend, full]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require the selected checks to pass
+        env:
+          CI_JOB_RESULTS: ${{ toJSON(needs) }}
+        run: node scripts/ci-gate.mjs
