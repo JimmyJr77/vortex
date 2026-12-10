@@ -1,0 +1,15 @@
+{
+  "commit": "1201ebc557c30c59c0cf704fe641cb1ebfda5fec",
+  "pullRequest": "https://github.com/JimmyJr77/vortex/pull/56",
+  "frontend": {
+    "deploymentId": "dpl_GBYQHVzT3kRf13MnnsT8aAuwmaTY",
+    "url": "https://vortexathletics.com",
+    "status": "READY"
+  },
+  "backend": {
+    "deploymentId": "dep-dc8vca3l550s73a09ggg",
+    "url": "https://vortex-backend-qybl.onrender.com",
+    "status": "live"
+  },
+  "ci": "https://github.com/JimmyJr77/vortex/actions/runs/47220727159"
+}

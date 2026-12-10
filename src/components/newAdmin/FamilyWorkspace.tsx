@@ -11,6 +11,7 @@ import MemberRecordActions from '../admin/MemberRecordActions'
 import MemberAccountSecurityTab from '../admin/memberAccount/MemberAccountSecurityTab'
 import TextInput from '../common/TextInput'
 import AccountStatusTags from './AccountStatusTags'
+import FamilyEnrollmentRequests from './FamilyEnrollmentRequests'
 
 const NewEnrollment = lazyWithRetry(() => import('../customerBilling/NewBillingEnrollmentModal'))
 interface Person { id: number; name: string; firstName: string; lastName: string; email: string | null; phone: string | null; dateOfBirth: string | null; active: boolean; enrolled: boolean; archived?: boolean; isActive: boolean; isOwner?: boolean; currentHousehold: boolean; guardianFor: number[] }
@@ -70,6 +71,7 @@ export default function FamilyWorkspace({ familyId, memberId, access, revision, 
         <dl className="mt-3 text-sm"><div className="flex flex-wrap gap-x-2"><dt className="font-semibold">Member since</dt><dd>{data.family.memberSince ? <time dateTime={data.family.memberSince}>{dateLabel(data.family.memberSince)}</time> : 'Not recorded'}</dd></div></dl>
         {data.financial ? <div className="mt-6 grid gap-3 sm:grid-cols-3"><Summary label="Outstanding balance" value={money(data.financial.outstandingBalanceCents)} /><Summary label="Available credit" value={money(data.financial.futureCreditsCents)} /><Summary label="Next scheduled bill" value={dateLabel(data.financial.nextBillDate)} /></div> : <p className="mt-5 text-sm text-slate-500">{data.financialIssue || (data.permissions.canViewBilling ? 'No active billing account is linked. Existing history is retained below.' : 'Billing and financial history require billing access.')}</p>}
       </header>
+      {(tab === 'Overview' || tab === 'Classes') ? <FamilyEnrollmentRequests familyId={data.family.id} access={access} revision={revision} onChanged={onChanged} /> : null}
       <nav aria-label="Family workspace sections" className="portal-section-tabs flex flex-wrap gap-2">{tabs.map(item => <button key={item} className={button} aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}</nav>
       {(tab === 'People' || tab === 'Overview') ? <div className="rounded-xl border border-slate-200 bg-white p-5">
         <h3 className="flex items-center gap-2 font-bold"><Users className="h-4 w-4" />People and responsibilities</h3>
@@ -126,7 +128,7 @@ export default function FamilyWorkspace({ familyId, memberId, access, revision, 
         setTab('People')
         onChanged()
       }} /> : null}
-      {enrolling ? <Suspense fallback={<Loading />}><NewEnrollment members={data.people.filter(p => p.currentHousehold)} initialMemberId={data.people.some(p => p.currentHousehold && p.id === personId) ? personId : null} onClose={() => setEnrolling(false)} onCreated={() => { setEnrolling(false); onChanged() }} /></Suspense> : null}
+      {enrolling ? <Suspense fallback={<Loading />}><NewEnrollment onPrepare={async selection => { await request(`/api/admin/new-admin/families/${data.family.id}/enrollment-requests`, { method: 'POST', body: JSON.stringify({ selection }) }) }} members={data.people.filter(p => p.currentHousehold)} initialMemberId={data.people.some(p => p.currentHousehold && p.id === personId) ? personId : null} onClose={() => setEnrolling(false)} onCreated={() => { setEnrolling(false); onChanged() }} /></Suspense> : null}
       {action ? <EnrollmentActions memberId={action.memberId} enrollmentId={action.id} onClose={() => setAction(null)} onChanged={() => { setAction(null); onChanged() }} /> : null}
     </> : null}
     {securityMemberId != null ? <Dialog title={`${name(securityMemberId)} · Account security`} onClose={() => setSecurityMemberId(null)}>

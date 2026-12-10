@@ -1,4 +1,5 @@
 import brandLogo from '../assets/vortex-athletics-gymnastics-logo.webp'
+import FamilyEnrollmentReview from './member/FamilyEnrollmentReview'
 import { clearConfirmedFamilyEnrollmentSubmission } from '../utils/memberEnrollmentDrafts'
 import TextInput from './common/TextInput'
 import StaffLegalPolicies from './legal/StaffLegalPolicies'
@@ -2118,6 +2119,7 @@ export default function MemberDashboard({
         </nav>
         <main className={`portal-main min-w-0 ${navOpen ? 'hidden lg:flex' : 'flex'} flex-col min-h-0 flex-1 overscroll-y-none ${activeTab === 'messages' ? 'overflow-hidden' : 'overflow-y-auto'}`}>
           <div className="flex flex-col flex-1 min-h-0 h-full">
+          {token && <FamilyEnrollmentReview token={token} />}
           <AnimatePresence mode="wait">
             {activeTab === 'home' && (
               <motion.div

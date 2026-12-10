@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-10",
+  "email": "team@vortexathletics.com",
+  "employer_contact": "James O'Brien",
+  "indeed": {
+    "account_created": true,
+    "email_verified": true,
+    "phone_verified": true,
+    "dashboard": "https://employers.indeed.com/jobs",
+    "listings": [
+      {
+        "title": "Gymnastics Program Director / Head Coach \u2014 Growth Opportunity",
+        "pay": "$50,000\u2013$65,000 per year",
+        "status": "Pending Indeed review",
+        "sponsorship": "Free",
+        "draft_job_id": "6b1adac4bf418f2d76044bf6",
+        "published_id": "9d38af59bfd3"
+      },
+      {
+        "title": "Experienced Gymnastics Program Director / Head Coach",
+        "pay": "$60,000\u2013$75,000 per year",
+        "status": "Pending Indeed review",
+        "sponsorship": "Free",
+        "draft_job_id": "6b1adba3bf5e45eb52a77f6a",
+        "published_id": "313f4ccf47f9"
+      },
+      {
+        "title": "Gymnastics & Tumbling Coach",
+        "pay": "$18\u2013$25 per hour",
+        "job_type": "Part-time",
+        "status": "Pending Indeed review",
+        "sponsorship": "Free",
+        "draft_job_id": "6b1adbf27db0ea1e998d46f7",
+        "published_id": "a38cd9f2a5a3"
+      }
+    ]
+  },
+  "monster": {
+    "account_created": false,
+    "blocker": "Employer pages route new signups to Talk to Sales; login has no registration option.",
+    "url": "https://hiring.monster.com/pricing-3/"
+  },
+  "jobs_com": {
+    "account_created": false,
+    "blocker": "Redirects to Randstad app page rather than a standalone employer account service."
+  }
+}

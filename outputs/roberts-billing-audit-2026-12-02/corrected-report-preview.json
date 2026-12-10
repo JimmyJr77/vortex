@@ -1,0 +1,41 @@
+{
+  "capturedAt": "2026-12-02T05:34:20.792Z",
+  "readOnly": "on",
+  "dates": {
+    "2026-11-30": {
+      "households": 1,
+      "roberts": null,
+      "renderedBillingVerified": true
+    },
+    "2026-12-02": {
+      "households": 23,
+      "roberts": {
+        "accountId": 10903,
+        "payerName": "Tia Roberts",
+        "payerEmail": "tia.roberts96@gmail.com",
+        "remainingCents": 15000,
+        "charges": [
+          {
+            "chargeId": 628,
+            "billingMonth": "2026-12-01",
+            "needsReview": true,
+            "memberName": "Lael Roberts",
+            "description": "Vortex A4 Elite",
+            "remainingCents": 2250,
+            "reason": "Billing ledger needs reconciliation"
+          },
+          {
+            "chargeId": 629,
+            "billingMonth": "2026-12-01",
+            "needsReview": true,
+            "memberName": "Lael Roberts",
+            "description": "Vortex A4 Elite",
+            "remainingCents": 12750,
+            "reason": "Billing ledger needs reconciliation"
+          }
+        ]
+      },
+      "renderedBillingVerified": true
+    }
+  }
+}

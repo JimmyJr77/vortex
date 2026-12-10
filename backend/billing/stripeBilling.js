@@ -13,6 +13,7 @@ import { findFulfilledThenWaivedCheckout } from './waivedCheckoutReallocation.js
 import { saveStripeCustomerProjection } from './stripeCustomerProjection.js'
 import { canonicalActiveHouseholdMemberPredicate } from './householdMembership.js'
 import { stripeCustomerDisplayName, stripeBillingPaymentDescription } from './stripeDisplayDetails.js'
+import { activeAdultPayer, cardProviderSetupIsCurrent, promoteCardProvider } from './familyPayerCardSetup.js'
 
 export const STRIPE_CUSTOMER_RECONCILIATION_REQUIRED_CODE =
   'STRIPE_CUSTOMER_RECONCILIATION_REQUIRED'
@@ -405,7 +406,7 @@ export function buildPaymentMethodSetupCheckoutParams({ accountId, customerId, r
     customer: String(customerId),
     payment_method_types: ['card'],
     success_url: String(returnUrl),
-    cancel_url: String(returnUrl),
+    cancel_url: String(returnUrl).replace('cardSetup=returned&session_id={CHECKOUT_SESSION_ID}', 'cardSetup=cancelled'),
     metadata,
     setup_intent_data: { metadata },
   }
@@ -416,15 +417,24 @@ export function buildPaymentMethodSetupCheckoutParams({ accountId, customerId, r
  * Portal is intentionally not used because an unrestricted Portal
  * configuration can expose subscription creation or mutation controls.
  */
-export async function createPaymentMethodSetupSession(pool, { account, returnUrl }) {
+export async function createPaymentMethodSetupSession(pool, { account, returnUrl, cardProviderMemberId = null }) {
   const stripe = await getStripe()
   if (!stripe || !account) return null
+  const parent = cardProviderMemberId == null ? null : await activeAdultPayer(pool, account.id, cardProviderMemberId)
+  if (cardProviderMemberId != null && !parent) throw new Error('An adult in this family must supply the card.')
   const customerId = await ensureStripeCustomer(pool, stripe, account)
-  return stripe.checkout.sessions.create(buildPaymentMethodSetupCheckoutParams({
+  const params = buildPaymentMethodSetupCheckoutParams({
     accountId: account.id,
     customerId,
     returnUrl,
-  }))
+  })
+  if (parent) {
+    params.metadata.cardProviderMemberId = String(parent.id)
+    params.setup_intent_data.metadata.cardProviderMemberId = String(parent.id)
+  }
+  const session = await stripe.checkout.sessions.create(params)
+  if (parent) await pool.query(`INSERT INTO family_payer_card_setup(session_id,account_id,member_id,payer_revision) VALUES($1,$2,$3,$4)`, [session.id, account.id, parent.id, parent.payer_revision])
+  return session
 }
 
 /**
@@ -515,6 +525,9 @@ export async function completePaymentMethodSetupSession(pool, {
     const expandedCustomerId = typeof expanded.customer === 'string'
       ? expanded.customer
       : expanded.customer?.id ?? null
+    if (String(expanded.metadata?.cardProviderMemberId ?? '') !== String(session.metadata?.cardProviderMemberId ?? '')) {
+      throw new Error('The card provider changed during setup verification.')
+    }
     const setupIntent = expanded.setup_intent
     const setupIntentCustomerId = typeof setupIntent?.customer === 'string'
       ? setupIntent.customer
@@ -573,10 +586,16 @@ export async function completePaymentMethodSetupSession(pool, {
       )
     }
 
+    if (expanded.metadata?.cardProviderMemberId && !await cardProviderSetupIsCurrent(db, {
+      sessionId, accountId, memberId: Number(expanded.metadata.cardProviderMemberId),
+    })) return { accountId, customerId: expectedCustomerId, paymentMethodId: String(paymentMethodId) }
     await stripe.customers.update(expectedCustomerId, {
       invoice_settings: { default_payment_method: String(paymentMethodId) },
     })
     await saveStripeCustomerProjection(db, { accountId, customerId: expectedCustomerId, paymentMethod })
+    if (expanded.metadata?.cardProviderMemberId) await promoteCardProvider(db, {
+      sessionId, accountId, memberId: Number(expanded.metadata.cardProviderMemberId),
+    })
     return {
       accountId,
       customerId: expectedCustomerId,

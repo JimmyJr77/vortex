@@ -15,6 +15,8 @@ import { loadLeadTrialBooking, bookLeadTrialForStaff } from './leadTrialBooking.
 import { listClasses,classDetail,memberDetail } from './reads.js'
 import { schedulingScopeMiddleware } from './scope.js'
 import { listFamilies, loadFamilyWorkspace } from './familyWorkspace.js'
+import { familyRequests, prepareFamilyRequest, sendFamilyRequest, enrollmentFamily } from './familyEnrollmentRequests.js'
+import { updateAdminCustomerBillingAccount } from '../billing/customerBillingAdminOperations.js'
 import { loadEnrollmentTrend } from './enrollmentTrend.js'
 import { loadLeadConversionTrend } from './leadConversionTrend.js'
 import { saveMarketingSpend } from './marketingSpend.js'
@@ -92,6 +94,17 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.get(`${base}/billing-dashboard`,allow('billing.view'),handler(req=>summary(req, 'billing', [], () => loadBillingDashboard(pool,facility(req)))))
   app.get(`${base}/families`,allow('members.view'),handler(req=>listFamilies(pool,facility(req),req.query)))
   app.get(`${base}/families/:id/workspace`,allow('members.view'),handler(req=>workspace(req,{familyId:req.params.id})))
+  app.get(`${base}/families/:id/enrollment-requests`,allow('members.view'),handler(req=>familyRequests(pool,facility(req),req.params.id)))
+  app.post(`${base}/families/:id/enrollment-requests`,allow(['members.edit','scheduling.manage']),handler(req=>prepareFamilyRequest(pool,{
+    facilityId:facility(req),familyId:req.params.id,actorUserId:req.canonicalAccess.userId,selection:req.body?.selection })))
+  app.post(`${base}/families/:id/enrollment-requests/:requestId/send`,allow(['members.edit','scheduling.manage']),handler(req=>sendFamilyRequest(pool,{
+    facilityId:facility(req),familyId:req.params.id,requestId:req.params.requestId,recipientMemberId:req.body?.recipientMemberId,revision:req.body?.revision })))
+  app.put(`${base}/families/:id/payer`,allow('family_billing.manage'),handler(async req=>{
+    const data = await enrollmentFamily(pool,req.params.id,facility(req),id(req.body?.payerMemberId))
+    const parent = data.people.find(p=>p.id===Number(req.body.payerMemberId))
+    return updateAdminCustomerBillingAccount(pool,{familyId:req.params.id,facilityId:facility(req),actorUserId:req.canonicalAccess.userId,
+      input:{payerMemberId:parent.id,billingEmail:parent.email,billingPhone:parent.phone}})
+  }))
   app.get(`${base}/families/:id/history`,allow('members.view'),handler(req=>workspace(req,{familyId:req.params.id,historyCursor:req.query.cursor || null})))
   app.get(`${base}/families/:id/notes`,allow('members.view'),handler(req=>familyNotes(pool,facility(req),req.params.id)))
   app.get(`${base}/members/:id/workspace`,allow('members.view'),handler(req=>workspace(req,{memberId:req.params.id})))

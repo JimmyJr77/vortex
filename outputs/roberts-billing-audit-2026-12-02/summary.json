@@ -1,0 +1,43 @@
+{
+  "accountId": 10903,
+  "family": "Roberts Family",
+  "athlete": "Lael Roberts",
+  "capturedAt": "2026-12-02T05:20:36.406Z",
+  "productionChangesMade": false,
+  "databaseReadOnly": "on",
+  "verifiedPaymentsCents": 57376,
+  "verifiedRefundsCents": 6376,
+  "balanceThroughNovemberCents": -10500,
+  "novemberReportIncorrectlyShowsCents": 37313,
+  "omittedCredits": [
+    {
+      "chargeId": 734,
+      "amountCents": 9563,
+      "type": "enrollment_cancellation_credit"
+    },
+    {
+      "chargeId": 589,
+      "amountCents": 25500,
+      "type": "manual_account_credit"
+    },
+    {
+      "chargeId": 735,
+      "amountCents": 12750,
+      "type": "manual_account_credit"
+    }
+  ],
+  "decemberPostedTuitionCents": 25500,
+  "decemberActiveMonthlyRateCents": 15000,
+  "currentLedgerBalanceCents": 15000,
+  "expectedDecemberNetIfCurrentRateAndExistingCreditAreHonoredCents": 4500,
+  "decemberUnresolvedIssues": [
+    "Cancelled subscription 31 still has provisional charge 629 for 12750 cents.",
+    "Active subscription 30 provisional charge 628 is 12750 cents versus the current 15000-cent monthly rate.",
+    "Active monthly subscription 30 next_bill_date is null; production alerts flag billing turnover/collection as blocked."
+  ],
+  "reportDefects": [
+    "Query omits enrollment_cancellation_credit when netting a linked charge.",
+    "Query counts charge allocations without netting unallocated household account credits."
+  ],
+  "stripePaginationComplete": true
+}

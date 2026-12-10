@@ -29,6 +29,8 @@ import { publicAppUrl } from '../email/publicAppUrl.js'
 import { API_BUILD_ID } from '../buildInfo.js'
 import { loadPortalConfig, savePortalConfig } from './portalSettings.js'
 import { missingRequiredWaiverIds } from './waiverCompletion.js'
+import { handler as familyRequestHandler } from '../newAdmin/common.js'
+import { familyRequests, loadMemberFamilyRequest, reviewFamilyRequest, familyRequestCheckout } from '../newAdmin/familyEnrollmentRequests.js'
 import { checkoutDropIn, confirmPaidDropIns, notifyPaidDropIns } from '../scheduling/dropInCheckout.js'
 import {
   stripeEnabled as isStripeEnabled,
@@ -2302,7 +2304,8 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
     const updated = await pool.query(
       `
         UPDATE family_billing_account
-        SET payer_member_id = $2,
+        SET payer_revision = payer_revision + CASE WHEN payer_member_id IS DISTINCT FROM $2::bigint THEN 1 ELSE 0 END,
+            payer_member_id = $2,
             billing_email = $3,
             billing_phone = $4,
             billing_street = $5,
@@ -3419,6 +3422,7 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
     try {
       const session = await createPaymentMethodSetupSession(pool, {
         account,
+        cardProviderMemberId: memberId,
         returnUrl: `${publicAppUrl()}/?billing=portal-return`,
       })
       if (!session?.url) throw new Error('Stripe did not return a portal URL.')
@@ -4706,6 +4710,50 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
     }
   })
 
+  const requestContext = req => ({ facilityId: req.platformAuth.user.facility_id,
+    memberId: linkedPlatformMemberId(req.platformAuth), requestId: req.params.requestId })
+  app.get('/api/members/enrollment-requests', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(async req => {
+    const ctx = requestContext(req)
+    const familyId = await resolveActiveMemberBillingFamilyId(pool, ctx)
+    if (!familyId) return []
+    const data = await familyRequests(pool, ctx.facilityId, familyId)
+    if (!data.people.some(p => p.id === ctx.memberId && p.is_adult)) return []
+    return data.requests.filter(r => r.status !== 'draft').map(r => ({ id: Number(r.id), status: r.status }))
+  }))
+  app.get('/api/members/enrollment-requests/:requestId', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(req => loadMemberFamilyRequest(pool, requestContext(req))))
+  app.put('/api/members/enrollment-requests/:requestId', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(req => reviewFamilyRequest(pool, requestContext(req), req.body)))
+  app.post('/api/members/enrollment-requests/:requestId/checkout', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(req => familyRequestCheckout(pool, requestContext(req))))
+  app.post('/api/members/enrollment-requests/:requestId/payment-method', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(async req => {
+    if (!isStripeEnabled()) throw Object.assign(new Error('Online card setup is unavailable.'), { statusCode: 503 })
+    const ctx = requestContext(req)
+    const data = await loadMemberFamilyRequest(pool, ctx)
+    const account = await ensureCustomerBillingAccount(pool, data.request.family_id, ctx.facilityId)
+    const session = await createPaymentMethodSetupSession(pool, { account, cardProviderMemberId: ctx.memberId,
+      returnUrl: `${publicAppUrl()}/?login=1&enrollmentRequest=${data.request.id}&cardSetup=returned&session_id={CHECKOUT_SESSION_ID}` })
+    if (!session?.url) throw new Error('Unable to open card setup.')
+    return { url: session.url }
+  }))
+  app.post('/api/members/enrollment-requests/:requestId/confirm-card', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(async req => {
+    const ctx = requestContext(req)
+    const data = await loadMemberFamilyRequest(pool, ctx)
+    const stripe = await getStripeClient()
+    const session = await stripe.checkout.sessions.retrieve(String(req.body?.sessionId || ''))
+    const account = await ensureCustomerBillingAccount(pool, data.request.family_id, ctx.facilityId)
+    if (Number(session.metadata?.familyBillingAccountId) !== Number(account.id) || Number(session.metadata?.cardProviderMemberId) !== ctx.memberId) throw Object.assign(new Error('Card setup does not belong to this parent.'), { statusCode: 403 })
+    return completePaymentMethodSetupSession(pool, { session, stripe })
+  }))
+  app.post('/api/members/enrollment-requests/:requestId/remind-adults', ...memberPortalAuthMiddleware(pool, jwtSecret), familyRequestHandler(async req => {
+    const data = await loadMemberFamilyRequest(pool, requestContext(req))
+    if (!data.canReview) throw Object.assign(new Error('Only the invited parent can send release reminders.'), { statusCode: 403 })
+    let sent = 0
+    for (const adult of data.people.filter(p => p.is_adult && p.id !== data.viewerMemberId && data.waivers.some(w => Number(w.member_id) === p.id && w.is_required && !w.acceptance_id))) {
+      if (!adult.email || !adult.app_user_id) throw Object.assign(new Error('An adult family member needs an email and Member Portal login. Contact staff to complete their account setup.'), { statusCode: 400 })
+      const result = await sendEmail({ to: adult.email, subject: 'Complete your Vortex enrollment releases', text: `Please sign in to complete your own outstanding family enrollment releases: ${publicAppUrl()}/?login=1&enrollmentRequest=${data.request.id}` })
+      if (result?.sent === false) throw Object.assign(new Error('A release reminder could not be delivered. Please try again.'), { statusCode: 502 })
+      sent++
+    }
+    return { sent }
+  }))
   app.get('/api/members/waivers', ...memberPortalAuthMiddleware(pool, jwtSecret), async (req, res) => {
     const memberId = linkedPlatformMemberId(req.platformAuth)
     const result = await pool.query(
