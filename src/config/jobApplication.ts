@@ -5,8 +5,8 @@ export const JOB_RESUME_MAX_BYTES = 5 * 1024 * 1024
 export const JOB_RESUME_ACCEPT = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
 export const JOB_ROLES = [
+  { value: 'gymnastics', label: 'Gymnastics & Tumbling Coach' },
   { value: 'gymnastics_director', label: 'Gymnastics Program Director / Head Coach' },
-  { value: 'gymnastics', label: 'Tumbling / gymnastics' },
   { value: 'youth_fitness', label: 'Youth fitness' },
   { value: 'both', label: 'Both' },
 ] as const
