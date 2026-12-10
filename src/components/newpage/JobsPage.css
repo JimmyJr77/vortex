@@ -77,7 +77,27 @@
   padding-block: clamp(30px, 5vw, 60px);
   border-bottom: 1px solid var(--np-line);
   line-height: 1.7;
+  scroll-margin-top: 110px;
 }
+
+.np-jobs-page .np-jobs-openings-nav {
+  display: grid;
+  gap: 16px;
+  max-width: 1000px;
+  padding-top: 32px;
+}
+
+.np-jobs-openings-nav a {
+  display: grid;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--np-line);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.np-jobs-openings-nav a:hover { background: var(--np-paper); }
+.np-jobs-openings-nav span { color: var(--np-muted); }
 
 .np-jobs-opening h2 {
   font-size: clamp(27px, 4vw, 40px);
@@ -337,6 +357,7 @@
 }
 
 @media (min-width: 761px) {
+  .np-jobs-openings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .np-jobs-hero-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

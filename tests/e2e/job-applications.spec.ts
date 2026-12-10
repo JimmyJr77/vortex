@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { JOB_DISCIPLINES } from '../../src/config/jobApplication'
+import { DIRECTOR_OPENINGS } from '../../src/config/gymnasticsDirectorOpenings'
 
 test('a coaching application can be retried, reviewed in Admin, and moved into review', async ({ page }) => {
   const resumeBytes = Buffer.from('%PDF-1.4\nSynthetic coaching resume\n%%EOF')
@@ -46,11 +47,24 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect(page).toHaveURL('/jobs')
   await expect(page.getByRole('heading', { name: 'Coaching jobs at Vortex Athletics' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Gymnastics Program Director / Head Coach' })).toBeVisible()
-  await expect(page.getByText(/Monday–Friday, 2–9 p.m./)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'https://vortexathletics.com/jobs', exact: true })).toHaveAttribute('href', 'https://vortexathletics.com/jobs')
+  for (const opening of DIRECTOR_OPENINGS) {
+    const posting = page.getByRole('region', { name: opening.title, exact: true })
+    await expect(posting.getByRole('heading', { name: opening.title, exact: true })).toBeVisible()
+    await expect(posting.getByText(`${opening.salary} annually`, { exact: true })).toBeVisible()
+    await expect(posting.getByText(/Monday–Friday, 2–9 p.m./)).toBeVisible()
+    await expect(posting.getByText(/Earned sick and safe leave is provided as required by Maryland law/)).toBeVisible()
+    await expect(posting.getByRole('link', { name: 'https://vortexathletics.com/jobs', exact: true })).toHaveAttribute('href', 'https://vortexathletics.com/jobs')
+  }
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+  await page.getByRole('link', { name: 'Apply for the experienced director role', exact: true }).click()
+  await expect(page.getByLabel('Which director opening are you applying for?')).toHaveValue('experienced')
+  await page.getByLabel('Which coaching role are you looking for?').selectOption('both')
+  await expect(page.getByLabel('Which director opening are you applying for?')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Apply for the developing director role', exact: true }).click()
+  await expect(page.getByLabel('Which coaching role are you looking for?')).toHaveValue('gymnastics_director')
+  await expect(page.getByLabel('Which director opening are you applying for?')).toHaveValue('developing')
 
   await page.getByLabel('First name', { exact: true }).fill('Jordan')
   await page.getByLabel('Last name', { exact: true }).fill('Rivera')
@@ -70,6 +84,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByRole('checkbox', { name: 'Certified Personal Trainer (CPT)', exact: true }).check()
   await page.getByLabel('Other certifications').fill('Youth coaching certificate from my recreation league')
   await page.getByLabel('Upload your résumé').setInputFiles({ name: 'coaching-resume.pdf', mimeType: 'application/pdf', buffer: resumeBytes })
+  await page.getByLabel('Anything else you’d like us to know?').fill('Ready to help build the program.')
 
   const submit = page.getByRole('button', { name: 'Submit application', exact: true })
   await submit.click()
@@ -83,6 +98,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
     certificationKeys: ['cpr_aed', 'personal_trainer'], certifications: 'Youth coaching certificate from my recreation league',
     ratings: { tumbling: 5, dance: 1, beam: 3, parallelBars: 3, unevenBars: 3, pommelHorse: 3, parkour: 3, ninja: 3 },
     resumeFile: { name: 'coaching-resume.pdf', contentBase64: resumeBytes.toString('base64') },
+    additionalInfo: 'Applied for: Developing Program Director / Head Coach ($50,000–$65,000).\n\nReady to help build the program.',
   })
   expect(Object.keys(submissions[0].ratings as object)).toHaveLength(18)
   expect(submissions[1]).toEqual(submissions[0])
@@ -104,6 +120,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await expect(review.getByText('5 / 5', { exact: true })).toBeVisible()
   await expect(review.getByText('Pommel Horse', { exact: true })).toBeVisible()
   await expect(review.getByText('Ninja', { exact: true })).toBeVisible()
+  await expect(review.getByText(/Applied for: Developing Program Director \/ Head Coach/)).toBeVisible()
   const downloadEvent = page.waitForEvent('download')
   await review.getByRole('button', { name: 'Download résumé', exact: true }).click()
   const download = await downloadEvent

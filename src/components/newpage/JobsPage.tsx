@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowDown, ArrowRight, Check } from 'lucide-react'
 import { BUSINESS_FACILITY_PHOTO, BUSINESS_NAP } from '../../config/contact'
+import { DIRECTOR_BENEFITS, DIRECTOR_OPENINGS, DIRECTOR_PROGRAM_DESCRIPTION, DIRECTOR_SCHEDULE } from '../../config/gymnasticsDirectorOpenings'
 import {
   JOB_APPLICATION_URL,
   JOB_AGE_GROUPS,
@@ -29,6 +30,8 @@ function readResume(file: File): Promise<{ name: string; contentBase64: string }
 }
 
 export default function JobsPage() {
+  const [role, setRole] = useState('')
+  const [directorOpening, setDirectorOpening] = useState('')
   const [coachingExperience, setCoachingExperience] = useState('')
   const [status, setStatus] = useState<'idle' | 'sending' | 'success'>('idle')
   const [error, setError] = useState('')
@@ -36,6 +39,10 @@ export default function JobsPage() {
   const submission = useRef<{ requestId: string; details: string } | null>(null)
   const errorRef = useRef<HTMLParagraphElement>(null)
   const successRef = useRef<HTMLHeadingElement>(null)
+  const selectedOpening = role === 'gymnastics_director'
+    ? DIRECTOR_OPENINGS.find(opening => opening.value === directorOpening) : undefined
+  const openingNote = selectedOpening ? `Applied for: ${selectedOpening.shortTitle} (${selectedOpening.salary}).` : ''
+  const additionalInfoLimit = 1500 - (openingNote ? openingNote.length + 2 : 0)
 
   useEffect(() => () => {
     activeRequest.current?.abort()
@@ -83,6 +90,15 @@ export default function JobsPage() {
       setError('Select the ages you’ve coached and describe the types of training you led.')
       return
     }
+    if (role === 'gymnastics_director' && !selectedOpening) {
+      setError('Select the director opening you’re applying for.')
+      return
+    }
+    const additionalInfo = getText(data, 'additionalInfo')
+    if (additionalInfo.length > additionalInfoLimit) {
+      setError(`Keep your additional information to ${additionalInfoLimit} characters or fewer.`)
+      return
+    }
 
     const payload = {
       firstName,
@@ -101,7 +117,7 @@ export default function JobsPage() {
       certificationKeys: data.getAll('certificationKey').map(String),
       certifications: getText(data, 'certifications') || undefined,
       resumeUrl: getText(data, 'resumeUrl') || undefined,
-      additionalInfo: getText(data, 'additionalInfo') || undefined,
+      additionalInfo: [openingNote, additionalInfo].filter(Boolean).join('\n\n') || undefined,
     }
     const controller = new AbortController()
     activeRequest.current = controller
@@ -168,29 +184,35 @@ export default function JobsPage() {
         </div>
       </section>
 
-      <section className="np-container np-jobs-opening" aria-labelledby="np-jobs-director-heading">
+      <nav className="np-container np-jobs-openings-nav" aria-label="Director openings">
+        {DIRECTOR_OPENINGS.map(opening => <a key={opening.value} href={`#${opening.value}-director`}>
+          <strong>{opening.shortTitle}</strong><span>{opening.salary} annually</span>
+        </a>)}
+      </nav>
+
+      {DIRECTOR_OPENINGS.map(opening => <section key={opening.value} id={`${opening.value}-director`} className="np-container np-jobs-opening" aria-labelledby={`np-jobs-${opening.value}-heading`}>
         <p className="np-eyebrow">Now hiring · Full-time · In person</p>
-        <h2 id="np-jobs-director-heading">Gymnastics Program Director / Head Coach</h2>
-        <p><strong>$60,000–$75,000 annually</strong>, depending on experience and readiness for the role.</p>
+        <h2 id={`np-jobs-${opening.value}-heading`}>{opening.title}</h2>
+        <p><strong>{opening.salary} annually</strong>, depending on {opening.salaryBasis}.</p>
         <p>{BUSINESS_NAP.streetAddress}, {BUSINESS_NAP.addressLocality}, {BUSINESS_NAP.addressRegion} {BUSINESS_NAP.postalCode}</p>
-        <p><strong>Initial expected hours:</strong> Monday–Friday, 2–9 p.m.; Saturday, 8 a.m.–noon (39 scheduled hours per week). As the program and coaching staff grow, the days and hours will become more flexible.</p>
-        <p>Bring your energy, positive coaching style, and love of working with kids to a growing program. Working alongside the owner, you’ll help lead the program, develop athletes, and mentor our coaches. Former collegiate gymnasts with experience coaching children are encouraged to apply.</p>
-        <p>Our boys’ and girls’ beginner and developmental programs serve children through approximately age 14, with a focus on tumbling, children’s bars, beam, and rings.</p>
-        <h3>What you’ll do</h3>
-        <ul>
-          <li>Run the gymnastics team: plan practices, set goals, develop athletes, and communicate team expectations.</li>
-          <li>Write curriculum, lesson plans, and skill progressions using our available equipment.</li>
-          <li>Coach classes, evaluate athletes, track progress, and guide class and team placements.</li>
-          <li>Communicate with parents about athlete progress, goals, questions, and concerns.</li>
-          <li>Mentor coaches through demonstrations, feedback, and staff training.</li>
-          <li>Share program leadership with the owner on quality, scheduling, staffing needs, and growth.</li>
-        </ul>
+        <p><strong>Initial expected on-site hours:</strong> {DIRECTOR_SCHEDULE}</p>
+        <h3>{opening.heading}</h3>
+        {opening.description.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
+        <p>{DIRECTOR_PROGRAM_DESCRIPTION}</p>
+        <h3>{opening.responsibilitiesHeading}</h3>
+        <ul>{opening.responsibilities.map(responsibility => <li key={responsibility}>{responsibility}</li>)}</ul>
         <h3>What you bring</h3>
-        <p>A strong gymnastics background; experience coaching children and team athletes; knowledge of skill progressions, spotting, and equipment use; clear communication; dependability; and the initiative to grow as a leader.</p>
-        <p>There is opportunity for professional development, expanded leadership responsibility, and salary growth as the program grows. We’re interviewing immediately and seeking someone who can start within three weeks.</p>
-        <a className="np-button" href="#job-application">Apply online <ArrowDown size={17} aria-hidden="true" /></a>
+        <ul>{opening.qualifications.map(qualification => <li key={qualification}>{qualification}</li>)}</ul>
+        <p>{opening.growth}</p>
+        <p><strong>Benefits and other compensation:</strong> {DIRECTOR_BENEFITS}</p>
+        <p>We’re interviewing immediately and seeking someone who can start within three weeks.</p>
+        <p>{opening.applicationDetails}</p>
+        <a className="np-button" href="#job-application" onClick={() => {
+          setRole('gymnastics_director')
+          setDirectorOpening(opening.value)
+        }}>Apply for {opening.value === 'developing' ? 'the developing director role' : 'the experienced director role'} <ArrowDown size={17} aria-hidden="true" /></a>
         <p className="np-jobs-address">Application address: <a href={JOB_APPLICATION_URL}>{JOB_APPLICATION_URL}</a></p>
-      </section>
+      </section>)}
 
       <section id="job-application" className="np-container np-jobs-application" aria-labelledby="np-jobs-application-heading">
         {status === 'success' ? (
@@ -227,11 +249,17 @@ export default function JobsPage() {
                   <legend>Role and availability</legend>
                   <div className="np-jobs-grid">
                     <label className="np-jobs-field">Which coaching role are you looking for?
-                      <select name="role" defaultValue="" required>
+                      <select name="role" value={role} onChange={event => setRole(event.target.value)} required>
                         <option value="" disabled>Select a role</option>
                         {JOB_ROLES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                       </select>
                     </label>
+                    {role === 'gymnastics_director' ? <label className="np-jobs-field">Which director opening are you applying for?
+                      <select name="directorOpening" value={directorOpening} onChange={event => setDirectorOpening(event.target.value)} required>
+                        <option value="" disabled>Select an opening</option>
+                        {DIRECTOR_OPENINGS.map(opening => <option key={opening.value} value={opening.value}>{opening.shortTitle} ({opening.salary})</option>)}
+                      </select>
+                    </label> : null}
                     <label className="np-jobs-field">Employment preference <span>(optional)</span>
                       <select name="employmentType" defaultValue="">
                         <option value="">Select a preference</option>
@@ -341,7 +369,7 @@ export default function JobsPage() {
                       <input name="resumeUrl" type="url" maxLength={2048} placeholder="https://" />
                     </label>
                     <label className="np-jobs-field np-jobs-wide">Anything else you’d like us to know? <span>(optional)</span>
-                      <textarea name="additionalInfo" rows={3} maxLength={1500} />
+                      <textarea name="additionalInfo" rows={3} maxLength={additionalInfoLimit} />
                     </label>
                   </div>
                 </fieldset>

@@ -80,7 +80,7 @@ export const HUB_ROUTES: HubRouteSeo[] = [
     path: '/jobs',
     title: 'Coaching Jobs in Bowie, MD | Vortex Athletics',
     description:
-      'Apply for Gymnastics Program Director / Head Coach in Bowie, MD, at $60,000–$75,000, or other coaching roles. Upload your résumé and share your experience.',
+      'Explore developing ($50,000–$65,000) and experienced ($60,000–$75,000) Gymnastics Program Director roles in Bowie, MD. Apply online and upload your résumé.',
   },
   { path: guideIndex.path, title: guideIndex.title, description: guideIndex.description },
   {
