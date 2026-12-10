@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { JOB_DISCIPLINES } from '../../src/config/jobApplication'
+import { JOB_DISCIPLINES, JOB_EXPERIENCE_SCALE } from '../../src/config/jobApplication'
 import { DIRECTOR_OPENINGS } from '../../src/config/gymnasticsDirectorOpenings'
 
-test('a coaching application can be retried, reviewed in Admin, and moved into review', async ({ page }) => {
+test('a coaching application can be retried, reviewed in Admin, and moved into review', async ({ page }, testInfo) => {
   const resumeBytes = Buffer.from('%PDF-1.4\nSynthetic coaching resume\n%%EOF')
   const submissions: Record<string, unknown>[] = []
   let application: Record<string, unknown> | null = null
@@ -47,9 +47,15 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Jobs', exact: true }).click()
   await expect(page).toHaveURL('/jobs')
   await expect(page.getByRole('heading', { name: 'Coaching jobs at Vortex Athletics' })).toBeVisible()
+  await expect(page.getByText('Select position below for more details.', { exact: true })).toBeVisible()
+  await expect(page.locator('.np-jobs-position-toggle[aria-expanded="true"]')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^Apply for/ })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('jobs-collapsed.png'), fullPage: false })
   for (const opening of DIRECTOR_OPENINGS) {
     const posting = page.getByRole('region', { name: opening.title, exact: true })
     await expect(posting.getByRole('heading', { name: opening.title, exact: true })).toBeVisible()
+    await posting.getByRole('button', { name: opening.title, exact: true }).click()
+    await expect(page.locator('.np-jobs-position-toggle[aria-expanded="true"]')).toHaveCount(1)
     await expect(posting.getByText(`${opening.salary} annually`, { exact: true })).toBeVisible()
     await expect(posting.getByText(/Monday–Friday, 2–9 p.m./)).toBeVisible()
     await expect(posting.getByText(/Earned sick and safe leave is provided as required by Maryland law/)).toBeVisible()
@@ -57,19 +63,34 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   }
   const coachPosting = page.getByRole('region', { name: 'Gymnastics & Tumbling Coach', exact: true })
   await expect(coachPosting.getByRole('heading', { name: 'Gymnastics & Tumbling Coach', exact: true })).toBeVisible()
+  await expect(coachPosting.getByText(/FULL-TIME & FLEXIBLE HOURS available/)).toBeVisible()
+  const coachToggle = coachPosting.getByRole('button', { name: 'Gymnastics & Tumbling Coach', exact: true })
+  await coachToggle.click()
+  await expect(page.locator('.np-jobs-position-toggle[aria-expanded="true"]')).toHaveCount(1)
+  await expect(page.getByRole('link', { name: 'Apply for the experienced director role', exact: true })).toHaveCount(0)
   await expect(coachPosting.getByText('$18–$25 per hour', { exact: true })).toBeVisible()
-  await expect(coachPosting.getByText(/Flexible hours are available/)).toBeVisible()
+  await expect(coachPosting.getByText(/Schedule: Full-time & flexible hours available/)).toBeVisible()
   await expect(coachPosting.getByText(/College athletes with gymnastics or tumbling experience/)).toBeVisible()
+  await expect(page.getByText('No additional benefits or bonuses are offered.', { exact: false })).toHaveCount(0)
+  await coachToggle.click()
+  await expect(page.locator('.np-jobs-position-toggle[aria-expanded="true"]')).toHaveCount(0)
+  await coachToggle.press('Enter')
+  await expect(coachToggle).toHaveAttribute('aria-expanded', 'true')
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await coachToggle.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('jobs-mobile-expanded.png'), fullPage: false })
 
+  await page.getByRole('button', { name: DIRECTOR_OPENINGS[1].title, exact: true }).click()
   await page.getByRole('link', { name: 'Apply for the experienced director role', exact: true }).click()
   await expect(page.getByLabel('Which director opening are you applying for?')).toHaveValue('experienced')
+  await coachToggle.click()
   await page.getByRole('link', { name: 'Apply for a gymnastics and tumbling coach role', exact: true }).click()
   await expect(page.getByLabel('Which coaching role are you looking for?')).toHaveValue('gymnastics')
   await expect(page.getByLabel('Which director opening are you applying for?')).toHaveCount(0)
   await page.getByLabel('Which coaching role are you looking for?').selectOption('both')
   await expect(page.getByLabel('Which director opening are you applying for?')).toHaveCount(0)
+  await page.getByRole('button', { name: DIRECTOR_OPENINGS[0].title, exact: true }).click()
   await page.getByRole('link', { name: 'Apply for the developing director role', exact: true }).click()
   await expect(page.getByLabel('Which coaching role are you looking for?')).toHaveValue('gymnastics_director')
   await expect(page.getByLabel('Which director opening are you applying for?')).toHaveValue('developing')
@@ -81,16 +102,24 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByLabel('Which coaching role are you looking for?').selectOption('gymnastics_director')
   await page.getByLabel('What days and times can you work?').fill('Weekdays after 4 p.m. and Saturday mornings')
   await page.getByRole('group', { name: 'Have you coached or trained children?' }).getByRole('radio', { name: 'Yes' }).check()
+  const duration = page.getByLabel('How long have you coached or trained children?')
+  await expect(duration.locator('option')).toHaveText(['Select length of time', '<6mo', '>6mo', '1+ years', '2+ years', '3+ years', '4+ years', '5–10 years', '10+ years'])
+  await duration.selectOption('2+ years')
   await page.getByRole('checkbox', { name: '8–11', exact: true }).check()
   await page.getByLabel('What types of training did you lead with children?').fill('Beginner tumbling and youth strength sessions')
   await expect(page.getByRole('group', { name: /artistic gymnastics/i })).toHaveCount(0)
+  for (const rating of JOB_EXPERIENCE_SCALE) {
+    await expect(page.locator('#np-jobs-rating-scale').getByText(`${rating.value} = ${rating.description}`, { exact: true })).toBeVisible()
+  }
   for (const { value, label } of JOB_DISCIPLINES) {
-    const score = value === 'tumbling' ? '5, expert level' : value === 'dance' ? '1, no experience' : '3'
-    await page.getByRole('group', { name: label, exact: true }).getByRole('radio', { name: score, exact: true }).check()
+    const score = value === 'tumbling' ? 5 : value === 'dance' ? 1 : 3
+    await page.getByRole('group', { name: label, exact: true }).getByRole('radio', { name: new RegExp(`^${score}, `) }).check()
   }
   await page.getByRole('checkbox', { name: 'CPR/AED', exact: true }).check()
   await page.getByRole('checkbox', { name: 'Certified Personal Trainer (CPT)', exact: true }).check()
   await page.getByLabel('Other certifications').fill('Youth coaching certificate from my recreation league')
+  expect(await page.locator('[name="resumeFile"], [name="resumeUrl"], [name="workExperience"]').evaluateAll(fields => fields.map(field => field.getAttribute('name'))))
+    .toEqual(['resumeFile', 'resumeUrl', 'workExperience'])
   await page.getByLabel('Upload your résumé').setInputFiles({ name: 'coaching-resume.pdf', mimeType: 'application/pdf', buffer: resumeBytes })
   await page.getByLabel('Anything else you’d like us to know?').fill('Ready to help build the program.')
 
@@ -102,7 +131,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   expect(submissions).toHaveLength(2)
   expect(submissions[0]).toMatchObject({
     firstName: 'Jordan', lastName: 'Rivera', role: 'gymnastics_director', coachedChildren: true, ageGroups: ['8_11'],
-    youthCoachingDetails: 'Beginner tumbling and youth strength sessions',
+    youthCoachingDetails: 'Coaching experience duration: 2+ years.\n\nBeginner tumbling and youth strength sessions',
     certificationKeys: ['cpr_aed', 'personal_trainer'], certifications: 'Youth coaching certificate from my recreation league',
     ratings: { tumbling: 5, dance: 1, beam: 3, parallelBars: 3, unevenBars: 3, pommelHorse: 3, parkour: 3, ninja: 3 },
     resumeFile: { name: 'coaching-resume.pdf', contentBase64: resumeBytes.toString('base64') },
@@ -122,6 +151,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Job applications', exact: true }).click()
   await page.getByRole('button', { name: 'Review Jordan Rivera', exact: true }).click()
   const review = page.getByRole('dialog', { name: 'Jordan Rivera' })
+  await expect(review.getByText(/Coaching experience duration: 2\+ years/)).toBeVisible()
   await expect(review.getByText('Beginner tumbling and youth strength sessions')).toBeVisible()
   await expect(review.getByText('CPR/AED', { exact: true })).toBeVisible()
   await expect(review.getByText('Youth coaching certificate from my recreation league')).toBeVisible()

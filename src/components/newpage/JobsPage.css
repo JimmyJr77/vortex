@@ -74,33 +74,41 @@
 
 .np-jobs-page .np-jobs-opening {
   max-width: 1000px;
-  padding-block: clamp(30px, 5vw, 60px);
+  padding-block: 24px;
   border-bottom: 1px solid var(--np-line);
   line-height: 1.7;
   scroll-margin-top: 110px;
 }
 
-.np-jobs-page .np-jobs-openings-nav {
-  display: grid;
-  gap: 16px;
+.np-jobs-page .np-jobs-openings-intro {
   max-width: 1000px;
   padding-top: 32px;
 }
 
-.np-jobs-openings-nav a {
-  display: grid;
-  gap: 8px;
-  padding: 20px;
-  border: 1px solid var(--np-line);
-  border-radius: 6px;
-  text-decoration: none;
+.np-jobs-position-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  gap: 24px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.np-jobs-openings-nav a:hover { background: var(--np-paper); }
-.np-jobs-openings-nav span { color: var(--np-muted); }
+.np-jobs-position-toggle:hover { color: var(--np-red); }
+.np-jobs-position-toggle svg { flex-shrink: 0; }
+.np-jobs-position-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.np-jobs-opening .np-jobs-position-meta { margin: 8px 0 0; color: var(--np-muted); font-size: 15px; }
 
 .np-jobs-opening h2 {
-  font-size: clamp(27px, 4vw, 40px);
+  margin: 0;
+  font-size: clamp(23px, 3vw, 32px);
   line-height: 1.2;
   letter-spacing: -.035em;
 }
@@ -245,6 +253,14 @@
   font-size: 14px;
 }
 
+.np-jobs-scale {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+  line-height: 1.6;
+}
+
 .np-jobs-rating-options {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -357,7 +373,6 @@
 }
 
 @media (min-width: 761px) {
-  .np-jobs-openings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .np-jobs-hero-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -372,8 +387,4 @@
   .np-jobs-wide {
     grid-column: 1 / -1;
   }
-}
-
-@media (min-width: 1000px) {
-  .np-jobs-openings-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

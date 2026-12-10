@@ -19,6 +19,16 @@ export const JOB_AGE_GROUPS = [
   { value: '16_17', label: '16–17' },
 ] as const
 
+export const JOB_COACHING_DURATIONS = ['<6mo', '>6mo', '1+ years', '2+ years', '3+ years', '4+ years', '5–10 years', '10+ years'] as const
+
+export const JOB_EXPERIENCE_SCALE = [
+  { value: 1, description: 'No experience or only passing familiarity' },
+  { value: 2, description: 'Base proficiency only' },
+  { value: 3, description: 'Proficiency with an ability to instruct kids in basic skills' },
+  { value: 4, description: 'Advanced practitioner or coach with an ability to instruct moderate difficulty skills with technical accuracy' },
+  { value: 5, description: 'Advanced practitioner or coach with an ability to instruct advanced skills with technical mastery' },
+] as const
+
 export const JOB_DISCIPLINES = [
   { value: 'plyometrics', label: 'Plyometrics' },
   { value: 'strengthTraining', label: 'Strength training' },
