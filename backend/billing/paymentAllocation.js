@@ -616,6 +616,14 @@ export async function repairEnrollmentBillingCoverage(pool, {
  * Replays all available settled household payments. Existing applications make
  * this idempotent, while the account advisory lock prevents webhook races.
  */
+export async function refreshCreditedChargeEntitlements(db, {accountId, updateEntitlements=true}) {
+  await refreshChargeStatuses(db, accountId)
+  if(updateEntitlements) {
+    await advancePaidThroughEnrollmentSubscriptions(db,accountId,'admin')
+    await activatePaidMemberships(db,accountId)
+  }
+}
+
 export async function allocateHouseholdPaymentsLocked(client, {
   accountId,
   actorType = 'system',

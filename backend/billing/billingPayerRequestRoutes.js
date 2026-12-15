@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit'
+import {applyExistingAccountCredit} from './existingAccountCredit.js'
 import { requireAdminFacilityScope } from './adminFacilityScope.js'
 import {
   previewBillingPayerRequest, sendBillingPayerRequest, authenticateBillingPayerRequest,
@@ -27,6 +28,10 @@ export function registerBillingPayerRequestRoutes(app,pool,{jwtSecret,requirePer
       ...scope(req),...req.body,actorUserId:req.platformAuth?.user?.id,requestKey:req.get('Idempotency-Key'),
       // Scope always comes from authenticated server context.
       ...scope(req),
+    },dependencies)))
+  app.post('/api/admin/customer-billing/families/:familyId/apply-existing-credit',
+    ...requirePermission(pool,jwtSecret,'billing.manage'),handle(req=>applyExistingAccountCredit(pool,{
+      ...req.body,...scope(req),actorUserId:req.platformAuth?.user?.id,requestKey:req.get('Idempotency-Key'),
     },dependencies)))
   const loginLimiter=rateLimit({windowMs:15*60*1000,max:20,standardHeaders:true,legacyHeaders:false,
     message:{success:false,message:'Too many temporary sign-in attempts. Try again in 15 minutes.'}})

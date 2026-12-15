@@ -25,7 +25,8 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
   let server: ReturnType<ReturnType<typeof express>['listen']> | undefined
   try {
     await installPayerRequestFixture(pool)
-    await pool.query("UPDATE billing_charge SET service_period_start=CASE WHEN id=1 THEN '2026-12-01'::date ELSE '2027-01-01'::date END")
+    await pool.query("INSERT INTO billing_charge(id,family_billing_account_id,source_type,description,amount_cents,charge_type) VALUES(100,1,'manual_account_credit','Assigned credit',-2000,'credit')")
+    await pool.query("UPDATE billing_charge SET service_period_start=CASE WHEN id=1 THEN '2026-12-01'::date ELSE '2027-01-01'::date END WHERE id IN(1,2)")
     const app = express()
     app.use(cors({ origin: true })); app.use(express.json())
     let email: { token: string; password: string; request: { id: number; login_identifier: string } } | undefined
@@ -35,7 +36,7 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
       : { id, customer: 'cus_payer_browser', currency: 'usd', amount_total: 20000, payment_status: paymentComplete ? 'paid' : 'unpaid', status: paymentComplete ? 'complete' : 'open' } } } }
     const dependencies = {
       stripe,
-      snapshotLoader: async () => ({ collectibleBalanceCents: 80000 }),
+      updateEntitlements: false,
       send: async (value: typeof email) => { email = value; return { sent: true } },
       createSetup: async (db: typeof pool, input: { billingPayerRequestId: number }) => {
         await db.query("UPDATE family_billing_account SET stripe_customer_id='cus_payer_browser' WHERE id=1")
@@ -62,6 +63,9 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     server = app.listen(0, '127.0.0.1')
     await new Promise<void>(resolve => server!.once('listening',resolve))
     const apiURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const credited = await request.post(`${apiURL}/api/admin/customer-billing/families/1/apply-existing-credit`, { headers: { Authorization: 'Bearer fictional-admin', 'Idempotency-Key': 'browser-apply-existing-credit' }, data: { creditId: 100, amountCents: 2000, selectedChargeIds: [1], actorUserId: 999, familyId: 999, facilityId: 999 } })
+    expect(credited.status()).toBe(200)
+    expect((await pool.query('SELECT created_by_user_id,family_billing_account_id FROM billing_credit_application_batch')).rows[0]).toEqual({ created_by_user_id: '1', family_billing_account_id: '1' })
     const preview = await request.get(`${apiURL}/api/admin/customer-billing/families/1/payer-request-preview`, { headers: { Authorization: 'Bearer fictional-admin' } })
     expect(preview.status()).toBe(200)
     const sent = await request.post(`${apiURL}/api/admin/customer-billing/families/1/payer-requests`, { headers: { Authorization: 'Bearer fictional-admin', 'Idempotency-Key': 'browser-payer-request' }, data: { ...(await preview.json()).data, selectedChargeIds: [1], amountCents: 20000, adminMessage: 'December only. Please pay this partial amount.' } })
@@ -77,6 +81,7 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     await expect(page.getByText('December only. Please pay this partial amount.', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Bills covered by this request' })).toBeVisible()
     await expect(page.getByText('Test Child · December 2026', { exact: true })).toBeVisible()
+    await expect(page.getByText('Existing account credit applied: $20.00', { exact: true })).toBeVisible()
     await expect(page.getByText('January tuition', { exact: true })).toHaveCount(0)
     await page.getByLabel('Permanent username').fill('browserparent')
     await page.getByLabel('New password', { exact: true }).fill('Browserparent!42')
@@ -114,7 +119,7 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     expect((await pool.query('SELECT profile_verified_at,card_verified_at,completed_at FROM billing_payer_request')).rows[0].completed_at).toBeTruthy()
     const parent = (await pool.query('SELECT username,must_change_password,profile_complete,app_user_id FROM member WHERE id=1')).rows[0]
     expect(parent.username).toBe('browserparent');expect(parent.must_change_password).toBe(false);expect(parent.profile_complete).toBe(true);expect(parent.app_user_id).toBeTruthy()
-    expect((await pool.query('SELECT SUM(amount_cents) FROM billing_charge')).rows[0].sum).toBe('80000')
+    expect((await pool.query('SELECT SUM(amount_cents) FROM billing_charge')).rows[0].sum).toBe('78000')
   } finally {
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()))
     await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end()

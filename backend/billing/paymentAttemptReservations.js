@@ -208,6 +208,7 @@ export async function loadBillingPaymentCandidates(pool, { accountId, targetChar
      )
      SELECT charge.id, charge.member_id, charge.description, charge.created_at,
             charge.service_period_start, charge.subscription_id,
+            COALESCE(credit_application.applied_cents,0)::int AS credit_applied_cents,
             (charge.charge_type='recurring' AND date_trunc('month', COALESCE(charge.service_period_start,
               (charge.created_at AT TIME ZONE 'UTC')::date))=billing_period.recurring_month) AS current_recurring,
             GREATEST(

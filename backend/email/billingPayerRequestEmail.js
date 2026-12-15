@@ -13,7 +13,7 @@ export async function sendBillingPayerRequestEmail({ request, token, password, p
   const instructions = 'Use the temporary login below to open this billing request. Choose your permanent username and a new password, verify your family information, then add a payment card and review and submit your payment. Your existing password keeps working until you complete this setup.'
   const terms = `Requested payment: ${amount}. You will see the current amount before paying. This temporary login expires ${expires} and only opens this billing request.`
   const message=String(request.admin_message||'')
-  const coverage=(request.charge_selection||[]).map(row=>`${new Date(`${row.billingMonth}-01T12:00:00Z`).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})} · ${row.memberName} · ${row.description}`)
+  const coverage=(request.charge_selection||[]).map(row=>`${new Date(`${row.billingMonth}-01T12:00:00Z`).toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'})} · ${row.memberName} · ${row.description}${row.creditAppliedCents ? ` · Existing credit applied: $${(row.creditAppliedCents/100).toFixed(2)}` : ''}`)
   const coverageText=coverage.length ? ['Selected bills:',...coverage.map(line=>`- ${line}`),'Payments apply only to these bills, in service-date order. Any unpaid remainder stays on your account.'].join('\n') : ''
   return send({ to: request.recipient_email, category: 'billing_payer_request', templateVersion: 'billing_payer_setup_v2',
     memberId: request.payer_member_id,

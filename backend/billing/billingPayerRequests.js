@@ -15,6 +15,7 @@ import { loadBillingPaymentCandidates, normalizeBillingChargeSelection } from '.
 import { createCustomerBalanceCheckoutSession } from './customerBillingPayments.js'
 import { createPaymentMethodSetupSession, completePaymentMethodSetupSession, getStripeClient } from './stripeBilling.js'
 import { recordBillingActivity } from './billingActivity.js'
+import { loadExistingAccountCredits } from './existingAccountCredit.js'
 
 const digest = value => crypto.createHash('sha256').update(String(value ?? '')).digest('hex')
 const error = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode })
@@ -33,10 +34,12 @@ async function requestChoices(db, accountId, snapshotLoader = loadCanonicalFinan
     description:display.get(row.id)?.description||row.description,
     billingMonth:date(row.service_period_start||row.created_at).slice(0,7),
     classKey:row.subscription_id ? `subscription:${row.subscription_id}` : `fee:${row.description}`,
-    availableCents:row.available_cents}))
+    availableCents:row.available_cents,creditAppliedCents:Number(row.credit_applied_cents||0)}))
   const availableAmountCents=Math.max(0,Math.min(charges.reduce((sum,row)=>sum+row.availableCents,0),
     (await snapshotLoader(db,{accountId})).collectibleBalanceCents))
-  return {charges,availableAmountCents,selectionRevision:digest(JSON.stringify({charges,availableAmountCents}))}
+  const credits=await loadExistingAccountCredits(db,accountId)
+  return {charges,credits,availableCreditCents:credits.reduce((sum,row)=>sum+row.availableCents,0),availableAmountCents,
+    selectionRevision:digest(JSON.stringify({charges,availableAmountCents,credits}))}
 }
 
 function requestSelection(input, preview) {
@@ -113,11 +116,12 @@ export async function previewBillingPayerRequest(db,{familyId,facilityId},depend
   const email = normalizeSignupEmail(payer.payer_email)
   if (!email) throw error('Add a valid email address to the family payer before sending.',409)
   const amountCents = await payerRequestAmount(db,account.id,dependencies.snapshotLoader)
-  if (!Number.isSafeInteger(amountCents) || amountCents<=0) throw error('This family has no outstanding payment to request.',409)
+  const choices=await requestChoices(db,account.id,dependencies.snapshotLoader)
+  if (!Number.isSafeInteger(amountCents)) throw error('The payment balance is unavailable. Refresh the account.',409)
   return { accountId:Number(account.id), payerMemberId:Number(payer.member_id),
     payerName:`${payer.first_name} ${payer.last_name}`.trim(), recipientEmail:email, amountCents,
     loginIdentifier:payer.login_username || payer.member_username || email, payerRevision:Number(payer.payer_revision),
-    ...await requestChoices(db,account.id,dependencies.snapshotLoader) }
+    ...choices }
 }
 
 export async function sendBillingPayerRequest(pool,input,{send=sendBillingPayerRequestEmail,...dependencies}={}) {
@@ -133,6 +137,7 @@ export async function sendBillingPayerRequest(pool,input,{send=sendBillingPayerR
         throw error('The payer or amount changed. Refresh the request before sending.',409)
       }
       const selection=requestSelection(input,preview)
+      if(selection.amountCents<=0)throw error('There is no remaining payment to request. Apply existing credit to the selected bills first.',409)
       const result={...preview,amountCents:selection.amountCents,chargeSelection:selection.chargeSelection,adminMessage:selection.adminMessage}
       let request = (await db.query('SELECT * FROM billing_payer_request WHERE family_billing_account_id=$1 AND request_key=$2 FOR UPDATE',[preview.accountId,input.requestKey])).rows[0]
       if (request?.revoked_at || request && new Date(request.expires_at)<=new Date()) throw error('This request has expired. Send a new request.',409)
