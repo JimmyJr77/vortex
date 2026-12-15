@@ -78,13 +78,15 @@ async function payerContext(db, accountId) {
 export async function payerRequestAmount(db, accountId, snapshotLoader = loadCanonicalFinancialSnapshot, request = null) {
   if(request?.completed_at)return Number(request.checkout_amount_cents||request.amount_cents)
   if(request?.charge_selection) {
-    if(request.checkout_id?.startsWith('cs_')) {
-      const attempt=(await db.query(`SELECT amount_cents FROM billing_payment_attempt
-        WHERE family_billing_account_id=$1 AND stripe_checkout_session_id=$2
-          AND (status IN ('pending','processing','reconciliation_required') OR (status='reserved' AND expires_at>now()))
-        ORDER BY id DESC LIMIT 1`,[accountId,request.checkout_id])).rows[0]
-      if(attempt)return Number(attempt.amount_cents)
-    }
+    // The reservation may commit before the request's Checkout ID is saved.
+    // Its deterministic key recovers that collector after a dropped response.
+    const attempt=(await db.query(`SELECT amount_cents FROM billing_payment_attempt
+      WHERE family_billing_account_id=$1 AND attempt_type='member_balance_checkout'
+        AND (stripe_checkout_session_id=$2 OR request_key=$3)
+        AND (status IN ('pending','processing','reconciliation_required') OR (status='reserved' AND expires_at>now()))
+      ORDER BY id DESC LIMIT 1`,[accountId,request.checkout_id,
+      `payer-request:${request.id}:${request.checkout_id||'initial'}`])).rows[0]
+    if(attempt)return Number(attempt.amount_cents)
     const {charges,availableAmountCents}=await requestChoices(db,accountId,snapshotLoader)
     const available=request.charge_selection.reduce((sum,selected)=>sum+Math.min(selected.availableCents,
       charges.find(row=>row.chargeId===selected.chargeId)?.availableCents||0),0)

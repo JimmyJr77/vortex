@@ -135,6 +135,10 @@ test('payer billing onboarding: isolated PostgreSQL and injected mail/Stripe', {
     await db.query(`INSERT INTO billing_payment_attempt(family_billing_account_id,request_key,attempt_type,status,amount_cents,stripe_checkout_session_id,expires_at)
       VALUES(1,'custom-return','member_balance_checkout','pending',12500,'cs_custom_partial',now()+interval '1 day')`)
     assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader:async()=>({collectibleBalanceCents:0})})).amountCents,12500)
+    await db.query("UPDATE billing_payment_attempt SET request_key=$1 WHERE stripe_checkout_session_id='cs_custom_partial'",[`payer-request:${auth.requestId}:initial`])
+    await db.query('UPDATE billing_payer_request SET checkout_id=NULL,checkout_amount_cents=NULL WHERE id=$1',[auth.requestId])
+    assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader:async()=>({collectibleBalanceCents:0})})).amountCents,12500,'Recover the pending collector even if request attachment was interrupted')
+    assert.equal((await billingPayerRequestCheckout(db,auth,{confirmed:true,amountCents:12500},{...dependencies,snapshotLoader:async()=>({collectibleBalanceCents:0})})).url,'https://checkout.stripe.com/custom-partial')
   })
   await t.test('custom selections exclude invoice-owned bills and respect the net household credit balance',async()=>{
     await db.query(`INSERT INTO billing_monthly_invoice(id,family_billing_account_id,billing_month,status,total_cents) VALUES(1,1,'2026-12-01','open',44000);
