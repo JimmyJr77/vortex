@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import pg from 'pg'
 import { installSharedAccountRecords } from './sharedAccountFixture.js'
 import { listCrm, loadCrmDetail } from '../crm.js'
+import { readCrmLifecycleOutcomes, saveCrmTrialAttendance } from '../crmLifecycle.js'
 import { validateRehearsalDatabaseUrl } from '../migrationAudit.js'
 
 const connectionString = process.env.NEW_ADMIN_TEST_DATABASE_URL
@@ -306,6 +307,63 @@ test('CRM keeps membership/drop-in activity and current enrollment independent f
     const archived = await listCrm(pool, 1, { record: 'archived', source: 'staff' })
     assert.deepEqual(archived.rows.map(row => [row.id, row.archived]), [[21,true]])
     assert.equal((await listCrm(pool, 1, { record: 'active', source: 'staff' })).rows.some(row => row.id === 21), false)
+  })
+
+  await t.test('lifecycle uses recorded attendance and retains a sibling’s past return after cancellation', async () => {
+    for (const migration of ['872_scheduling_occurrence_cancellations.sql','874_scheduling_day_cancellations.sql','892_crm_trial_attendance.sql']) {
+      await pool.query(await readFile(new URL(`../../migrations/${migration}`, import.meta.url), 'utf8'))
+    }
+    await pool.query(`
+      ALTER TABLE program ADD COLUMN IF NOT EXISTS exclude_from_drop_ins boolean;
+      ALTER TABLE programs ADD COLUMN IF NOT EXISTS exclude_from_drop_ins boolean;
+      ALTER TABLE scheduling_time_slot ADD COLUMN IF NOT EXISTS exclude_from_drop_ins boolean;
+      ALTER TABLE scheduling_time_slot ADD COLUMN IF NOT EXISTS allow_free_trials boolean;
+      INSERT INTO family(id,facility_id,family_name) VALUES(300,1,'Lifecycle household');
+      INSERT INTO member(id,facility_id,family_id,first_name,last_name,date_of_birth) VALUES
+        (301,1,300,'Trial','Sibling',current_date-3650),(302,1,300,'Returning','Sibling',current_date-4100),
+        (303,1,300,'Upcoming','Sibling',current_date-4300);
+      INSERT INTO family_member(family_id,member_id,is_active) VALUES(300,301,true),(300,302,true),(300,303,true);
+      INSERT INTO programs(id,facility_id,name,display_name) VALUES (300,1,'Lifecycle sport','Lifecycle sport');
+      INSERT INTO program(id,facility_id,category,name,display_name,programs_id) VALUES (300,1,'GYMNASTICS','Lifecycle class','Lifecycle class',300);
+      INSERT INTO scheduling_form(id,title,program_id,programs_id) VALUES (300,'Lifecycle class',300,300);
+      INSERT INTO scheduling_slot_group(id,form_id) VALUES (300,300);
+      INSERT INTO scheduling_time_slot(id,form_id,slot_group_id,schedule_mode,specific_date,start_time,end_time)
+        VALUES (301,300,300,'date',current_date-2,'14:00','15:00'),(302,300,300,'date',current_date+2,'14:00','15:00');
+      INSERT INTO drop_in_registration(id,member_id,form_id,slot_group_id,class_date,first_name,last_name,email,status,benefit_type,created_at)
+        VALUES(301,301,300,300,current_date-2,'Trial','Sibling','parent@example.test','confirmed','free_trial',now()-interval '4 days'),
+          (302,303,300,300,current_date+2,'Upcoming','Sibling','parent@example.test','confirmed','free_trial',now()-interval '1 day');
+      INSERT INTO scheduling_signup(id,form_id,member_id,status,enrollment_start_date,cancel_effective_date,created_at)
+        VALUES(300,300,302,'cancelled',current_date-90,current_date-60,now()-interval '90 days'),
+          (301,300,302,'confirmed',current_date-30,NULL,now()-interval '30 days');
+      UPDATE scheduling_signup SET re_enrolled_at=now()-interval '30 days',re_enrolled_signup_id=301 WHERE id=300;
+    `)
+    const data = await loadCrmDetail(pool,1,'family',300,{lifecyclePageSize:20})
+    assert.equal(data.person.lifecycle,'reactivated')
+    assert.ok(data.lifecycleEvents.some(event => event.type==='reactivated' && event.memberName==='Returning Sibling'))
+    assert.ok(data.lifecycleEvents.some(event => event.type==='cancelled' && event.memberName==='Returning Sibling'))
+    assert.ok(data.lifecycleEvents.some(event => event.bookingId===301 && event.type==='trial_booked' && event.canMarkAttended))
+    assert.ok(data.lifecycleEvents.every(event => event.type!=='trial_attended'))
+    assert.deepEqual((await listCrm(pool,1,{familiesOnly:'true',lifecycle:'reactivated',search:'Lifecycle household'})).rows.map(row => row.id),[300])
+    assert.equal((await loadCrmDetail(pool,1,'member',301)).person.lifecycle,'trial_booked')
+    await assert.rejects(saveCrmTrialAttendance(pool,{facilityId:2,bookingId:301,userId:22}),{statusCode:404})
+    await assert.rejects(saveCrmTrialAttendance(pool,{facilityId:1,bookingId:302,userId:20}),{statusCode:409})
+    const saved = await saveCrmTrialAttendance(pool,{facilityId:1,bookingId:301,userId:20})
+    const repeat = await saveCrmTrialAttendance(pool,{facilityId:1,bookingId:301,userId:20})
+    assert.deepEqual(repeat,saved)
+    const after = await loadCrmDetail(pool,1,'member',301)
+    assert.equal(after.person.lifecycle,'trial_attended')
+    const attendance = after.lifecycleEvents.find(event => event.type==='trial_attended')
+    assert.match(attendance.occurredAt,/^\d{4}-\d{2}-\d{2}$/)
+    assert.equal(Date.parse(attendance.recordedAt), saved.recordedAt.getTime())
+    const { before }=(await pool.query("SELECT (current_date-3)::timestamp AT TIME ZONE 'America/New_York' AS before")).rows[0]
+    assert.ok((await readCrmLifecycleOutcomes(pool,{facilityId:1,kind:'member',recordId:301,after:before}))
+      .some(event=>event.type==='trial_attended'))
+    assert.ok(!(await readCrmLifecycleOutcomes(pool,{facilityId:1,kind:'member',recordId:301,after:saved.recordedAt}))
+      .some(event=>event.type==='trial_attended'))
+    await pool.query(`UPDATE scheduling_signup SET status='cancelled',cancel_effective_date=current_date-1 WHERE id=301`)
+    const cancelled = await loadCrmDetail(pool,1,'family',300)
+    assert.equal(cancelled.person.lifecycle,'cancelled')
+    assert.ok(cancelled.lifecycleEvents.some(event => event.type==='reactivated' && event.memberName==='Returning Sibling'))
   })
 
 })

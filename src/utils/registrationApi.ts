@@ -11,6 +11,7 @@ const LEGACY_CLASS_TYPE_MAP: Record<string, 'Adult Classes' | 'Child Classes'> =
 
 type RegistrationApiCapabilities = {
   registrationInquiryOverhaul: boolean
+  inquiryFollowUpConsent: boolean
 }
 
 let cachedCapabilities: RegistrationApiCapabilities | null = null
@@ -23,15 +24,16 @@ export async function getRegistrationApiCapabilities(): Promise<RegistrationApiC
     if (!res.ok) throw new Error('health check failed')
     const data = (await res.json()) as {
       buildId?: string
-      apiFeatures?: { registrationInquiryOverhaul?: boolean }
+      apiFeatures?: { registrationInquiryOverhaul?: boolean; inquiryFollowUpConsent?: boolean }
     }
     cachedCapabilities = {
       registrationInquiryOverhaul:
         data.apiFeatures?.registrationInquiryOverhaul === true ||
         data.buildId === 'inquiry-overhaul-2026-06-15',
+      inquiryFollowUpConsent: data.apiFeatures?.inquiryFollowUpConsent === true,
     }
   } catch {
-    cachedCapabilities = { registrationInquiryOverhaul: false }
+    cachedCapabilities = { registrationInquiryOverhaul: false, inquiryFollowUpConsent: false }
   }
 
   return cachedCapabilities

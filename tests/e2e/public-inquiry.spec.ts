@@ -1,5 +1,35 @@
 import { expect, test } from '@playwright/test'
 
+test('the home inquiry only records follow-up consent when a parent chooses it', async ({ page }) => {
+  const submissions: Record<string, unknown>[] = []
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/health') return route.fulfill({ json: { apiFeatures: { registrationInquiryOverhaul: true, inquiryFollowUpConsent: true } } })
+    if (path === '/api/registrations') submissions.push(route.request().postDataJSON())
+    return route.fulfill({ json: { success: true, id: 44, data: [] } })
+  })
+  await page.goto('/')
+  const accept = page.getByRole('button', { name: 'Accept all', exact: true })
+  if (await accept.isVisible()) await accept.click()
+  for (const optedIn of [false, true]) {
+    await page.getByRole('button', { name: 'Meet your next step', exact: true }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel(/First name/).fill('Example')
+    await dialog.getByLabel(/Last name/).fill('Parent')
+    await dialog.getByLabel(/^Email/).fill('parent@example.test')
+    await dialog.getByLabel('I am a…').selectOption('Parent/Guardian')
+    const consent = dialog.getByRole('checkbox', { name: /Send me follow-up emails/ })
+    await expect(consent).not.toBeChecked()
+    if (optedIn) await consent.check()
+    await dialog.getByRole('button', { name: 'Talk to our team', exact: true }).click()
+    await expect(dialog.getByRole('heading', { name: 'You’re on our radar.' })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Back to exploring' }).click()
+  }
+  expect(submissions[0]).toMatchObject({ newsletter: false })
+  expect(submissions[0]).not.toHaveProperty('followUpEmailConsent')
+  expect(submissions[1]).toMatchObject({ newsletter: true, followUpEmailConsent: true })
+})
+
 test('gymnastics discipline links carry an editable topic into the public inquiry', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const topics = [

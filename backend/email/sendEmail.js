@@ -314,6 +314,9 @@ export async function sendEmail({
   if (category === 'daily_roster' && !delivery.id) {
     throw new Error('Unable to retain the daily roster delivery before sending.')
   }
+  if (category === 'lead_follow_up' && !delivery.id) {
+    throw new Error('Unable to retain the follow-up delivery before sending.')
+  }
   if (category === 'schedule_change' && ['calendar-cancellation-v1','class-swap-update-v1'].includes(templateVersion) && !delivery.id) {
     throw new Error('Unable to retain the schedule update email delivery before sending.')
   }
@@ -322,14 +325,15 @@ export async function sendEmail({
   if(category==='payroll_carrier_remittance'&&!delivery.id)return {sent:false,skipped:true,reason:'delivery_log_unavailable'}
 
   try {
+    const standaloneNewsletter = category === 'lead_follow_up' && html?.includes('data-vortex-newsletter="follow-up"')
     const info = await transport.sendMail({
       from,
       to: normalizedTo,
       replyTo: replyToAddress,
       subject,
-      text: normalizeOutboundEmailText(text, html),
-      html: normalizeOutboundEmailHtml(html, { text }),
-      attachments: [
+      text: standaloneNewsletter ? text : normalizeOutboundEmailText(text, html),
+      html: standaloneNewsletter ? html : normalizeOutboundEmailHtml(html, { text }),
+      attachments: standaloneNewsletter ? [] : [
         {
           filename: 'vortex-athletics-gymnastics-logo.png',
           path: EMAIL_LOGO_URL,

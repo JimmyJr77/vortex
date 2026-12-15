@@ -64,6 +64,8 @@ export const DEPLOY_APPLICATION_MIGRATION_FILES = Object.freeze([
   '888_staff_reissued_free_trials.sql',
   '889_job_application_resumes.sql',
   '890_family_enrollment_requests.sql',
+  '891_crm_follow_up.sql',
+  '892_crm_trial_attendance.sql',
   '840_staff_legal_signatures.sql',
 ])
 export const DEPLOY_RELEASE_MIGRATION_FILES = Object.freeze([

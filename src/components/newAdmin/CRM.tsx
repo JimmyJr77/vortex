@@ -1,12 +1,18 @@
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from 'lucide-react'
 import { formatDateShort } from '../../utils/dateUtils'
+import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 import MemberRecordActions from '../admin/MemberRecordActions'
 import { allowed, useRead, useSearch, type Access, type Page } from './api'
 import { button, cell, Dialog, Empty, ErrorNotice, input, Loading, Pager, Status } from './shared'
 import { AcquisitionDetails } from './LeadInquiry'
 import type { LeadAcquisition } from './leadTypes'
+import CRMCommunication from './CRMCommunication'
+import { CRMLifecycleTimeline, type LifecycleHistory } from './CRMLifecycleTimeline'
+import { lifecycleLabels, type Lifecycle } from './crmLifecycle'
+
+const Leads = lazyWithRetry(() => import('./Leads'))
 
 const crmPath = '/api/admin/new-admin/crm'
 const unknown = '—'
@@ -34,6 +40,7 @@ interface PersonRow {
   childCount: number
   memberCount: number
   updatedAt: string | null
+  lifecycle?: Lifecycle | null
 }
 
 interface RelatedPerson {
@@ -88,7 +95,7 @@ interface Inquiry {
   followUp?: boolean
 }
 
-interface CRMDetail {
+interface CRMDetail extends Partial<LifecycleHistory> {
   linkedMember?: { id: number; name: string; archived: boolean } | null
   person: PersonRow
   people: RelatedPerson[]
@@ -109,7 +116,7 @@ const sortColumns: { key: SortKey; label: string }[] = [
   { key: 'recent', label: 'Last updated' },
 ]
 
-const emptyFilters = { source: '', status: '', enrolled: '', familyActive: '', familyEnrolled: '', leadStatus: '', ageGroup: '', minAge: '', maxAge: '', participation: '', contact: '', hasChildren: '' }
+const emptyFilters = { source: '', status: '', enrolled: '', familyActive: '', familyEnrolled: '', leadStatus: '', lifecycle: '', ageGroup: '', minAge: '', maxAge: '', participation: '', contact: '', hasChildren: '' }
 
 function displayAge(age: number | null) {
   return age == null ? unknown : String(age)
@@ -150,8 +157,9 @@ function ActiveStatus({ person }: { person: Pick<PersonRow, 'status' | 'leadStat
   </div>
 }
 
-function CRMDetails({ row, revision, onClose, onMember, onFamily }: {
-  row: PersonRow; revision: number; onClose: () => void; onMember: (id: number) => void; onFamily: (id: number) => void
+function CRMDetails({ row, revision, canManageEmail, canMarkAttendance, onChanged, onClose, onMember, onFamily }: {
+  row: PersonRow; revision: number; canManageEmail: boolean; canMarkAttendance: boolean; onChanged: () => void;
+  onClose: () => void; onMember: (id: number) => void; onFamily: (id: number) => void
 }) {
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
@@ -167,6 +175,7 @@ function CRMDetails({ row, revision, onClose, onMember, onFamily }: {
         <span className="font-semibold text-slate-700">{kinds[person.kind]}</span>
         <ActiveStatus person={person} />
         <Enrollment enrolled={person.enrolled} />
+        {person.lifecycle ? <Status value={lifecycleLabels[person.lifecycle]} /> : null}
         {person.kind !== 'family' ? <><FamilyActiveStatus person={person} /><FamilyEnrollment person={person} /></> : null}
         {person.kind === 'member' ? <button type="button" className={button} onClick={() => onMember(person.id)}>Open member account</button> : null}
         {person.familyId != null ? <button type="button" className={button} onClick={() => onFamily(person.familyId!)}>Open family workspace</button> : null}
@@ -191,6 +200,11 @@ function CRMDetails({ row, revision, onClose, onMember, onFamily }: {
             </div>)}
           </dl>
         </section>
+        {person.kind !== 'staff' ? <>
+          <CRMLifecycleTimeline recordPath={recordPath} initial={data} revision={revision + retry} timeZone={data.lifecycleTimeZone}
+            canMarkAttendance={canMarkAttendance} onChanged={() => { setRetry(value => value + 1); onChanged() }} />
+          <CRMCommunication target={{ kind: person.kind, id: person.id }} revision={revision + retry} canManage={canManageEmail} />
+        </> : null}
         {data.children.length ? <section aria-label="Children" className="rounded-xl border border-slate-200 p-4">
           <h3 className="font-semibold text-slate-950">Children</h3>
           <ul className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -253,9 +267,29 @@ function CRMDetails({ row, revision, onClose, onMember, onFamily }: {
   </Dialog>
 }
 
-export default function CRM({ access, revision, onMember, onFamily }: {
+interface CRMProps {
   access: Access; revision: number; onMember: (id: number) => void; onFamily: (id: number) => void
-}) {
+}
+
+export default function CRM(props: CRMProps) {
+  const [view, setView] = useState<'directory' | 'leads'>('directory')
+  return <section aria-label="CRM" className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-2xl font-bold text-slate-950">CRM</h2>
+      <div role="group" aria-label="CRM views" className="flex gap-2">
+        <button type="button" className={view === 'directory' ? `${button} portal-primary` : button}
+          aria-pressed={view === 'directory'} onClick={() => setView('directory')}>Directory</button>
+        <button type="button" className={view === 'leads' ? `${button} portal-primary` : button}
+          aria-pressed={view === 'leads'} onClick={() => setView('leads')}>Leads</button>
+      </div>
+    </div>
+    {view === 'directory' ? <CRMDirectory {...props} /> : <Suspense fallback={<Loading label="Loading leads…" />}>
+      <Leads access={props.access} revision={props.revision} onOpenMember={props.onMember} />
+    </Suspense>}
+  </section>
+}
+
+function CRMDirectory({ access, revision, onMember, onFamily }: CRMProps) {
   const [query, setQuery] = useState('')
   const [classQuery, setClassQuery] = useState('')
   const [familiesOnly, setFamiliesOnly] = useState(false)
@@ -298,9 +332,9 @@ export default function CRM({ access, revision, onMember, onFamily }: {
     setPage(1)
   }
 
-  return <section aria-label="CRM" className="space-y-4">
+  return <section aria-label="CRM directory" className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-2xl font-bold text-slate-950">CRM</h2><p className="mt-1 text-sm text-slate-600">Find members, families, leads, and staff.</p></div>
+      <p className="text-sm text-slate-600">Find members, families, leads, and staff.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900">
           <input type="checkbox" checked={familiesOnly} onChange={event => {
@@ -340,6 +374,10 @@ export default function CRM({ access, revision, onMember, onFamily }: {
           </select></label>
           <label className="min-w-0 text-sm font-medium">Enrollment<select className={input} value={filters.enrolled} onChange={event => updateFilter('enrolled', event.target.value)}>
             <option value="">Any enrollment</option><option value="true">Enrolled</option><option value="false">Not enrolled</option>
+          </select></label>
+          <label className="min-w-0 text-sm font-medium">Lifecycle stage<select className={input} value={filters.lifecycle} onChange={event => updateFilter('lifecycle', event.target.value)}>
+            <option value="">Any lifecycle stage</option>
+            {Object.entries(lifecycleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
           <label className="min-w-0 text-sm font-medium">Family active status<select className={input} value={filters.familyActive} onChange={event => updateFilter('familyActive', event.target.value)}>
             <option value="">Any family active status</option><option value="true">Family active</option><option value="false">Family inactive</option>
@@ -383,7 +421,7 @@ export default function CRM({ access, revision, onMember, onFamily }: {
     </div>
     <ErrorNotice message={invalidAge ? 'Enter whole ages from 0 to 130, with the minimum no greater than the maximum.' : state.error} onRetry={state.error ? () => setRetry(value => value + 1) : undefined} />
     {state.loading ? <Loading label="Loading CRM records…" /> : null}
-    {state.data ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+    {state.data?.rows ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
       {state.data.rows.length ? <>
         <div className="hidden overflow-x-auto lg:block">
           <table className="w-full min-w-[78rem] text-sm" aria-label="CRM records">
@@ -395,7 +433,7 @@ export default function CRM({ access, revision, onMember, onFamily }: {
               </th>
             })}<th scope="col" className="px-3 py-3 text-left">Actions</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{state.data.rows.map(row => <tr key={`${row.kind}-${row.id}`}>
-              <td className="px-3 py-3 align-top"><button type="button" className="text-left font-semibold underline decoration-slate-300 underline-offset-4 hover:text-vortex-red" onClick={() => setSelected(row)}>{row.name}</button><p className="mt-0.5 text-xs text-slate-600">{kinds[row.kind]}</p></td>
+              <td className="px-3 py-3 align-top"><button type="button" className="text-left font-semibold underline decoration-slate-300 underline-offset-4 hover:text-vortex-red" onClick={() => setSelected(row)}>{row.name}</button><p className="mt-0.5 text-xs text-slate-600">{kinds[row.kind]}{row.lifecycle ? ` · ${lifecycleLabels[row.lifecycle]}` : ''}</p></td>
               <td className="px-3 py-3 align-top">{row.kind === 'family' ? `${row.memberCount} ${row.memberCount === 1 ? 'person' : 'people'}` : row.familyName || unknown}</td><td className="px-3 py-3 align-top">{displayAge(row.age)}</td>
               <td className="max-w-52 break-all px-3 py-3 align-top">{row.email || unknown}</td><td className="whitespace-nowrap px-3 py-3 align-top">{formatPhoneForDisplay(row.phone) || unknown}</td>
               <td className="px-3 py-3 align-top">{row.childCount ?? 0}</td><td className="px-3 py-3 align-top"><ActiveStatus person={row} /></td><td className="px-3 py-3 align-top"><Enrollment enrolled={row.enrolled} /></td><td className="px-3 py-3 align-top"><FamilyActiveStatus person={row} /></td><td className="px-3 py-3 align-top"><FamilyEnrollment person={row} /></td><td className="whitespace-nowrap px-3 py-3 align-top">{displayDate(row.updatedAt)}</td>
@@ -406,6 +444,7 @@ export default function CRM({ access, revision, onMember, onFamily }: {
         <ul aria-label="CRM records" className="divide-y divide-slate-100 lg:hidden">{state.data.rows.map(row => <li key={`${row.kind}-${row.id}`} className="space-y-2 p-4 text-sm">
           <div className="flex items-start justify-between gap-3"><div className="min-w-0"><button type="button" className="break-words text-left font-semibold underline decoration-slate-300 underline-offset-4" onClick={() => setSelected(row)}>{row.name}</button><p className="text-xs text-slate-600">{kinds[row.kind]}{row.familyName && row.kind !== 'family' ? ` · ${row.familyName}` : ''}</p></div><div className="flex flex-col items-end gap-1"><ActiveStatus person={row} /><Enrollment enrolled={row.enrolled} /></div></div>
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-slate-700"><span className="break-all">{row.email || 'No email'}</span><span>{formatPhoneForDisplay(row.phone) || 'No phone'}</span></p>
+          {row.lifecycle ? <Status value={lifecycleLabels[row.lifecycle]} /> : null}
           <p className="text-xs text-slate-600">{row.kind === 'family' ? `${row.memberCount} ${row.memberCount === 1 ? 'person' : 'people'} · ` : row.age != null ? `Age ${row.age} · ` : ''}{row.childCount ?? 0} {(row.childCount ?? 0) === 1 ? 'child' : 'children'}</p>
           {row.kind !== 'family' ? <div className="flex flex-wrap gap-1 text-xs"><FamilyActiveStatus person={row} /><FamilyEnrollment person={row} /></div> : null}
           {recordActions(row)}
@@ -413,6 +452,10 @@ export default function CRM({ access, revision, onMember, onFamily }: {
       </> : <Empty>No CRM records match these filters.</Empty>}
       <Pager data={state.data} onPage={setPage} />
     </div> : null}
-    {selected ? <CRMDetails key={`${selected.kind}-${selected.id}`} row={selected} revision={revision} onClose={() => setSelected(null)} onMember={onMember} onFamily={onFamily} /> : null}
+    {selected ? <CRMDetails key={`${selected.kind}-${selected.id}`} row={selected} revision={revision}
+      canManageEmail={allowed(access, 'members.edit') && allowed(access, 'marketing.manage')}
+      canMarkAttendance={allowed(access, 'members.edit') && allowed(access, 'scheduling.manage')}
+      onChanged={() => setRetry(value => value + 1)}
+      onClose={() => setSelected(null)} onMember={onMember} onFamily={onFamily} /> : null}
   </section>
 }

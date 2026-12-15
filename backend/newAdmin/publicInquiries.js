@@ -36,6 +36,7 @@ const registrationSchema = Joi.object({
   inquirySource: Joi.string().max(500).optional().allow('', null),
   message: Joi.string().max(1000).optional().allow('', null),
   newsletter: Joi.boolean().optional().allow(null).default(false),
+  followUpEmailConsent: Joi.boolean().optional().default(false),
   visitorId: Joi.string().max(64).optional().allow('', null),
   sessionId: Joi.string().max(64).optional().allow('', null),
   landingPage: Joi.string().max(500).optional().allow('', null),
@@ -83,14 +84,17 @@ export function registerPublicInquiryRoutes(app, pool, { applyAttribution = appl
       const { rows: [inquiry] } = await pool.query(`
         INSERT INTO registrations
           (first_name, last_name, email, phone, athlete_age, interests, interests_array, interest,
-           class_types, child_ages, campers, message, submitter_role, inquiry_source, newsletter_opt_in)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15)
+           class_types, child_ages, campers, message, submitter_role, inquiry_source, newsletter_opt_in,
+           newsletter_consent_at, newsletter_consent_email)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15,
+          CASE WHEN $16::boolean THEN now() END, CASE WHEN $16::boolean THEN lower(btrim($3)) END)
         RETURNING id
       `, [
         value.firstName, value.lastName, value.email, value.phone || null, value.athleteAge || null,
         interestsText, interests, value.interest || null, value.classTypes?.length ? value.classTypes : null,
         value.childAges?.length ? value.childAges : null, campers?.length ? JSON.stringify(campers) : null,
         value.message || null, submitterRole, value.inquirySource || null, value.newsletter === true,
+        value.followUpEmailConsent === true && (submitterRole === 'Parent/Guardian' || (submitterRole === 'Athlete' && value.athleteAge >= 18)),
       ])
       try {
         await applyAttribution(pool, inquiry.id, value)

@@ -43,6 +43,7 @@ export const EMAIL_CATEGORIES = Object.freeze({
 
   // --- marketing (no senders today; reserved + scaffolded) ---
   newsletter: STREAM_MARKETING,
+  lead_follow_up: STREAM_MARKETING,
   discount: STREAM_MARKETING,
   referral_offer: STREAM_MARKETING,
   reengagement_campaign: STREAM_MARKETING,

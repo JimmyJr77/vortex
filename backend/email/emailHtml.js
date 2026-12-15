@@ -136,7 +136,7 @@ function decodeHtmlEntities(text) {
   })
 }
 
-function htmlText(html) {
+export function htmlText(html) {
   return decodeHtmlEntities(withoutFooterBlocks(html)
     .replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href, label) => {

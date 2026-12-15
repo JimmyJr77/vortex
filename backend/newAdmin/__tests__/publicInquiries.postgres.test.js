@@ -19,6 +19,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     await db.query(`SET LOCAL search_path=${schema}`)
     await db.query(`
       CREATE TABLE facility(id bigint PRIMARY KEY);
+      CREATE TABLE family(id bigint PRIMARY KEY);
       CREATE TABLE member(id bigint PRIMARY KEY, facility_id bigint, email text, is_active boolean);
       CREATE TABLE app_user(id bigint PRIMARY KEY);
       CREATE TABLE registrations(id serial PRIMARY KEY, first_name text, last_name text, email text NOT NULL UNIQUE,
@@ -33,6 +34,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     await db.query(await readFile(new URL('../../migrations/855_repeat_public_inquiries.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../../migrations/857_admin_lead_submission.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../../migrations/875_business_acquisition.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../../migrations/891_crm_follow_up.sql', import.meta.url), 'utf8'))
     await db.query('INSERT INTO new_admin_public_lead_facility(facility_id) VALUES(1)')
 
     let handle
@@ -45,7 +47,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     }
 
     const returning = { firstName: 'Returning', lastName: 'Parent', email: 'returning@example.com' }
-    const first = await submit({ ...returning, phone: '+1 (202) 555-0101', classTypes: ['Camps'], message: 'First follow-up',
+    const first = await submit({ ...returning, phone: '+1 (202) 555-0101', classTypes: ['Camps'], message: 'First follow-up', followUpEmailConsent: true,
       acquisition: { source: 'google', medium: 'cpc', campaign: 'summer_camp', referrer: 'https://google.com/example?test=discard', landingPath: '/camp_interest' },
       campers: [{ firstName: 'Camper', dateOfBirth: '2014-01-22', gender: 'female' }], interests: ['Tumbling'], facilityId: 2, memberId: 1 })
     const second = await submit({ ...returning, message: 'Second follow-up' })
@@ -64,7 +66,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     assert.equal(invalidPhone.statusCode, 400)
     assert.match(invalidPhone.data.errors[0], /###-###-####/)
 
-    const rows = (await db.query('SELECT archived,facility_id,message,submitter_role,converted_member_id,campers,interests_array,phone FROM registrations ORDER BY id')).rows
+    const rows = (await db.query('SELECT archived,facility_id,message,submitter_role,converted_member_id,campers,interests_array,phone,newsletter_consent_email,newsletter_consent_at FROM registrations ORDER BY id')).rows
     assert.deepEqual(rows.map(row => [row.archived,row.facility_id,row.message,row.submitter_role,row.converted_member_id]), [
       [true,null,null,null,null], [false,'1','First follow-up','Parent/Guardian',null], [false,'1','Second follow-up',null,null],
     ])
@@ -72,6 +74,9 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     assert.deepEqual(rows[1].interests_array, ['Tumbling'])
     assert.equal(rows[1].phone, '202-555-0101')
     assert.equal(rows[2].phone, null)
+    assert.equal(rows[1].newsletter_consent_email, returning.email)
+    assert.ok(rows[1].newsletter_consent_at)
+    assert.equal(rows[2].newsletter_consent_email, null)
   } finally {
     await db.query('ROLLBACK')
     await db.end()
