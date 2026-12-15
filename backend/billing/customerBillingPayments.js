@@ -48,6 +48,7 @@ import {
   recordAndCompleteBillingPaymentAttempt,
   releaseBillingPaymentAttempt,
   reserveBillingPaymentAttempt,
+  normalizeBillingChargeSelection,
   withBillingAccountCollectionLock,
 } from './paymentAttemptReservations.js'
 
@@ -1299,7 +1300,12 @@ export async function createCustomerBalanceCheckoutSession(pool, {
   idempotencyKey = null,
   attemptType = 'member_balance_checkout',
   savePaymentMethodForAutopay = false,
+  amountCents: requestedAmountCents = null,
+  selectedChargeIds = null,
 }) {
+  const selected = normalizeBillingChargeSelection(selectedChargeIds)
+  if ((selected == null) !== (requestedAmountCents == null)) throw new Error('A customized payment requires both an amount and selected bills.')
+  if (selected) positiveCents(requestedAmountCents)
   if (typeof savePaymentMethodForAutopay !== 'boolean') throw new Error('The save payment method choice must be true or false.')
   if (!stripeEnabled()) throw new Error('Stripe is not enabled.')
   const stripe = await getStripeClient()
@@ -1314,6 +1320,10 @@ export async function createCustomerBalanceCheckoutSession(pool, {
     if (existing && (existing.metadata?.savePaymentMethodForAutopay === true) !== savePaymentMethodForAutopay) {
       throw new Error('This Checkout request already has a different payment-method choice. Start a new request.')
     }
+    if (existing && (JSON.stringify(existing.metadata?.selectedChargeIds ?? null) !== JSON.stringify(selected)
+      || (selected && existing.amount_cents !== requestedAmountCents))) {
+      throw new Error('This Checkout request already has a different amount or bill selection. Start a new request.')
+    }
     if (existing?.status === 'succeeded') {
       return { id: existing.stripe_checkout_session_id, url: null, amountCents: existing.amount_cents, expiresAt: existing.expires_at, replayed: true, status: 'succeeded' }
     }
@@ -1323,11 +1333,11 @@ export async function createCustomerBalanceCheckoutSession(pool, {
     if (existing && ['failed', 'expired', 'canceled'].includes(existing.status)) {
       throw new Error(`This payment attempt is ${existing.status}; start a new request.`)
     }
-    if (!existing) {
+    if (!existing && !selected) {
       const invoicePayment = await resumeHouseholdInvoicePaymentLink(db, { account, stripe })
       if (invoicePayment) return invoicePayment
     }
-    const amountCents = existing?.amount_cents ?? await loadCanonicalCollectibleBalanceCents(db, account.id)
+    const amountCents = existing?.amount_cents ?? requestedAmountCents ?? await loadCanonicalCollectibleBalanceCents(db, account.id)
     if (amountCents <= 0) throw new Error('This account has no unpaid balance.')
     const expiration = existing?.expires_at
       ? new Date(existing.expires_at)
@@ -1338,6 +1348,7 @@ export async function createCustomerBalanceCheckoutSession(pool, {
       requestKey,
       amountCents,
       expiresAt: expiration,
+      selectedChargeIds: selected,
       metadata: { checkoutType: 'outstanding_balance', savePaymentMethodForAutopay,
         ...(savePaymentMethodForAutopay ? { autopayConsentVersion: 'v1', autopayConsentAt: new Date().toISOString() } : {}) },
     })

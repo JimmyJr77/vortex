@@ -10,7 +10,8 @@ import { isAdultOnDate, validateSignupUsername, assertUsernameIsNotReserved } fr
 import { canonicalActiveHouseholdMemberPredicate } from './householdMembership.js'
 import { withBillingAccountCollectionLock } from './billingAccountCollectionLock.js'
 import { loadCanonicalFinancialSnapshot } from './canonicalBillingAccount.js'
-import { loadCustomerBillingAccount } from './customerBillingQueries.js'
+import { loadCustomerBillingAccount, loadTransactionClassDisplay } from './customerBillingQueries.js'
+import { loadBillingPaymentCandidates, normalizeBillingChargeSelection } from './paymentAttemptReservations.js'
 import { createCustomerBalanceCheckoutSession } from './customerBillingPayments.js'
 import { createPaymentMethodSetupSession, completePaymentMethodSetupSession, getStripeClient } from './stripeBilling.js'
 import { recordBillingActivity } from './billingActivity.js'
@@ -20,6 +21,40 @@ const error = (message, statusCode = 400) => Object.assign(new Error(message), {
 const denied = () => error('This billing request is invalid, expired, or no longer belongs to the current family payer. Ask Vortex for a new request.', 401)
 const date = value => value instanceof Date ? value.toISOString().slice(0,10) : String(value || '').slice(0,10)
 const token = () => crypto.randomBytes(32).toString('hex')
+
+async function requestChoices(db, accountId, snapshotLoader = loadCanonicalFinancialSnapshot) {
+  const candidates = await loadBillingPaymentCandidates(db,{accountId})
+  const display = await loadTransactionClassDisplay(db,candidates.map(row=>row.id))
+  const members = (await db.query(`SELECT id,first_name,last_name FROM member WHERE id=ANY($1::bigint[])`,
+    [candidates.map(row=>row.member_id).filter(Boolean)])).rows
+  const memberNames=new Map(members.map(m=>[Number(m.id),`${m.first_name} ${m.last_name}`.trim()]))
+  const charges = candidates.map(row=>({chargeId:row.id,
+    memberName:memberNames.get(Number(row.member_id))||'Family',
+    description:display.get(row.id)?.description||row.description,
+    billingMonth:date(row.service_period_start||row.created_at).slice(0,7),
+    classKey:row.subscription_id ? `subscription:${row.subscription_id}` : `fee:${row.description}`,
+    availableCents:row.available_cents}))
+  const availableAmountCents=Math.max(0,Math.min(charges.reduce((sum,row)=>sum+row.availableCents,0),
+    (await snapshotLoader(db,{accountId})).collectibleBalanceCents))
+  return {charges,availableAmountCents,selectionRevision:digest(JSON.stringify({charges,availableAmountCents}))}
+}
+
+function requestSelection(input, preview) {
+  let ids
+  try { ids=normalizeBillingChargeSelection(input.selectedChargeIds) } catch(e) { throw error(e.message) }
+  if(input.adminMessage!=null && typeof input.adminMessage!=='string')throw error('Enter a text message to the payer.')
+  const adminMessage=String(input.adminMessage??'').trim()
+  if(adminMessage.length>4000)throw error('The message must be 4,000 characters or fewer.')
+  if(!ids)return {chargeSelection:null,amountCents:preview.amountCents,adminMessage}
+  if(input.selectionRevision!==preview.selectionRevision)throw error('The available bills changed. Refresh the request before sending.',409)
+  const chargeSelection=ids.map(id=>preview.charges.find(row=>row.chargeId===id))
+  if(chargeSelection.some(row=>!row))throw error('A selected bill is no longer available for this family.',409)
+  const maximum=Math.min(preview.availableAmountCents,chargeSelection.reduce((sum,row)=>sum+row.availableCents,0))
+  if(!Number.isSafeInteger(input.amountCents)||input.amountCents<=0||input.amountCents>maximum) {
+    throw error('Enter a positive payment amount no greater than the selected unpaid bills and available family balance.')
+  }
+  return {chargeSelection,amountCents:input.amountCents,adminMessage}
+}
 
 async function payerContext(db, accountId) {
   const row = (await db.query(`SELECT a.*,f.facility_id,f.family_name,loc.timezone AS facility_timezone,
@@ -41,6 +76,20 @@ async function payerContext(db, accountId) {
 }
 
 export async function payerRequestAmount(db, accountId, snapshotLoader = loadCanonicalFinancialSnapshot, request = null) {
+  if(request?.completed_at)return Number(request.checkout_amount_cents||request.amount_cents)
+  if(request?.charge_selection) {
+    if(request.checkout_id?.startsWith('cs_')) {
+      const attempt=(await db.query(`SELECT amount_cents FROM billing_payment_attempt
+        WHERE family_billing_account_id=$1 AND stripe_checkout_session_id=$2
+          AND (status IN ('pending','processing','reconciliation_required') OR (status='reserved' AND expires_at>now()))
+        ORDER BY id DESC LIMIT 1`,[accountId,request.checkout_id])).rows[0]
+      if(attempt)return Number(attempt.amount_cents)
+    }
+    const {charges,availableAmountCents}=await requestChoices(db,accountId,snapshotLoader)
+    const available=request.charge_selection.reduce((sum,selected)=>sum+Math.min(selected.availableCents,
+      charges.find(row=>row.chargeId===selected.chargeId)?.availableCents||0),0)
+    return Math.min(Number(request.amount_cents),availableAmountCents,available)
+  }
   const invoice = (await db.query(`SELECT total_cents FROM billing_monthly_invoice
     WHERE family_billing_account_id=$1 AND status IN ('draft','open','failed','payment_method_required')
     ORDER BY billing_month,id LIMIT 1`,[accountId])).rows[0]
@@ -65,7 +114,8 @@ export async function previewBillingPayerRequest(db,{familyId,facilityId},depend
   if (!Number.isSafeInteger(amountCents) || amountCents<=0) throw error('This family has no outstanding payment to request.',409)
   return { accountId:Number(account.id), payerMemberId:Number(payer.member_id),
     payerName:`${payer.first_name} ${payer.last_name}`.trim(), recipientEmail:email, amountCents,
-    loginIdentifier:payer.login_username || payer.member_username || email, payerRevision:Number(payer.payer_revision) }
+    loginIdentifier:payer.login_username || payer.member_username || email, payerRevision:Number(payer.payer_revision),
+    ...await requestChoices(db,account.id,dependencies.snapshotLoader) }
 }
 
 export async function sendBillingPayerRequest(pool,input,{send=sendBillingPayerRequestEmail,...dependencies}={}) {
@@ -77,20 +127,28 @@ export async function sendBillingPayerRequest(pool,input,{send=sendBillingPayerR
       await db.query('SELECT id FROM family_billing_account WHERE id=$1 FOR UPDATE',[initial.accountId])
       const preview = await previewBillingPayerRequest(db,input,dependencies)
       if (preview.payerMemberId!==Number(input.payerMemberId) || preview.payerRevision!==Number(input.payerRevision)
-        || preview.recipientEmail!==input.recipientEmail || preview.amountCents!==input.amountCents) {
+        || preview.recipientEmail!==input.recipientEmail || (input.selectedChargeIds==null && preview.amountCents!==input.amountCents)) {
         throw error('The payer or amount changed. Refresh the request before sending.',409)
       }
+      const selection=requestSelection(input,preview)
+      const result={...preview,amountCents:selection.amountCents,chargeSelection:selection.chargeSelection,adminMessage:selection.adminMessage}
       let request = (await db.query('SELECT * FROM billing_payer_request WHERE family_billing_account_id=$1 AND request_key=$2 FOR UPDATE',[preview.accountId,input.requestKey])).rows[0]
       if (request?.revoked_at || request && new Date(request.expires_at)<=new Date()) throw error('This request has expired. Send a new request.',409)
+      if(request && (Number(request.amount_cents)!==selection.amountCents
+        || request.admin_message!==selection.adminMessage
+        || JSON.stringify(request.charge_selection?.map(row=>row.chargeId)??null)!==JSON.stringify(selection.chargeSelection?.map(row=>row.chargeId)??null))) {
+        throw error('This send was already used for different request details. Close and prepare a new request.',409)
+      }
       if (!request) {
         const secret=token(),password=crypto.randomBytes(12).toString('base64url')
         request=(await db.query(`INSERT INTO billing_payer_request(family_billing_account_id,payer_member_id,payer_revision,
-          recipient_email,login_identifier,amount_cents,request_key,token_hash,token_ciphertext,temporary_password_hash,password_ciphertext,expires_at,created_by_user_id)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()+interval '7 days',$12) RETURNING *`,
-        [preview.accountId,preview.payerMemberId,preview.payerRevision,preview.recipientEmail,preview.loginIdentifier,preview.amountCents,input.requestKey,
-          digest(secret),encryptAccountInviteToken(secret),await bcrypt.hash(password,10),encryptAccountInviteToken(password),input.actorUserId])).rows[0]
+          recipient_email,login_identifier,amount_cents,request_key,token_hash,token_ciphertext,temporary_password_hash,password_ciphertext,expires_at,created_by_user_id,charge_selection,admin_message)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now()+interval '7 days',$12,$13::jsonb,$14) RETURNING *`,
+        [preview.accountId,preview.payerMemberId,preview.payerRevision,preview.recipientEmail,preview.loginIdentifier,selection.amountCents,input.requestKey,
+          digest(secret),encryptAccountInviteToken(secret),await bcrypt.hash(password,10),encryptAccountInviteToken(password),input.actorUserId,
+          selection.chargeSelection ? JSON.stringify(selection.chargeSelection) : null,selection.adminMessage])).rows[0]
       }
-      if (request.delivery_status==='sent') { await db.query('COMMIT');return {id:Number(request.id),...preview,expiresAt:request.expires_at,replayed:true} }
+      if (request.delivery_status==='sent') { await db.query('COMMIT');return {id:Number(request.id),...result,expiresAt:request.expires_at,replayed:true} }
       const delivery=await send({request,token:decryptAccountInviteToken(request.token_ciphertext),password:decryptAccountInviteToken(request.password_ciphertext),payerName:preview.payerName})
       if (!delivery?.sent) throw error('The billing request email could not be delivered. No login credentials were changed.',503)
       await db.query(`UPDATE billing_payer_request SET delivery_status='sent',sent_at=now() WHERE id=$1`,[request.id])
@@ -98,9 +156,10 @@ export async function sendBillingPayerRequest(pool,input,{send=sendBillingPayerR
       await db.query('UPDATE billing_payer_request SET revoked_at=now() WHERE family_billing_account_id=$1 AND id<>$2 AND completed_at IS NULL AND revoked_at IS NULL',[preview.accountId,request.id])
       await recordBillingActivity(db,{eventKey:`billing-payer-request-sent:${request.id}`,accountId:preview.accountId,
         memberId:preview.payerMemberId,eventType:'billing_payer_request_sent',summary:'Billing account setup and payment request emailed to the family payer.',
-        details:{requestId:Number(request.id),recipientEmail:preview.recipientEmail,amountCents:preview.amountCents},actorUserId:input.actorUserId})
+        details:{requestId:Number(request.id),recipientEmail:preview.recipientEmail,amountCents:selection.amountCents,
+          selectedChargeIds:selection.chargeSelection?.map(row=>row.chargeId),adminMessage:selection.adminMessage},actorUserId:input.actorUserId})
       await db.query('COMMIT')
-      return {id:Number(request.id),...preview,expiresAt:request.expires_at,replayed:false}
+      return {id:Number(request.id),...result,expiresAt:request.expires_at,replayed:false}
     } catch(e){await db.query('ROLLBACK');throw e}
   })
 }
@@ -155,6 +214,7 @@ export async function loadBillingPayerRequest(pool,auth,dependencies={}) {
     recipientEmail:request.recipient_email,username:payer.login_username||payer.member_username||'',
     members:await familyMembers(pool,payer),amountCents:await payerRequestAmount(pool,payer.id,dependencies.snapshotLoader,request),
     requestedAmountCents:request.amount_cents,profileVerified:!!request.profile_verified_at,
+    chargeSelection:request.charge_selection,adminMessage:request.admin_message,
     cardVerified:!!request.card_verified_at,completed:!!request.completed_at,expiresAt:request.expires_at}
 }
 
@@ -295,7 +355,8 @@ export async function billingPayerRequestCheckout(pool,auth,input,dependencies={
     const checkout=await (dependencies.createCheckout??createCustomerBalanceCheckoutSession)(db,{account:payer,
       successUrl:`${publicAppUrl()}/billing/request?request=${request.id}&payment=returned`,
       cancelUrl:`${publicAppUrl()}/billing/request?request=${request.id}&payment=cancelled`,
-      idempotencyKey:`payer-request:${request.id}:${generation}`,savePaymentMethodForAutopay:false})
+      idempotencyKey:`payer-request:${request.id}:${generation}`,savePaymentMethodForAutopay:false,
+      ...(request.charge_selection ? {amountCents,selectedChargeIds:request.charge_selection.map(row=>row.chargeId)} : {})})
     if(checkout.amountCents!==amountCents)throw error('The payable amount changed. Refresh this request before paying.',409)
     await db.query('UPDATE billing_payer_request SET checkout_id=$2,checkout_amount_cents=$3 WHERE id=$1',[request.id,checkout.id,checkout.amountCents])
     return {url:checkout.url,amountCents:checkout.amountCents,paid:checkout.status==='succeeded'}

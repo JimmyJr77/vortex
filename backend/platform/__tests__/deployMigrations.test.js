@@ -162,6 +162,7 @@ test('release deploy includes application content migrations without broadening 
     '891_crm_follow_up.sql',
     '892_crm_trial_attendance.sql',
     '893_billing_payer_requests.sql',
+    '894_billing_payer_request_selection.sql',
     '840_staff_legal_signatures.sql',
   ])
   assert.deepEqual(DEPLOY_RELEASE_MIGRATION_FILES, [

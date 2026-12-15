@@ -24,4 +24,5 @@ export async function installPayerRequestFixture(db) {
       INSERT INTO billing_charge(id,family_billing_account_id,member_id,source_type,description,amount_cents)
         VALUES(1,1,2,'manual','December tuition and annual fees',44000),(2,1,2,'manual','January tuition',36000);`)
     await db.query(await fs.readFile(new URL('../../../migrations/893_billing_payer_requests.sql',import.meta.url),'utf8'))
+    await db.query(await fs.readFile(new URL('../../../migrations/894_billing_payer_request_selection.sql',import.meta.url),'utf8'))
 }

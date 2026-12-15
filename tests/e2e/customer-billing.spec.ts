@@ -1436,21 +1436,36 @@ test('staff preview the payer and amount before sending temporary billing access
   const captured: CapturedRequests = { searchQueries: [], priceChanges: [], customCharges: [], customChargeKeys: [], refunds: [], refundKeys: [], retryCount: 0 }
   await openCustomerBilling(page, captured)
   await findRiveraAccount(page)
-  const preview = { payerMemberId: 10, payerName: 'Alex Rivera', recipientEmail: 'alex.rivera@example.com', amountCents: 14500, payerRevision: 2 }
+  const preview = { payerMemberId: 10, payerName: 'Alex Rivera', recipientEmail: 'alex.rivera@example.com', amountCents: 14500, payerRevision: 2,
+    availableAmountCents: 14500, selectionRevision: 'selection-revision-test', charges: [
+      { chargeId: 71, memberName: 'Alex Rivera', description: 'Tornadoes Thursday', billingMonth: '2026-12', classKey: 'subscription:1', availableCents: 6000 },
+      { chargeId: 72, memberName: 'Alex Rivera', description: 'Tornadoes Thursday', billingMonth: '2027-01', classKey: 'subscription:1', availableCents: 6000 },
+      { chargeId: 73, memberName: 'Sam Rivera', description: 'Tornadoes Tuesday', billingMonth: '2026-12', classKey: 'subscription:2', availableCents: 1000 },
+      { chargeId: 74, memberName: 'Sam Rivera', description: 'Tornadoes Tuesday', billingMonth: '2027-01', classKey: 'subscription:2', availableCents: 1500 },
+    ] }
   let sent = 0
   await page.route('**/api/admin/customer-billing/families/42/payer-request-preview', route => route.fulfill({ json: { success: true, data: preview } }))
   await page.route('**/api/admin/customer-billing/families/42/payer-requests', async route => {
-    expect(route.request().postDataJSON()).toEqual(preview)
+    expect(route.request().postDataJSON()).toEqual({ payerMemberId: 10, payerRevision: 2, recipientEmail: preview.recipientEmail, selectionRevision: preview.selectionRevision, selectedChargeIds: [71], amountCents: 4000, adminMessage: 'December Thursday tuition only. Please pay $40 now.' })
     expect(route.request().headers()['idempotency-key']).toMatch(/^payer-request-/)
     sent++
-    await route.fulfill({ json: { success: true, data: { ...preview, id: 91 } } })
+    await route.fulfill({ json: { success: true, data: { ...preview, amountCents: 4000, id: 91 } } })
   })
   await page.getByRole('button', { name: 'Send billing request', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Send billing request', exact: true })
   await expect(dialog.getByText('alex.rivera@example.com', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('$145.00', { exact: true })).toBeVisible()
+  const amount = dialog.getByLabel('Requested payment amount ($)')
+  await expect(amount).toHaveValue('145.00')
+  await dialog.getByRole('checkbox', { name: 'January 2027', exact: true }).uncheck()
+  await expect(amount).toHaveValue('70.00')
+  await dialog.getByRole('group', { name: 'Classes and fees to include' }).getByRole('checkbox', { name: /Tornadoes Tuesday/ }).uncheck()
+  await expect(amount).toHaveValue('60.00')
+  await amount.fill('61.00')
+  await expect(dialog.getByRole('button', { name: /Send setup and payment request/ })).toBeDisabled()
+  await amount.fill('40.00')
+  await dialog.getByLabel('Message to payer').fill('December Thursday tuition only. Please pay $40 now.')
   expect(sent).toBe(0)
-  await dialog.getByRole('button', { name: 'Send setup and payment request' }).click()
-  await expect(page.getByText('Billing setup and payment request sent to alex.rivera@example.com for $145.00.', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Send setup and payment request · $40.00' }).click()
+  await expect(page.getByText('Billing setup and payment request sent to alex.rivera@example.com for $40.00.', { exact: true })).toBeVisible()
   expect(sent).toBe(1)
 })

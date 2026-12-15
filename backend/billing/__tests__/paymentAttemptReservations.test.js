@@ -175,6 +175,25 @@ test('a new payment attempt is blocked while an external Stripe refund awaits re
   assert.equal(pool.state.attempts.length, 0)
 })
 
+test('a customized partial payment reserves only selected bills and pins its selection on replay', async () => {
+  const pool = reservationPool()
+  const input = { accountId: 7, attemptType: 'member_balance_checkout', requestKey: 'selected-partial', amountCents: 3000, selectedChargeIds: [11] }
+  const reserved = await reserveBillingPaymentAttempt(pool, input)
+  assert.deepEqual(reserved.reservations.map(line => [line.billing_charge_id, line.amount_cents]), [[11, 3000]])
+  assert.equal((await reserveBillingPaymentAttempt(pool, input)).replayed, true)
+  await assert.rejects(reserveBillingPaymentAttempt(pool, { ...input, selectedChargeIds: [10] }), /different payment details/)
+  await assert.rejects(reserveBillingPaymentAttempt(pool, { ...input, requestKey: 'too-much', amountCents: 6000 }), /exceeds/)
+  await assert.rejects(reserveBillingPaymentAttempt(pool, { ...input, selectedChargeIds: [] }), /Select at least/)
+})
+
+test('explicit multi-month selections apply partial payments in service-date order', async () => {
+  const pool = reservationPool()
+  pool.state.candidates[0].service_period_start = '2027-02-01'
+  pool.state.candidates[1].service_period_start = '2027-01-01'
+  const reserved = await reserveBillingPaymentAttempt(pool, { accountId: 7, attemptType: 'member_balance_checkout', requestKey: 'selected-date-order', amountCents: 6000, selectedChargeIds: [10, 11] })
+  assert.deepEqual(reserved.reservations.map(line => [line.billing_charge_id, line.amount_cents]).sort((a,b)=>a[0]-b[0]), [[10, 1000], [11, 5000]])
+})
+
 test('a new payment attempt is blocked while paid Checkout fulfillment is unresolved', async () => {
   const pool = reservationPool({ unresolvedPaidCheckout: true })
   await assert.rejects(
@@ -1245,7 +1264,7 @@ test('invoice selection and general allocation exclude every active remote attem
 test('reservation availability and completion status ignore unsettled payment applications', () => {
   const source = fs.readFileSync(path.join(testDirectory, '../paymentAttemptReservations.js'), 'utf8')
   const candidateSource = source.slice(
-    source.indexOf('async function loadReservationCandidates'),
+    source.indexOf('export async function loadBillingPaymentCandidates'),
     source.indexOf('export async function reserveBillingPaymentAttempt'),
   )
   const completionSource = source.slice(

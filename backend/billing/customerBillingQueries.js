@@ -1460,7 +1460,7 @@ function encodeCursor(row) {
   })).toString('base64url')
 }
 
-async function loadTransactionClassDisplay(pool, chargeIds = []) {
+export async function loadTransactionClassDisplay(pool, chargeIds = []) {
   const ids = [...new Set(chargeIds.map(Number).filter(Number.isFinite))]
   const displayByChargeId = new Map()
   if (ids.length === 0) return displayByChargeId

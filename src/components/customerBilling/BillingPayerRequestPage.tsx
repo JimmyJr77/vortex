@@ -5,6 +5,7 @@ import { Loader2, LockKeyhole, CheckCircle2 } from 'lucide-react'
 import { getApiUrl } from '../../utils/api'
 import TextInput from '../common/TextInput'
 import { money } from './format'
+import { requestMonthLabel, type BillingRequestCharge } from './billingPayerRequestTypes'
 
 interface FamilyMember {
   id: number
@@ -37,6 +38,8 @@ interface BillingRequest {
   profileVerified: boolean
   cardVerified: boolean
   completed: boolean
+  chargeSelection: BillingRequestCharge[] | null
+  adminMessage: string
 }
 const inputClass = 'mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-gray-950'
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg bg-vortex-red px-5 py-3 font-semibold text-white disabled:opacity-50'
@@ -159,6 +162,8 @@ export default function BillingPayerRequestPage() {
         <button className={buttonClass} disabled={busy || !requestId || !params.get('token')}>{busy ? 'Signing in…' : 'Open billing request'}</button>
       </form> : data ? <div className="mt-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-4"><div><strong>{data.familyName}</strong><p className="text-sm text-gray-600">{data.recipientEmail}</p></div><div className="text-right"><span className="block text-sm text-gray-600">Current requested payment</span><strong className="text-2xl">{money(data.amountCents)}</strong></div></div>
+        {data.adminMessage ? <section className="rounded-xl border border-gray-200 p-4"><h2 className="font-bold">Message from Vortex</h2><p className="mt-2 whitespace-pre-wrap">{data.adminMessage}</p></section> : null}
+        {data.chargeSelection ? <section className="rounded-xl border border-gray-200 p-4"><h2 className="font-bold">Bills covered by this request</h2><ul className="mt-3 space-y-2">{data.chargeSelection.map(row => <li key={row.chargeId} className="text-sm"><strong>{row.description}</strong><span className="block text-gray-600">{row.memberName} · {requestMonthLabel(row.billingMonth)}</span></li>)}</ul><p className="mt-3 text-sm text-gray-600">Payments apply only to these bills, in service-date order. Any unpaid remainder stays owed.</p>{data.amountCents < data.requestedAmountCents && !paid ? <p className="mt-2 text-sm text-gray-600">The original request was {money(data.requestedAmountCents)}. Payments or adjustments have reduced the amount available to collect.</p> : null}</section> : null}
         {paid ? <div role="status" className="rounded-xl bg-emerald-50 p-5 text-emerald-950"><CheckCircle2 className="mb-2 h-7 w-7" /><h2 className="text-xl font-bold">Payment received</h2><p className="mt-2">Your payment has been confirmed. Your family billing account will update as the payment is recorded.</p><a className="mt-4 inline-block font-semibold underline" href="/?billing=update">Sign in to your Member Portal</a></div> : data.amountCents <= 0 ? <p role="status" className="rounded-xl bg-emerald-50 p-5">There is no outstanding payment to collect. Your balance has been paid or adjusted.</p> : !data.profileVerified ? <form onSubmit={saveProfile} className="space-y-6">
           <section className="space-y-4"><h2 className="text-xl font-bold">1. Set your permanent login</h2><p className="text-sm text-gray-600">Your new password replaces any previous password when you save your verified information.</p>
             <label className="block font-medium">Permanent username<input required maxLength={50} autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} className={inputClass} /></label>
