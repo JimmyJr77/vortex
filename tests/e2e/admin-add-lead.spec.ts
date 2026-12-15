@@ -25,8 +25,8 @@ async function adminLeadPage(page: import('@playwright/test').Page) {
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
-  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Inquiry records', exact: true }).click()
   await page.getByRole('button', { name: 'Add lead', exact: true }).click()
   return { dialog: page.getByRole('dialog', { name: 'Add lead', exact: true }), submitted }
 }

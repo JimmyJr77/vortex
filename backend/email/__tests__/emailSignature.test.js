@@ -76,6 +76,8 @@ test('all outbound SMTP messages receive one complete Vortex signature without w
         assert.ok(mail.html.includes(`data-vortex-email-layout-version="${EMAIL_LAYOUT_VERSION}"`), `${category} uses the approved version`)
         assert.ok(mail.html.includes(EMAIL_SIGNATURE_MARKER), `${category} uses the approved signature`)
         assert.ok(mail.html.includes(emailFooterHtml.html), `${category} retains the complete approved footer`)
+        assert.equal(occurrences(mail.html, 'Unsubscribe from optional Vortex emails'), 1)
+        assert.equal(occurrences(mail.text, 'Unsubscribe from optional Vortex emails'), 1)
         assert.ok(mail.html.indexOf(`cid:${EMAIL_LOGO_CID}`) < mail.html.indexOf('Your Vortex account update.'), `${category} displays its header before the message`)
       }
     })

@@ -126,13 +126,15 @@ Leads exposes contacted and follow-up flags, the original inquiry, and dated not
 from the linked family account. Existing notes are preserved before form edits;
 new notes use the same note table and facility authorization as the original admin.
 
-CRM includes the Directory and Leads views. The directory stage comes from
+Leads and CRM have separate entries in the admin sidebar. CRM keeps the
+directory, inquiry history, contact preferences, trial and enrollment records.
+**Open lead timeline** goes to the corresponding family in Leads. The directory stage comes from
 inquiries, canonical trial bookings, accounts, enrollments, and enrollment
 history. A family with an active enrollment stays enrolled when a sibling
 cancels. The timeline shows events per athlete. Staff with member editing and
 scheduling permissions can record attendance after the trial class ends.
 
-In Leads, select up to ten recipients and choose **Review follow-up**. Staff can
+In the inquiry records in Leads, select up to ten recipients and choose **Review follow-up**. Staff can
 also prepare a follow-up from an individual CRM record. The review uses the saved
 recipient address, lifecycle stage, prior sends, and communication preference.
 Only recorded affirmative permission qualifies. A preselected checkbox on a
@@ -149,6 +151,52 @@ SMTP. The general email kill switch also applies. `CRM_FOLLOW_UP_API_ORIGIN`
 defaults to the production API. Use a public HTTPS API origin for other
 environments if testing real link redirects there. Recipient review, history,
 and preference changes work with sending disabled.
+
+### Family lead pipeline
+
+**Action Center** prioritizes unanswered messages and overdue work. Use the
+ellipsis on a family to open its timeline, record a conversation, add an
+internal note, assign staff, schedule a follow-up, update the stage, mark a
+missed trial, or close an opportunity with a required reason. Recording a
+call or text saves a log entry. Only the email composer sends a message.
+
+**Active** covers open prospective families, including staff entries,
+inquiries, bookings and incomplete signups. **Former** covers all known
+previously enrolled families with no active class. No age cutoff applies.
+The last day enrolled is the day before an effective drop, or the last day
+of a completed class window. Unknown dates stay unknown. A lost former family
+remains in Former with no recruitment task. A new inquiry or reply can reopen
+interest without erasing the original reason. Confirmed future starts and
+pauses suspend recruitment. A reply task can still appear for an enrolled family.
+
+The family queues, inquiry status and conversion report share the same
+enrollment calculation. A confirmed class for any household member counts.
+Trials, assessments, waitlists, annual fees, holds and drop-ins do not.
+Overlapping classes and adjacent transfers count each covered day once.
+The first conversion remains in reporting after cancellation or reactivation.
+Legacy registration contact links remain intact, even when their original
+status described account creation as conversion.
+
+The pipeline reads the original sources each time it loads. It requires no
+bulk creation of lead, member, login or family records. Confirmed ownership
+and retired identity mappings take priority over contact matching. Conflicts
+stay in **Review**. A staff association adds a workflow link only. It grants
+no portal access or guardian authority and moves no billing history.
+
+Deploy the registered database migrations before updating the admin client.
+Migrations 895 and 896 provide the identity history and normalized email
+constraint. Migration 898 journals staff actions and enrollment confirmations.
+Migration 899 adds team email, template approval, attachments and opt-out
+suppression. See [team mailbox setup](../../docs/lead-mailbox.md) for the
+Google authorization, label and independent sync and sending switches.
+
+Run `node backend/scripts/audit-lead-pipeline.mjs FACILITY_ID` with
+`NEW_ADMIN_TEST_DATABASE_URL` for rehearsal. The explicit `--production`
+option selects `EXTERNAL_DB_URL`. Both modes use a read-only transaction
+and print aggregate counts. Check source coverage, duplicates, unassigned
+inquiries, missing household links and unknown last-active dates before release.
+Review counts overlap the other lists. Unattributed records stay in their
+source until someone can establish the correct facility and household.
 
 Regression coverage: `tests/e2e/new-admin-enrollment-actions.spec.ts` and the rollback-only
 `backend/billing/__tests__/enrollmentActions.postgres.test.js` (opt in with

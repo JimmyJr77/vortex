@@ -1,8 +1,7 @@
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from 'lucide-react'
 import { formatDateShort } from '../../utils/dateUtils'
-import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 import MemberRecordActions from '../admin/MemberRecordActions'
 import { allowed, useRead, useSearch, type Access, type Page } from './api'
 import { button, cell, Dialog, Empty, ErrorNotice, input, Loading, Pager, Status } from './shared'
@@ -11,8 +10,6 @@ import type { LeadAcquisition } from './leadTypes'
 import CRMCommunication from './CRMCommunication'
 import { CRMLifecycleTimeline, type LifecycleHistory } from './CRMLifecycleTimeline'
 import { lifecycleLabels, type Lifecycle } from './crmLifecycle'
-
-const Leads = lazyWithRetry(() => import('./Leads'))
 
 const crmPath = '/api/admin/new-admin/crm'
 const unknown = '—'
@@ -157,9 +154,9 @@ function ActiveStatus({ person }: { person: Pick<PersonRow, 'status' | 'leadStat
   </div>
 }
 
-function CRMDetails({ row, revision, canManageEmail, canMarkAttendance, onChanged, onClose, onMember, onFamily }: {
+function CRMDetails({ row, revision, canManageEmail, canMarkAttendance, onChanged, onClose, onMember, onFamily, onLead }: {
   row: PersonRow; revision: number; canManageEmail: boolean; canMarkAttendance: boolean; onChanged: () => void;
-  onClose: () => void; onMember: (id: number) => void; onFamily: (id: number) => void
+  onClose: () => void; onMember: (id: number) => void; onFamily: (id: number) => void; onLead: (key: string) => void
 }) {
   const [page, setPage] = useState(1)
   const [retry, setRetry] = useState(0)
@@ -177,6 +174,7 @@ function CRMDetails({ row, revision, canManageEmail, canMarkAttendance, onChange
         <Enrollment enrolled={person.enrolled} />
         {person.lifecycle ? <Status value={lifecycleLabels[person.lifecycle]} /> : null}
         {person.kind !== 'family' ? <><FamilyActiveStatus person={person} /><FamilyEnrollment person={person} /></> : null}
+        {person.kind !== 'staff' && <button type="button" className={button} onClick={() => onLead(person.kind + ':' + person.id)}>Open lead timeline</button>}
         {person.kind === 'member' ? <button type="button" className={button} onClick={() => onMember(person.id)}>Open member account</button> : null}
         {person.familyId != null ? <button type="button" className={button} onClick={() => onFamily(person.familyId!)}>Open family workspace</button> : null}
       </div>
@@ -268,28 +266,17 @@ function CRMDetails({ row, revision, canManageEmail, canMarkAttendance, onChange
 }
 
 interface CRMProps {
-  access: Access; revision: number; onMember: (id: number) => void; onFamily: (id: number) => void
+  access: Access; revision: number; onMember: (id: number) => void; onFamily: (id: number) => void; onLead: (key: string) => void
 }
 
 export default function CRM(props: CRMProps) {
-  const [view, setView] = useState<'directory' | 'leads'>('directory')
   return <section aria-label="CRM" className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-2xl font-bold text-slate-950">CRM</h2>
-      <div role="group" aria-label="CRM views" className="flex gap-2">
-        <button type="button" className={view === 'directory' ? `${button} portal-primary` : button}
-          aria-pressed={view === 'directory'} onClick={() => setView('directory')}>Directory</button>
-        <button type="button" className={view === 'leads' ? `${button} portal-primary` : button}
-          aria-pressed={view === 'leads'} onClick={() => setView('leads')}>Leads</button>
-      </div>
-    </div>
-    {view === 'directory' ? <CRMDirectory {...props} /> : <Suspense fallback={<Loading label="Loading leads…" />}>
-      <Leads access={props.access} revision={props.revision} onOpenMember={props.onMember} />
-    </Suspense>}
+    <h2 className="text-2xl font-bold text-slate-950">CRM</h2>
+    <CRMDirectory {...props} />
   </section>
 }
 
-function CRMDirectory({ access, revision, onMember, onFamily }: CRMProps) {
+function CRMDirectory({ access, revision, onMember, onFamily, onLead }: CRMProps) {
   const [query, setQuery] = useState('')
   const [classQuery, setClassQuery] = useState('')
   const [familiesOnly, setFamiliesOnly] = useState(false)
@@ -456,6 +443,6 @@ function CRMDirectory({ access, revision, onMember, onFamily }: CRMProps) {
       canManageEmail={allowed(access, 'members.edit') && allowed(access, 'marketing.manage')}
       canMarkAttendance={allowed(access, 'members.edit') && allowed(access, 'scheduling.manage')}
       onChanged={() => setRetry(value => value + 1)}
-      onClose={() => setSelected(null)} onMember={onMember} onFamily={onFamily} /> : null}
+      onClose={() => setSelected(null)} onLead={onLead} onMember={onMember} onFamily={onFamily} /> : null}
   </section>
 }

@@ -13,6 +13,7 @@ import { bookMemberFreeTrial, trialAgeOnDate, validateTrialSelection } from '../
 import { inquiryInput } from './leadInquiry.js'
 import { leadInput, updateLead } from './leads.js'
 import { id, inputError } from './common.js'
+import { assertInvitationEligible } from './leadPipeline.js'
 import { recordFreeTrialLead } from './trialLeads.js'
 
 const digest = value => crypto.createHash('sha256').update(String(value)).digest('hex')
@@ -131,6 +132,7 @@ export async function updateLeadInvitation(pool, { facilityId, inviteId, body, c
     if (!invite) throw inputError('Invitation not found.', 404)
     if (invite.used_at || new Date(invite.expires_at) <= new Date()) throw inputError('This invitation is completed or expired.', 409)
     if (!lead || lead.archived || lead.converted_member_id || lead.member_id || lead.trial_contact_member_id) throw inputError('This lead already has an account or is no longer open.', 409)
+    await assertInvitationEligible(db,facilityId,lead.id)
     const revision = invite.pending_payload.revision || 0
     if (!Number.isInteger(body.revision) || body.revision !== revision) throw inputError('This invitation changed. Close and reopen it before editing.', 409)
     const children = inquiryInput({ campers: body.children }).campers
@@ -184,6 +186,7 @@ export async function createLeadInvitation(pool, { facilityId, leadId, userId, b
     const lead = (await client.query('SELECT * FROM registrations WHERE id=$1 AND facility_id=$2 AND archived IS NOT TRUE FOR UPDATE', [id(leadId), facilityId])).rows[0]
     if (!lead) throw inputError('Lead not found.', 404)
     if (lead.converted_member_id || lead.member_id || lead.trial_contact_member_id) throw inputError('This lead already has a member account. Open that account to manage registrations.', 409)
+    await assertInvitationEligible(client,facilityId,lead.id)
     const purpose = body.mode === 'trial' ? 'trial' : 'registration'
     const existing = (await client.query(`SELECT * FROM account_invite WHERE registration_id=$1 AND facility_id=$2
       AND invite_type='lead_registration' AND used_at IS NULL AND expires_at>now() ORDER BY id DESC LIMIT 1 FOR UPDATE`, [lead.id,facilityId])).rows[0]
@@ -247,6 +250,7 @@ export async function deliverLeadInvitation(pool, { facilityId, inviteId, resend
     if (!invite) throw inputError('Invitation not found.', 404)
     if (invite.used_at || new Date(invite.expires_at) <= new Date()) throw inputError('This invitation is completed or expired.', 409)
     if (!lead || lead.archived || lead.converted_member_id || lead.member_id || lead.trial_contact_member_id) throw inputError('This lead already has an account or is no longer open.', 409)
+    await assertInvitationEligible(db,facilityId,lead.id)
     const email = normalizeSignupEmail(lead.email)
     if (!email) throw inputError('Update the lead with a valid email address before sending the invitation.')
     if (email !== invite.invitee_email) {
@@ -450,6 +454,7 @@ export async function completeLeadRegistration(pool, inviteId, body, request = {
       throw inputError('This lead already has an account or is no longer open. Contact Vortex to continue.', 409)
     }
     if (new Date(invite.expires_at) <= new Date()) throw inputError('This invitation has expired. Ask Vortex for a new invitation.', 410)
+    await assertInvitationEligible(db,invite.facility_id,lead.id,{redeeming:true})
     if (normalizeSignupEmail(primaryAdult.email) !== String(invite.invitee_email).trim().toLowerCase()) throw inputError('Use the email address that received this invitation.')
     if (await bcrypt.compare(String(primaryAdult.password || ''), invite.temporary_password_hash)) throw inputError('Choose a new password, different from the temporary password.')
     const children = Array.isArray(body.additionalMembers) ? body.additionalMembers : []

@@ -48,6 +48,7 @@ export async function isSuppressed(email, stream) {
     return { suppressed: false }
   } catch (err) {
     console.warn('[emailDeliveryStore] isSuppressed query failed:', err?.message || err)
+    if (stream === STREAM_MARKETING) return { suppressed: true, scope: 'marketing', reason: 'preference_check_unavailable' }
     return { suppressed: false }
   }
 }
@@ -57,8 +58,9 @@ export async function addSuppression(email, { scope = 'global', reason, source =
   const normalized = normalizeEmail(email)
   try {
     await _pool.query(
-      `INSERT INTO email_suppression (email, scope, reason, source, detail)
-       VALUES ($1, $2, $3, $4, $5)
+      `WITH locked AS (SELECT pg_advisory_xact_lock(hashtextextended('marketing:'||LOWER($1),0)))
+       INSERT INTO email_suppression (email, scope, reason, source, detail)
+       SELECT $1, $2, $3, $4, $5 FROM locked
        ON CONFLICT (LOWER(email), scope) WHERE released_at IS NULL DO NOTHING`,
       [normalized, scope, reason, source, detail],
     )

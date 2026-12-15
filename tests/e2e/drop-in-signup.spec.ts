@@ -137,6 +137,7 @@ async function mockDropInApi(page: Page, options: {
       })
     }
     if (path === '/api/signup/waivers') return json(waivers)
+    if (path === '/api/signup/check-email') return json({ exists: false, loginRequired: false })
     if (path === '/api/signup/family') return json({ payerMemberId: 101, memberIds: [101, 102], pendingEnrollments: [] })
     if (path === '/api/members/login') {
       if (options.autoLoginFails && loginAttempts++ === 0) return route.fulfill({ status: 503, json: { success: false, message: 'Sign in again to continue.' } })

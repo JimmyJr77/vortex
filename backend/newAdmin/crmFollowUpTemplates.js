@@ -50,8 +50,8 @@ export function renderFollowUp(variant, token) {
     if (!token || !link) return tag
     return tag.replace(href, `${followUpApiOrigin()}${apiPath}/click/${token}/${link.key}`)
   }).replace('</body>', () => {
-    const preference = unsubscribeUrl ? `<a href="${escapeHtml(unsubscribeUrl)}" style="color:#555555;">Unsubscribe from Vortex follow-up emails</a>`
-      : 'Unsubscribe from Vortex follow-up emails'
+    const preference = unsubscribeUrl ? `<a href="${escapeHtml(unsubscribeUrl)}" style="color:#555555;">Unsubscribe from optional Vortex emails</a>`
+      : 'Unsubscribe from optional Vortex emails'
     return `<p style="margin:0;padding:4px 16px 24px;color:#555555;font:13px/20px Arial,sans-serif;text-align:center;">${preference}</p>\n</body>`
   })
   return { subject: template.subject, templateVersion: template.version, html, text: htmlText(html), unsubscribeUrl }

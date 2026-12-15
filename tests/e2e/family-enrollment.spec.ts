@@ -46,6 +46,7 @@ async function setup(page: Page, options: { stripe?: boolean; delayFirst?: boole
     if (path === '/api/signup/catalog/programs') return json(route, [{ id: 1, name: 'Test Gymnastics' }])
     if (path === '/api/signup/catalog/programs/1/classes') return json(route, [{ id: 2, name: 'Test Class', schedulingFormId: 3 }])
     if (path === '/api/signup/waivers') return json(route, [])
+    if (path === '/api/signup/check-email') return json(route, { exists: false, loginRequired: false })
     if (path === '/api/signup/suggest-username') return json(route, { username: 'fixture-parent' })
     // Never let this fixture call an unmocked production API.
     return json(route, {})

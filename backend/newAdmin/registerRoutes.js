@@ -1,3 +1,5 @@
+import { registerLeadPipelineRoutes, pipelineInquiries } from './leadPipeline.js'
+import { registerLeadMailboxRoutes } from './leadMailbox.js'
 import { loadEnrollmentOrder, saveEnrollmentOrder } from '../programs/enrollmentOrder.js'
 import { saveClassSetupDropIns } from '../programs/classSetupDropIns.js'
 import { loadScheduleExport, scheduleExportPdf } from './scheduleExport.js'
@@ -10,7 +12,7 @@ import { createCanonicalAdminAuth,canonicalAdminPermission } from '../platform/c
 import { listAccountDirectory } from '../accounts/accountDirectory.js'
 import { createSchedulingHandlers } from '../scheduling/handlers.js'
 import { handler,id,inputError } from './common.js'
-import { listLeads,createLead,saveLead,leadNotes,convertLead,createScopedMember } from './leads.js'
+import { createLead,saveLead,leadNotes,convertLead,createScopedMember } from './leads.js'
 import { loadLeadTrialBooking, bookLeadTrialForStaff } from './leadTrialBooking.js'
 import { listClasses,classDetail,memberDetail } from './reads.js'
 import { schedulingScopeMiddleware } from './scope.js'
@@ -69,6 +71,8 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.use(base,(req,res,next)=>req.canonicalAccess?next():auth(req,res,next))
   const allow=permission=>permissionMiddleware(pool,permission)
   const facility=req=>req.canonicalAccess.facilityId
+  registerLeadPipelineRoutes(app,pool,{allow})
+  registerLeadMailboxRoutes(app,pool,{allow})
   app.get(`${base}/enroll-order`,allow('classes.manage'),handler(req=>loadEnrollmentOrder(pool,facility(req))))
   app.put(`${base}/enroll-order`,allow('classes.manage'),handler(req=>saveEnrollmentOrder(pool,facility(req),req.body)))
   app.get(`${base}/timesheets/options`,allow([]),handler(req=>timesheetOptions(pool,req.canonicalAccess)))
@@ -139,7 +143,7 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
     try{await client.query('BEGIN');const result=await createScopedMember(client,facility(req),req.body);await client.query('COMMIT');return result}
     catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
   }))
-  app.get(`${base}/leads`,allow('members.view'),handler(req=>listLeads(pool,facility(req),req.query)))
+  app.get(`${base}/leads`,allow('members.view'),handler(req=>pipelineInquiries(pool,facility(req),req.query)))
   app.get(`${base}/job-applications`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>listJobApplications(pool,facility(req),req.query)))
   app.get(`${base}/job-applications/:id`,allow('admin_access.manage'),setApplicationCacheControl,

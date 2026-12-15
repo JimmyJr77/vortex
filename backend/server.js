@@ -238,6 +238,8 @@ const SPORT_SITE_ORIGINS = [
 
 // CORS configuration - must be before helmet
 const allowedOrigins = [
+  // Same-origin form submissions from the API-hosted preference pages.
+  process.env.CRM_FOLLOW_UP_API_ORIGIN || 'https://vortex-backend-qybl.onrender.com',
   'http://localhost:5173',
   'https://vortexathletics.com',
   'https://www.vortexathletics.com',
@@ -2748,6 +2750,8 @@ app.get('/api/health', async (req, res) => {
     billingSchemaReady: requiredBillingSchemaReady,
     accessSchemaReady: requiredAccessSchemaReady,
     apiFeatures: {
+      crmFollowUpSending: crmFollowUpSendingEnabled(),
+      familyLeadPipeline: hasRegisteredRoute('/api/admin/new-admin/lead-pipeline'),
       highlights: hasRegisteredRoute('/api/admin/highlights'),
       publicHighlights: hasRegisteredRoute('/api/highlights'),
       scheduling: hasRegisteredRoute('/api/admin/scheduling/forms'),
@@ -2765,7 +2769,6 @@ app.get('/api/health', async (req, res) => {
       adminEmailTest: hasRegisteredRoute('/api/admin/email/test'),
       registrationInquiryOverhaul: true,
       inquiryFollowUpConsent: true,
-      crmFollowUpSending: crmFollowUpSendingEnabled(),
       schedulingEnrollSites: true,
       programPricingCostOptions: API_FEATURES.programPricingCostOptions === true,
       multiClassPassPackages: API_FEATURES.multiClassPassPackages === true,
@@ -3120,8 +3123,11 @@ app.get('/api/admin/registrations', async (req, res) => {
 app.get('/api/admin/newsletter', async (req, res) => {
   try {
     const result = await pool.query(`
-      SELECT * FROM newsletter_subscribers 
-      ORDER BY created_at DESC
+      SELECT n.* FROM newsletter_subscribers n
+      WHERE NOT EXISTS (SELECT 1 FROM email_suppression s
+        WHERE lower(btrim(s.email))=lower(btrim(n.email))
+          AND s.scope IN ('global','marketing') AND s.released_at IS NULL)
+      ORDER BY n.created_at DESC
     `)
 
     res.json({
@@ -11769,7 +11775,7 @@ app.use((err, req, res, next) => {
   reportError('Global error handler', {
     requestId: req.requestId,
     method: req.method,
-    path: req.originalUrl,
+    path: req.path,
     message: err?.message,
     stack: err?.stack,
   })

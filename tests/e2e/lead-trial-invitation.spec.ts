@@ -4,6 +4,7 @@ test('trial invitations save information and waivers before offering child-speci
   let completion: Record<string, unknown> | null = null
   const bookingRequests: Record<string, unknown>[] = []
   const availabilityRequests: string[] = []
+  const checkedEmails: string[] = []
   let completed = false
   const children = [
     { memberIndex: 1, memberId: 10, firstName: 'Casey', lastName: 'Rivera', dateOfBirth: '2016-01-01' },
@@ -15,6 +16,10 @@ test('trial invitations save information and waivers before offering child-speci
     const request = route.request()
     const path = new URL(request.url()).pathname
     let data: unknown = []
+    if (path === '/api/signup/check-email') {
+      checkedEmails.push(request.postDataJSON().email)
+      data = { exists: false, loginRequired: false }
+    }
     if (path.endsWith('/lead/8/session')) data = {
       purpose: 'trial', facilityId: 1, session: 'proof', username: 'jordanr',
       guardian: { firstName: 'Jordan', lastName: 'Rivera', email: 'parent@example.test', phone: '2025550101' },
@@ -64,6 +69,8 @@ test('trial invitations save information and waivers before offering child-speci
   await page.getByPlaceholder('Password *', { exact: true }).fill('NewPassword123!')
   await page.getByPlaceholder('Confirm password *', { exact: true }).fill('NewPassword123!')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText(/Step 2 of 3/)).toBeVisible()
+  expect(checkedEmails).toContain('parent@example.test')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Program enrollment' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Find trial dates' })).toHaveCount(0)

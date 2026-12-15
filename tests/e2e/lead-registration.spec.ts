@@ -19,8 +19,8 @@ test('staff invite a lead to a trial before the parent chooses a class date', as
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
-  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Inquiry records', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Convert', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /^Free trial$/i }).click()
   const dialog = page.getByRole('dialog', { name: 'Trial · Jordan Rivera' })
@@ -54,8 +54,8 @@ test('free trial dates and classes stay aligned with each child in Leads', async
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
-  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Inquiry records', exact: true }).click()
   await expect(page.getByRole('columnheader', { name: 'Date of free trial', exact: true })).toBeVisible()
   const headers = await page.getByRole('columnheader').allTextContents()
   expect(headers[headers.indexOf('Kid details') + 1]).toBe('Date of inquiry')
@@ -110,8 +110,8 @@ test('staff edit a sent registration invitation, preserve drafts on errors, and 
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
-  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Inquiry records', exact: true }).click()
   await page.getByRole('button', { name: 'Convert', exact: true }).click()
   let dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'Registration email sent' })).toBeVisible()
@@ -189,6 +189,7 @@ test(`invited parent completes registration with ${editEnrollments ? 'additional
         {kind:'reserved',programsId:1,classEventId:6,schedulingFormId:7,slotGroupId:8,timeSlotId:9,childIndex:0,label:'Gymnastics / Foundations · Monday 16:00–17:00',scheduleLabel:'Monday 16:00–17:00',enrollmentStartDate:'2027-01-10'},
       ],
     }
+    if(path==='/api/signup/check-email') data={exists:false,loginRequired:false}
     if(path.endsWith('/catalog/programs')) data=[{id:1,name:'Gymnastics'},{id:11,name:'Trampoline'}]
     if(path.endsWith('/catalog/programs/11/classes')) data=[{id:12,name:'Trampoline Basics',schedulingFormId:13}]
     if(path.endsWith('/catalog/classes/12/offerings')) data={formId:13,offerings:[],scheduleOptions:[{slotGroupId:14,timeSlotId:15,scheduleLabel:'Friday 16:00–17:00'}]}

@@ -24,6 +24,7 @@ async function mockTrialApi(page: Page, confirmation = true) {
       },
     }
     if (pathname === '/api/signup/waivers') response = { success: true, data: waivers }
+    if (pathname === '/api/signup/check-email') response = { success: true, data: { exists: false, loginRequired: false } }
     if (pathname === '/api/signup/family') response = { success: true, data: { completedDropIn: confirmation ? confirmedBooking : { ...confirmedBooking, status: 'payment_pending' } } }
     if (pathname === '/api/members/login') response = { success: true, token: 'test-parent-token', member: { id: 101, firstName: 'Test', lastName: 'Parent' } }
     if (pathname === '/api/members/family') response = {
@@ -259,6 +260,83 @@ test('existing guardian signs for an authorized child and receives the zero-doll
   })
   expect(submitted.find(item => item.path === '/api/members/free-trials/register')?.body).not.toHaveProperty('acquisition')
   expect(submitted.filter(item => /billing|checkout|stripe/.test(item.path))).toEqual([])
+})
+
+test('a registered email switches the new-family flow to sign-in and keeps the selected trial', async ({ page }) => {
+  const submitted = await mockTrialApi(page)
+  await page.route('**/api/signup/check-email', route => route.fulfill({ json: { success: true, data: { exists: true, loginRequired: true } } }))
+  await page.goto('/tests/fixtures/free-trial.html')
+  await page.getByPlaceholder('Email *', { exact: true }).fill(' Parent@Example.Test ')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('An account with this email already exists')
+  await expect(page.getByText('Step 1 of 3')).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in to existing account', exact: true }).click()
+  await expect(page.getByLabel('Email or username')).toHaveValue('parent@example.test')
+  await page.getByLabel('Password', { exact: true }).fill('FixturePassword123')
+  await page.getByRole('button', { name: 'Sign in and continue' }).click()
+  await page.getByRole('radio', { name: /Test Child/ }).check()
+  await signTestWaivers(page)
+  await page.getByRole('button', { name: 'Confirm free trial · $0' }).click()
+  await expect(page.getByRole('heading', { name: 'You’re in. Let’s get moving.' })).toBeVisible()
+  expect(submitted.filter(item => item.path === '/api/signup/family')).toHaveLength(0)
+  expect(submitted.find(item => item.path === '/api/members/free-trials/register')?.body).toMatchObject({ slotGroupId: 200, classDate: '2027-01-12' })
+})
+
+test('personal child email checks distinguish the guardian address from an existing separate account', async ({ page }) => {
+  const submitted = await mockTrialApi(page)
+  await page.goto('/tests/fixtures/free-trial.html')
+  await completeGuardianAndChild(page)
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await page.locator('#family-0-email-source').selectOption('youth')
+  const email = page.getByPlaceholder('Athlete email *')
+  await email.fill('Trial-Test@Example.Invalid')
+  await page.getByRole('button', {name:'Continue', exact:true}).click()
+  await expect(page.getByRole('alert')).toContainText('already on the form')
+  await expect(page.getByRole('button', {name:'Sign in to existing account'})).toHaveCount(0)
+  await page.route('**/api/signup/check-email', route => route.fulfill({json: {
+    success: true, data: {exists: route.request().postDataJSON().email === 'child@example.test'},
+  }}))
+  await email.fill('Child@Example.Test')
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('family member’s email is already registered')
+  await expect(page.getByText('Step 2 of 3')).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in to existing account', exact: true }).click()
+  await expect(page.getByLabel('Email or username')).toHaveValue('child@example.test')
+  expect(submitted.filter(item => item.path === '/api/signup/family')).toHaveLength(0)
+})
+
+test('a conflicting final signup response offers existing-account login without losing the trial time', async ({ page }) => {
+  await mockTrialApi(page)
+  await page.route('**/api/signup/family', route => route.fulfill({ status: 409, json: {
+    success: false, code: 'EXISTING_ACCOUNT_LOGIN_REQUIRED', message: 'An account with this email already exists. Sign in to continue.',
+  } }))
+  await page.goto('/tests/fixtures/free-trial.html')
+  await completeGuardianAndChild(page)
+  await signTestWaivers(page)
+  await page.getByRole('button', { name: 'Confirm free trial · $0' }).click()
+  await page.getByRole('button', { name: 'Sign in to existing account', exact: true }).click()
+  await expect(page.getByLabel('Email or username')).toHaveValue('trial-test@example.invalid')
+  await expect(page.getByText('Tuesday, January 12, 2027', { exact: true })).toBeVisible()
+})
+
+test('email check failure keeps registration on the first step and allows retry', async ({ page }) => {
+  await mockTrialApi(page)
+  let checks = 0
+  await page.route('**/api/signup/check-email', route => {
+    checks++
+    return route.fulfill(checks === 1
+      ? { status: 503, json: { success: false, message: 'Unable to check your email. Please try again.' } }
+      : { json: { success: true, data: { exists: true, loginRequired: true } } })
+  })
+  await page.goto('/tests/fixtures/free-trial.html')
+  await page.getByPlaceholder('Email *', { exact: true }).fill('parent@example.test')
+  // Blurring the email checks it before any password or family details are needed.
+  await page.getByRole('textbox', { name: 'Phone number' }).focus()
+  await expect(page.getByRole('alert')).toContainText('Unable to check your email')
+  await expect(page.getByText('Step 1 of 3')).toBeVisible()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('An account with this email already exists')
+  await expect(page.getByRole('button', { name: 'Sign in to existing account', exact: true })).toBeVisible()
 })
 
 test('an unconfirmed booking never produces a trial success or a checkout redirect', async ({ page }) => {

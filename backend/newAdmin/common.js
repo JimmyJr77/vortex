@@ -48,7 +48,11 @@ export function handler(fn) {
     } catch (error) {
       const status = error.code === '23505' ? 409 : Number(error.statusCode) || 500
       if (status >= 500) console.error('[new-admin]', error)
-      res.status(status).json({ success: false, message: status === 409 && error.code === '23505'
+      res.status(status).json({ success: false,
+        ...(error.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED' ? { code: error.code } : {}),
+        ...(error.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED' && Number.isSafeInteger(error.additionalMemberIndex)
+          && error.additionalMemberIndex >= 0 ? { additionalMemberIndex: error.additionalMemberIndex } : {}),
+        message: status === 409 && error.code === '23505'
         ? 'A record with this email already exists. Review and link the existing record explicitly.'
         : status >= 500 ? 'Unable to complete this request.' : error.message })
     }
