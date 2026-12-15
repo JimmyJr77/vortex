@@ -99,6 +99,7 @@ export const SPA_ONLY_PATHS = [
   '/signup/family',
   '/signup/invite',
   '/signup/lead',
+  '/billing/request',
   '/verify-email',
   '/registration/receipt',
   '/waivers-memberships',

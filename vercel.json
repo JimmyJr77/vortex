@@ -381,6 +381,14 @@
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }]
     },
     {
+      "source": "/billing/request",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "Referrer-Policy", "value": "no-referrer" },
+        { "key": "Cache-Control", "value": "no-store, max-age=0" }
+      ]
+    },
+    {
       "source": "/signup/:path*",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
     },
@@ -623,6 +631,10 @@
     },
     {
       "source": "/signup/lead",
+      "destination": "/_seo/spa.html"
+    },
+    {
+      "source": "/billing/request",
       "destination": "/_seo/spa.html"
     },
     {
