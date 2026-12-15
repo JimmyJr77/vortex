@@ -25,13 +25,14 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
   let server: ReturnType<ReturnType<typeof express>['listen']> | undefined
   try {
     await installPayerRequestFixture(pool)
+    await pool.query("UPDATE billing_charge SET service_period_start=CASE WHEN id=1 THEN '2026-12-01'::date ELSE '2027-01-01'::date END")
     const app = express()
     app.use(cors({ origin: true })); app.use(express.json())
     let email: { token: string; password: string; request: { id: number; login_identifier: string } } | undefined
     let setupComplete = false, paymentComplete = false, checkoutCalls = 0
     const stripe = { checkout: { sessions: { retrieve: async (id: string) => id === 'cs_setup_browser'
       ? { id, mode: 'setup', status: setupComplete ? 'complete' : 'open', metadata: { familyBillingAccountId: '1', cardProviderMemberId: '1' } }
-      : { id, customer: 'cus_payer_browser', currency: 'usd', amount_total: 80000, payment_status: paymentComplete ? 'paid' : 'unpaid', status: paymentComplete ? 'complete' : 'open' } } } }
+      : { id, customer: 'cus_payer_browser', currency: 'usd', amount_total: 20000, payment_status: paymentComplete ? 'paid' : 'unpaid', status: paymentComplete ? 'complete' : 'open' } } } }
     const dependencies = {
       stripe,
       snapshotLoader: async () => ({ collectibleBalanceCents: 80000 }),
@@ -47,9 +48,10 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
           await promoteCardProvider(db, { sessionId: 'cs_setup_browser', accountId: 1, memberId: 1 })
         }
       },
-      createCheckout: async () => {
+      createCheckout: async (_db: typeof pool, input: { amountCents: number; selectedChargeIds: number[] }) => {
+        expect(input.amountCents).toBe(20000); expect(input.selectedChargeIds).toEqual([1])
         checkoutCalls++
-        return { id: 'cs_payment_browser', amountCents: 80000, url: `${baseURL}/billing/request?request=${email!.request.id}&payment=returned` }
+        return { id: 'cs_payment_browser', amountCents: 20000, url: `${baseURL}/billing/request?request=${email!.request.id}&payment=returned` }
       },
     }
     registerBillingPayerRequestRoutes(app,pool,{ jwtSecret: process.env.JWT_SECRET,
@@ -62,7 +64,7 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     const apiURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     const preview = await request.get(`${apiURL}/api/admin/customer-billing/families/1/payer-request-preview`, { headers: { Authorization: 'Bearer fictional-admin' } })
     expect(preview.status()).toBe(200)
-    const sent = await request.post(`${apiURL}/api/admin/customer-billing/families/1/payer-requests`, { headers: { Authorization: 'Bearer fictional-admin', 'Idempotency-Key': 'browser-payer-request' }, data: (await preview.json()).data })
+    const sent = await request.post(`${apiURL}/api/admin/customer-billing/families/1/payer-requests`, { headers: { Authorization: 'Bearer fictional-admin', 'Idempotency-Key': 'browser-payer-request' }, data: { ...(await preview.json()).data, selectedChargeIds: [1], amountCents: 20000, adminMessage: 'December only. Please pay this partial amount.' } })
     expect(sent.status()).toBe(200)
     expect(email).toBeDefined()
     await page.route('**/api/billing/payer-requests/**', route => route.continue({ url: `${apiURL}${new URL(route.request().url()).pathname}` }))
@@ -72,6 +74,10 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     await page.getByRole('button', { name: 'Open billing request', exact: true }).click()
     await expect(page.getByRole('heading', { name: '1. Set your permanent login' })).toBeVisible()
     expect(new URL(page.url()).searchParams.has('token')).toBe(false)
+    await expect(page.getByText('December only. Please pay this partial amount.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Bills covered by this request' })).toBeVisible()
+    await expect(page.getByText('Test Child · December 2026', { exact: true })).toBeVisible()
+    await expect(page.getByText('January tuition', { exact: true })).toHaveCount(0)
     await page.getByLabel('Permanent username').fill('browserparent')
     await page.getByLabel('New password', { exact: true }).fill('Browserparent!42')
     await page.getByLabel('Confirm new password').fill('Browserparent!42')
@@ -99,10 +105,10 @@ test('payer follows emailed temporary access through real API/SQL setup, card co
     await page.getByRole('button', { name: 'Add card securely' }).click()
     await expect(page.getByRole('heading', { name: '4. Review and pay' })).toBeVisible()
     expect((await pool.query('SELECT payer_revision FROM billing_payer_request')).rows[0].payer_revision).toBe('1')
-    await expect(page.getByRole('button', { name: 'Continue to pay $800.00' })).toBeDisabled()
-    await page.getByLabel('I authorize payment of $800.00').check()
+    await expect(page.getByRole('button', { name: 'Continue to pay $200.00' })).toBeDisabled()
+    await page.getByLabel('I authorize payment of $200.00').check()
     paymentComplete = true
-    await page.getByRole('button', { name: 'Continue to pay $800.00' }).click()
+    await page.getByRole('button', { name: 'Continue to pay $200.00' }).click()
     await expect(page.getByRole('heading', { name: 'Payment received' })).toBeVisible()
     expect(checkoutCalls).toBe(1)
     expect((await pool.query('SELECT profile_verified_at,card_verified_at,completed_at FROM billing_payer_request')).rows[0].completed_at).toBeTruthy()

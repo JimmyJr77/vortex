@@ -145,7 +145,17 @@ async function expireUnlinkedReservations(pool, accountId) {
   )
 }
 
-async function loadReservationCandidates(pool, { accountId, targetChargeId = null }) {
+export function normalizeBillingChargeSelection(value) {
+  if (value == null) return null
+  if (!Array.isArray(value) || value.length === 0 || value.length > 1000
+    || value.some(id => !Number.isSafeInteger(id) || id <= 0)
+    || new Set(value).size !== value.length) {
+    throw new Error('Select at least one valid bill, without duplicates.')
+  }
+  return [...value].sort((a, b) => a - b)
+}
+
+export async function loadBillingPaymentCandidates(pool, { accountId, targetChargeId = null, forUpdate = false }) {
   const target = targetChargeId == null ? null : positiveId(targetChargeId, 'Billing charge ID')
   const result = await pool.query(
     `WITH application_totals AS (
@@ -197,6 +207,7 @@ async function loadReservationCandidates(pool, { accountId, targetChargeId = nul
         GROUP BY reservation.billing_charge_id
      )
      SELECT charge.id, charge.member_id, charge.description, charge.created_at,
+            charge.service_period_start, charge.subscription_id,
             (charge.charge_type='recurring' AND date_trunc('month', COALESCE(charge.service_period_start,
               (charge.created_at AT TIME ZONE 'UTC')::date))=billing_period.recurring_month) AS current_recurring,
             GREATEST(
@@ -266,7 +277,7 @@ async function loadReservationCandidates(pool, { accountId, targetChargeId = nul
           (charge.created_at AT TIME ZONE 'UTC')::date))=billing_period.recurring_month
         THEN 1 ELSE 0 END,
         COALESCE(charge.service_period_start::timestamp,charge.created_at AT TIME ZONE 'UTC'),charge.id
-      FOR UPDATE OF charge`,
+      ${forUpdate ? 'FOR UPDATE OF charge' : ''}`,
     [Number(accountId), target, HOUSEHOLD_INVOICE_RESERVING_STATUSES],
   )
   return result.rows.map((row) => ({ ...row, id: Number(row.id), available_cents: Number(row.available_cents) }))
@@ -282,12 +293,15 @@ export async function reserveBillingPaymentAttempt(pool, {
   expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000),
   metadata = {},
   outstandingOnly = false,
+  selectedChargeIds = null,
 }) {
   const normalizedAccountId = positiveId(accountId, 'Billing account ID')
   const type = normalizeAttemptType(attemptType)
   const key = normalizeRequestKey(requestKey)
   const amount = positiveCents(amountCents)
   const target = targetChargeId == null ? null : positiveId(targetChargeId, 'Billing charge ID')
+  const selected = normalizeBillingChargeSelection(selectedChargeIds)
+  if (selected && target != null) throw new Error('Choose a bill selection or a single target bill.')
   const expiration = validExpiration(expiresAt)
 
   return withBillingAccountCollectionLock(pool, normalizedAccountId, async (db) => {
@@ -304,6 +318,7 @@ export async function reserveBillingPaymentAttempt(pool, {
         if (
           Number(existing.amount_cents) !== amount
           || Number(existing.target_charge_id ?? 0) !== Number(target ?? 0)
+          || JSON.stringify(existing.metadata?.selectedChargeIds ?? null) !== JSON.stringify(selected)
         ) {
           throw new Error('Payment idempotency key was reused with different payment details.')
         }
@@ -361,8 +376,10 @@ export async function reserveBillingPaymentAttempt(pool, {
 
       // A balance payment must not silently skip the monthly invoice and pay
       // next month's provisional charges instead. The invoice remains the
-      // collection owner until it has been paid or explicitly retired.
-      if (target == null) {
+      // collection owner until it has been paid or explicitly retired. An
+      // explicit selection can pay other bills; candidates always exclude
+      // every invoice-owned line and the net balance still limits collection.
+      if (target == null && selected == null) {
         const invoice = (await db.query(
           `SELECT id FROM billing_monthly_invoice
             WHERE family_billing_account_id = $1 AND status = ANY($2::text[])
@@ -376,11 +393,15 @@ export async function reserveBillingPaymentAttempt(pool, {
         }
       }
 
-      const allCandidates = await loadReservationCandidates(db, {
+      const allCandidates = await loadBillingPaymentCandidates(db, {
         accountId: normalizedAccountId,
         targetChargeId: target,
+        forUpdate: true,
       })
-      const candidates = outstandingOnly ? allCandidates.filter((charge) => charge.current_recurring !== true) : allCandidates
+      const candidates = allCandidates.filter(charge => (!outstandingOnly || charge.current_recurring !== true)
+        && (!selected || selected.includes(charge.id)))
+      if (selected) candidates.sort((a, b) => new Date(a.service_period_start ?? a.created_at).getTime()
+        - new Date(b.service_period_start ?? b.created_at).getTime() || a.id - b.id)
       const available = candidates.reduce((sum, candidate) => sum + candidate.available_cents, 0)
       const collectibleBalanceCents = await loadCanonicalCollectibleBalanceCents(db, normalizedAccountId)
       if (available < amount || collectibleBalanceCents < amount) {
@@ -395,7 +416,7 @@ export async function reserveBillingPaymentAttempt(pool, {
            amount_cents, target_charge_id, expires_at, metadata
          ) VALUES ($1, $2, $3, 'reserved', $4, $5, $6, $7::jsonb)
          RETURNING *`,
-        [normalizedAccountId, type, key, amount, target, expiration, JSON.stringify(metadata ?? {})],
+        [normalizedAccountId, type, key, amount, target, expiration, JSON.stringify({ ...metadata, ...(selected ? { selectedChargeIds: selected } : {}) })],
       )
       const attempt = inserted.rows[0]
       let remaining = amount

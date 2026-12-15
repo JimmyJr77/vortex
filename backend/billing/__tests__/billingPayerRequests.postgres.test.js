@@ -5,6 +5,7 @@ import pg from 'pg'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import {cardProviderSetupIsCurrent} from '../familyPayerCardSetup.js'
+import { reserveBillingPaymentAttempt, attachBillingPaymentAttemptStripeObject, completeBillingPaymentAttempt } from '../paymentAttemptReservations.js'
 import { sendBillingPayerRequestEmail } from '../../email/billingPayerRequestEmail.js'
 import {
   previewBillingPayerRequest,sendBillingPayerRequest,authenticateBillingPayerRequest,loadBillingPayerRequest,
@@ -26,8 +27,8 @@ test('payer billing onboarding: isolated PostgreSQL and injected mail/Stripe', {
     const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1},{snapshotLoader})
     return sendBillingPayerRequest(db,{familyId:1,facilityId:1,actorUserId:1,requestKey:'request-1234',...preview,...overrides},{snapshotLoader,send,...dependencies})
   }
-  const authenticate=async()=>{
-    const request=await sendRequest()
+  const authenticate=async(overrides={})=>{
+    const request=await sendRequest(overrides)
     const {sessionToken}=await authenticateBillingPayerRequest(db,{requestId:request.id,linkToken:sent[0].token,login:sent[0].request.login_identifier,password:sent[0].password})
     return {requestId:request.id,sessionToken}
   }
@@ -67,6 +68,92 @@ test('payer billing onboarding: isolated PostgreSQL and injected mail/Stripe', {
     assert.equal((await db.query('SELECT count(*) FROM billing_payer_request')).rows[0].count,'0')
     await db.query('UPDATE member SET app_user_id=1 WHERE id=1')
     await assert.rejects(sendRequest(),/staff or disabled login/)
+  })
+  await t.test('custom requests preserve the selected month, partial amount, and escaped admin message without collecting',async()=>{
+    await db.query("UPDATE billing_charge SET service_period_start=CASE WHEN id=1 THEN '2026-12-01'::date ELSE '2027-01-01'::date END")
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1},{snapshotLoader})
+    assert.deepEqual(preview.charges.map(row=>row.billingMonth),['2026-12','2027-01'])
+    const input={...preview,selectedChargeIds:[1],amountCents:20000,adminMessage:'December only.\nPlease call us <script>alert(1)</script> & thank you.'}
+    const request=await sendRequest(input)
+    assert.equal(request.amountCents,20000)
+    const stored=(await db.query('SELECT * FROM billing_payer_request')).rows[0]
+    assert.deepEqual(stored.charge_selection.map(row=>row.chargeId),[1])
+    assert.equal(stored.admin_message,input.adminMessage)
+    assert.equal((await db.query('SELECT count(*) FROM billing_payment_attempt')).rows[0].count,'0')
+    assert.equal((await sendRequest(input)).replayed,true);assert.equal(sent.length,1)
+    await assert.rejects(sendRequest({...input,amountCents:21000}),/different request details/)
+    let email
+    await sendBillingPayerRequestEmail({...sent[0],send:async value=>{email=value;return {sent:true}}})
+    assert.match(email.text,/200\.00/);assert.match(email.text,/December 2026/);assert.doesNotMatch(email.text,/January tuition/)
+    assert.match(email.html,/&lt;script&gt;/);assert.doesNotMatch(email.html,/<script>/)
+    const {sessionToken}=await authenticateBillingPayerRequest(db,{requestId:request.id,linkToken:sent[0].token,login:stored.login_identifier,password:sent[0].password})
+    const auth={requestId:request.id,sessionToken}
+    const loaded=await loadBillingPayerRequest(db,auth,{snapshotLoader})
+    assert.equal(loaded.amountCents,20000);assert.equal(loaded.adminMessage,input.adminMessage)
+    assert.deepEqual(loaded.chargeSelection.map(row=>row.chargeId),[1])
+    await db.query('UPDATE billing_charge SET amount_cents=10000 WHERE id=1')
+    assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader})).amountCents,10000)
+    await db.query('UPDATE billing_charge SET amount_cents=0 WHERE id=1')
+    assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader})).amountCents,0,'Other months cannot replace the selected bill')
+  })
+  await t.test('invalid selections, excessive amounts, stale bill previews, and oversized messages are rejected',async()=>{
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1},{snapshotLoader})
+    const input={...preview,selectedChargeIds:[1],amountCents:20000}
+    await assert.rejects(sendRequest({...input,selectedChargeIds:[]}),/Select at least/)
+    await assert.rejects(sendRequest({...input,selectedChargeIds:[1,1]}),/duplicates/)
+    await assert.rejects(sendRequest({...input,selectedChargeIds:[999]}),/no longer available/)
+    await assert.rejects(sendRequest({...input,amountCents:44001}),/no greater/)
+    await assert.rejects(sendRequest({...input,amountCents:0}),/positive payment/)
+    await assert.rejects(sendRequest({...input,amountCents:1.5}),/positive payment/)
+    await assert.rejects(sendRequest({...input,adminMessage:'x'.repeat(4001)}),/4,000/)
+    await db.query('UPDATE billing_charge SET amount_cents=amount_cents-1 WHERE id=1')
+    await assert.rejects(sendRequest(input),/bills changed/)
+    assert.equal((await db.query('SELECT count(*) FROM billing_payer_request')).rows[0].count,'0')
+  })
+  await t.test('selected-bill reservations settle exactly those charges and leave other classes unpaid',async()=>{
+    const reservation=await reserveBillingPaymentAttempt(db,{accountId:1,attemptType:'member_balance_checkout',requestKey:'selected-bills-test',amountCents:12500,selectedChargeIds:[2]})
+    assert.deepEqual(reservation.reservations.map(row=>[row.billing_charge_id,row.amount_cents]),[[2,12500]])
+    await attachBillingPaymentAttemptStripeObject(db,{attemptId:reservation.id,checkoutSessionId:'cs_exact_selection',status:'pending'})
+    const payment=(await db.query("INSERT INTO billing_payment(family_billing_account_id,amount_cents,external_status,stripe_payment_intent_id) VALUES(1,12500,'settled','pi_exact_selection') RETURNING *")).rows[0]
+    const stripeObject={id:'cs_exact_selection',payment_intent:'pi_exact_selection',payment_status:'paid',amount_total:12500,currency:'usd',metadata:{familyBillingAccountId:'1',billingPaymentAttemptId:String(reservation.id)}}
+    await completeBillingPaymentAttempt(db,{stripeObject,payment})
+    assert.deepEqual((await db.query('SELECT billing_charge_id,amount_cents FROM billing_payment_application')).rows.map(row=>[Number(row.billing_charge_id),row.amount_cents]),[[2,12500]])
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(preview.charges.find(row=>row.chargeId===1).availableCents,44000)
+    assert.equal(preview.charges.find(row=>row.chargeId===2).availableCents,23500)
+  })
+  await t.test('custom checkout pins the amount and selection, resumes its reservation, and never expands to new bills',async()=>{
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1},{snapshotLoader})
+    const auth=await authenticate({...preview,selectedChargeIds:[2],amountCents:12500,adminMessage:'January partial payment'})
+    await db.query('UPDATE billing_payer_request SET profile_verified_at=now(),card_verified_at=now() WHERE id=$1',[auth.requestId])
+    await db.query("INSERT INTO billing_charge(id,family_billing_account_id,member_id,description,amount_cents) VALUES(3,1,2,'New unrelated bill',50000)")
+    let checkoutInput
+    const dependencies={snapshotLoader,createCheckout:async(db,input)=>{checkoutInput=input;return {id:'cs_custom_partial',amountCents:12500,url:'https://checkout.stripe.com/custom-partial'}}}
+    await assert.rejects(billingPayerRequestCheckout(db,auth,{confirmed:true,amountCents:80000},dependencies),/amount changed/)
+    const checkout=await billingPayerRequestCheckout(db,auth,{confirmed:true,amountCents:12500},dependencies)
+    assert.equal(checkout.amountCents,12500);assert.equal(checkoutInput.amountCents,12500);assert.deepEqual(checkoutInput.selectedChargeIds,[2])
+    await db.query(`INSERT INTO billing_payment_attempt(family_billing_account_id,request_key,attempt_type,status,amount_cents,stripe_checkout_session_id,expires_at)
+      VALUES(1,'custom-return','member_balance_checkout','pending',12500,'cs_custom_partial',now()+interval '1 day')`)
+    assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader:async()=>({collectibleBalanceCents:0})})).amountCents,12500)
+    await db.query("UPDATE billing_payment_attempt SET request_key=$1 WHERE stripe_checkout_session_id='cs_custom_partial'",[`payer-request:${auth.requestId}:initial`])
+    await db.query('UPDATE billing_payer_request SET checkout_id=NULL,checkout_amount_cents=NULL WHERE id=$1',[auth.requestId])
+    assert.equal((await loadBillingPayerRequest(db,auth,{snapshotLoader:async()=>({collectibleBalanceCents:0})})).amountCents,12500,'Recover the pending collector even if request attachment was interrupted')
+    assert.equal((await billingPayerRequestCheckout(db,auth,{confirmed:true,amountCents:12500},{...dependencies,snapshotLoader:async()=>({collectibleBalanceCents:0})})).url,'https://checkout.stripe.com/custom-partial')
+  })
+  await t.test('custom selections exclude invoice-owned bills and respect the net household credit balance',async()=>{
+    await db.query(`INSERT INTO billing_monthly_invoice(id,family_billing_account_id,billing_month,status,total_cents) VALUES(1,1,'2026-12-01','open',44000);
+      INSERT INTO billing_monthly_invoice_line(billing_monthly_invoice_id,billing_charge_id,line_type,description,amount_cents) VALUES(1,1,'charge','December invoice',44000)`)
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.deepEqual(preview.charges.map(row=>row.chargeId),[2]);assert.equal(preview.availableAmountCents,36000)
+    const input={familyId:1,facilityId:1,actorUserId:1,requestKey:'invoice-safe-selection',...preview,selectedChargeIds:[2],amountCents:10000}
+    await sendBillingPayerRequest(db,input,{send})
+    const reservation=await reserveBillingPaymentAttempt(db,{accountId:1,attemptType:'member_balance_checkout',requestKey:'invoice-safe-reservation',selectedChargeIds:[2],amountCents:10000})
+    assert.deepEqual(reservation.reservations.map(row=>row.billing_charge_id),[2])
+    await db.query("UPDATE billing_payment_attempt SET status='expired' WHERE id=$1",[reservation.id])
+    await db.query("INSERT INTO billing_charge(id,family_billing_account_id,member_id,description,amount_cents,charge_type) VALUES(3,1,2,'Account credit',-30000,'credit')")
+    const credited=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(credited.availableAmountCents,6000)
+    await assert.rejects(sendBillingPayerRequest(db,{...input,...credited,requestKey:'credit-capped-selection',amountCents:10000},{send}),/no greater/)
   })
   await t.test('temporary access is single-use, scoped, expiring, and invalidated on payer replacement',async()=>{
     await sendRequest()
