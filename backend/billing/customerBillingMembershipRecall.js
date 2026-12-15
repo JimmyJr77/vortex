@@ -1,3 +1,4 @@
+import { memberHasActiveAnnualMembership } from '../scheduling/annualMembership.js'
 import { loadCustomerBillingAccount } from './customerBillingQueries.js'
 import { withBillingAccountCollectionLock } from './billingAccountCollectionLock.js'
 import { cancelUnpaidMembershipBills } from './membershipTransferPendingBills.js'
@@ -38,8 +39,23 @@ export async function recallCustomerBillingMembershipBill(pool, {
         account, candidates: [charge], targetMemberId: Number(charge.member_id),
         actorUserId, eventKey, stripeClient, recall: true,
       })
+      // An accidental initial bill must not leave an automatic annual charge
+      // behind. Recalling a renewal for a paid member preserves their schedule.
+      const feeId = Number(charge.source_id.split(':')[0])
+      if (!await memberHasActiveAnnualMembership(db, Number(charge.member_id), { feeId, strict: true })) {
+        const stopped = await db.query(`UPDATE billing_subscription s SET auto_renewal=FALSE, updated_at=now()
+          WHERE s.family_billing_account_id=$1 AND s.member_id=$2
+            AND s.source_type='annual_membership' AND s.source_id=$3 AND s.auto_renewal=TRUE
+            AND s.stripe_subscription_id IS NULL AND s.stripe_subscription_item_id IS NULL
+            AND s.stripe_subscription_schedule_id IS NULL
+            AND NOT EXISTS (SELECT 1 FROM billing_charge c
+              WHERE c.family_billing_account_id=$1 AND c.member_id=$2 AND c.source_type='additional_fee'
+                AND split_part(c.source_id, ':', 1)=$4)
+          RETURNING id`, [account.id, charge.member_id, `${feeId}:${charge.member_id}`, String(feeId)])
+        data.stoppedRenewalSubscriptionIds = stopped.rows.map(row => Number(row.id))
+      }
       await recordBillingActivity(db, {
-        eventKey, accountId: account.id, memberId: Number(charge.member_id), chargeId,
+        eventKey, accountId: account.id, memberId: Number(charge.member_id), chargeId: data.deleted ? null : chargeId,
         eventType: 'annual_membership_bill_recalled', summary: 'Unpaid annual membership bill recalled.',
         afterValue: data, details: data, actorUserId,
       })

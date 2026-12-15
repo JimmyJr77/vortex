@@ -1,3 +1,4 @@
+import { registerBillingPayerRequestRoutes } from './billingPayerRequestRoutes.js'
 import { reviewMonthlyCollection } from './monthlyCollectionReview.js'
 import { previewEnrollmentStartDateAdjustment, applyEnrollmentStartDateAdjustment } from './enrollmentStartDateAdjustment.js'
 import { createCustomerBillingCredit } from './customerBillingCredits.js'
@@ -139,6 +140,7 @@ function transactionFilters(req, accountId) {
 }
 
 export function registerCustomerBillingRoutes(app, pool, { jwtSecret, requirePermission }) {
+  registerBillingPayerRequestRoutes(app,pool,{jwtSecret,requirePermission})
   app.get('/api/admin/customer-billing/collection-households', ...requirePermission(pool,jwtSecret,'billing.manage'), async(req,res)=>{
     try {
       const result=await pool.query(`SELECT a.id::int, f.family_name AS name FROM family_billing_account a

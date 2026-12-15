@@ -1,3 +1,4 @@
+import { canEraseUnexecutedBillingCharges } from './unexecutedBillingCharge.js'
 import { findActivePurchaseCheckoutOwner } from './purchaseCheckoutAdmission.js'
 import { assertBillingConnectionHealthy } from './billingDatabaseRecovery.js'
 import { settledRefundPredicate, activeLedgerChargePredicate } from './billingLedgerSql.js'
@@ -675,8 +676,8 @@ export async function recordAnnualMembershipRenewalPromoRedemption(pool, {
 }
 
 /**
- * Financial charges are immutable. A correction posts a linked debit or credit
- * so the audit continues to show both the original bill and its correction.
+ * Unexecuted bills can be corrected in place. Collected or issued bills use
+ * linked corrections so their financial history remains intact.
  */
 export async function adjustCustomerBillingCharge(pool, {
   familyId,
@@ -694,8 +695,24 @@ export async function adjustCustomerBillingCharge(pool, {
   if (!account) throw new Error('Family billing account was not found.')
   await ensureBillingChargeSchema(pool)
   await ensureHouseholdMonthlyInvoiceSchema(pool)
+  if (idempotencyKey && appliesTo === 'current_term') {
+    const replay = (await pool.query('SELECT after_value FROM billing_account_activity WHERE event_key=$1',
+      [`unexecuted-bill-edit:${account.id}:${String(idempotencyKey).trim()}`])).rows[0]
+    if (replay?.after_value) {
+      if (Number(replay.after_value.chargeId) !== Number(chargeId)
+        || (promoCode ? String(promoCode).trim() !== replay.after_value.promoCode
+          : Number(finalAmountCents) !== replay.after_value.effectiveAmountCents)
+        || (description !== undefined && String(description).trim() !== replay.after_value.description)) {
+        throw new Error('This request key was used for a different bill modification.')
+      }
+      return { account, charge: replay.after_value.deleted ? null : await loadCharge(pool, account.id, chargeId),
+        adjustment: null, ...replay.after_value, replayed: true }
+    }
+  }
   const charge = await loadCharge(pool, account.id, chargeId)
-  if (Number(charge.amount_cents) <= 0 || ['credit', 'refund_offset', 'charge_adjustment'].includes(String(charge.source_type))) {
+  if (Number(charge.amount_cents) < 0
+    || (Number(charge.amount_cents) === 0 && Number(charge.gross_amount_cents ?? 0) <= 0)
+    || ['credit', 'refund_offset', 'charge_adjustment'].includes(String(charge.source_type))) {
     throw new Error('Only a positive bill can be modified.')
   }
   const newDescription = description === undefined ? null : String(description).trim()
@@ -783,7 +800,7 @@ export async function adjustCustomerBillingCharge(pool, {
       ).then((queryResult) => queryResult.rows[0] ?? null)
       if (!lockedCharge) throw new Error('Custom charge was not found.')
       if (
-        Number(lockedCharge.amount_cents) <= 0
+        (Number(lockedCharge.amount_cents) < 0 || (Number(lockedCharge.amount_cents) === 0 && Number(lockedCharge.gross_amount_cents ?? 0) <= 0))
         || ['credit', 'refund_offset', 'charge_adjustment'].includes(String(lockedCharge.source_type))
       ) {
         throw new Error('Only a positive bill can be modified.')
@@ -817,6 +834,64 @@ export async function adjustCustomerBillingCharge(pool, {
       )
       if (reserved.rows[0]) {
         throw new Error('This bill is reserved by an active collection attempt. Modify it after that collection is resolved.')
+      }
+
+      const requestKey = String(idempotencyKey ?? '').trim()
+      const editEventKey = requestKey ? `unexecuted-bill-edit:${account.id}:${requestKey}` : null
+      if (editEventKey) {
+        const replay = (await db.query('SELECT after_value FROM billing_account_activity WHERE event_key=$1', [editEventKey])).rows[0]
+        if (replay) {
+          if (Number(replay.after_value.chargeId) !== Number(lockedCharge.id)
+            || replay.after_value.effectiveAmountCents !== targetAmount
+            || replay.after_value.promoCode !== (pricing.promoCode ?? null)
+            || replay.after_value.description !== (newDescription ?? lockedCharge.description)) {
+            throw new Error('This request key was used for a different bill modification.')
+          }
+          await db.query('COMMIT')
+          transactionOpen = false
+          return { account, charge: lockedCharge, adjustment: null, ...replay.after_value, replayed: true }
+        }
+      }
+      const unchanged = targetAmount === Number(lockedCharge.amount_cents)
+        && (newDescription === null || newDescription === lockedCharge.description)
+        && (!pricing.promoCode || pricing.promoCode === lockedCharge.metadata?.discountCode)
+      // Recurring tuition uses enrollment price adjustments so its change also
+      // survives subsequent household repricing and monthly charge generation.
+      if (!unchanged && lockedCharge.charge_type !== 'recurring'
+        && await canEraseUnexecutedBillingCharges(db, [lockedCharge])) {
+        // A zero annual fee is a deliberate waiver, distinct from recalling a bill.
+        const deleted = targetAmount === 0 && lockedCharge.source_type === 'manual'
+        const before = { amountCents: Number(lockedCharge.amount_cents), description: lockedCharge.description }
+        const updatedDescription = newDescription ?? lockedCharge.description
+        let updatedCharge = lockedCharge
+        if (deleted) {
+          await db.query('DELETE FROM billing_charge WHERE id=$1 AND family_billing_account_id=$2', [lockedCharge.id, account.id])
+        } else {
+          const gross = Math.max(targetAmount, Number(lockedCharge.gross_amount_cents ?? lockedCharge.amount_cents))
+          const annotations = targetAmount === gross ? [] : [{ kind: pricing.kind === 'promo_code' ? 'coupon' : 'manual',
+            label: pricing.promoCode ?? 'Manual price', amountCents: targetAmount - gross }]
+          updatedCharge = (await db.query(`UPDATE billing_charge SET amount_cents=$2,
+            gross_amount_cents=$3, discount_amount_cents=$3::int-$2::int, description=$4,
+            metadata=COALESCE(metadata,'{}'::jsonb)||$5::jsonb
+            WHERE id=$1 RETURNING *`, [lockedCharge.id, targetAmount, gross, updatedDescription,
+            JSON.stringify({discountAnnotations: annotations, discountCode: pricing.promoCode ?? null,
+              promoCode: pricing.promoCode ?? null, manualPriceReason: note})])).rows[0]
+        }
+        if (pricing.kind === 'promo_code' && pricing.rule?.id) {
+          await recordMembershipPromoRedemption(db, { ruleId: pricing.rule.id, memberId: lockedCharge.member_id,
+            discountCents: pricing.discountCents })
+        }
+        const after = { chargeId: Number(lockedCharge.id), effectiveAmountCents: targetAmount, deleted,
+          updatedInPlace: !deleted, description: updatedDescription, promoCode: pricing.promoCode ?? null }
+        await recordBillingActivity(db, { eventKey: editEventKey, accountId: account.id,
+          memberId: lockedCharge.member_id, chargeId: deleted ? null : lockedCharge.id,
+          eventType: deleted ? 'unexecuted_bill_deleted' : 'unexecuted_bill_updated',
+          summary: deleted ? 'Unexecuted custom bill deleted.' : 'Unexecuted bill updated.',
+          beforeValue: before, afterValue: after, details: { reason: note }, actorUserId, actorType: 'admin' })
+        await db.query('COMMIT')
+        transactionOpen = false
+        await allocateHouseholdPaymentsLocked(db, { accountId: account.id, actorUserId, actorType: 'admin' })
+        return { account, charge: updatedCharge, adjustment: null, ...after, replayed: false }
       }
 
       const descriptionChanged = newDescription !== null && newDescription !== lockedCharge.description
@@ -856,7 +931,6 @@ export async function adjustCustomerBillingCharge(pool, {
         return { account, charge: lockedCharge, adjustment: null, effectiveAmountCents: effectiveAmount, replayed: !descriptionChanged }
       }
 
-      const requestKey = String(idempotencyKey ?? '').trim()
       const sourceId = `charge:${lockedCharge.id}:${requestKey || randomUUID()}`
       const inserted = await db.query(
         `INSERT INTO billing_charge (

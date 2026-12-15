@@ -36,13 +36,15 @@ async function fixture(t) {
     CREATE TABLE family_member (family_id bigint, member_id bigint, is_active boolean);
     CREATE TABLE discount_rule (facility_id bigint, active boolean, config jsonb);
     CREATE TABLE additional_fee (id bigint PRIMARY KEY, name text, trigger_type text, apply_basis text);
-    CREATE TABLE billing_subscription (id bigserial PRIMARY KEY, family_billing_account_id bigint, member_id bigint, source_type text, source_id text, pricing_option_key text, status text, start_date date, next_bill_date date, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), stripe_subscription_id text, auto_renewal boolean DEFAULT true);
+    CREATE TABLE billing_subscription (id bigserial PRIMARY KEY, family_billing_account_id bigint, member_id bigint, source_type text, source_id text, pricing_option_key text, status text, start_date date, next_bill_date date, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), stripe_subscription_id text, stripe_subscription_item_id text, stripe_subscription_schedule_id text, auto_renewal boolean DEFAULT true);
     CREATE UNIQUE INDEX subscription_source ON billing_subscription(source_type, source_id) WHERE source_id IS NOT NULL AND status <> 'cancelled';
     CREATE TABLE billing_charge (id bigserial PRIMARY KEY, family_billing_account_id bigint, member_id bigint, source_type text, source_id text, amount_cents int, gross_amount_cents int, discount_amount_cents int, created_at timestamptz DEFAULT now(), service_period_start date, service_period_end date, description text DEFAULT 'Annual Fee', charge_type text, billing_interval text, created_by_user_id bigint, collection_status text, related_charge_id bigint, metadata jsonb);
     CREATE UNIQUE INDEX charge_source ON billing_charge(source_type, source_id) WHERE source_id IS NOT NULL;
     CREATE TABLE billing_monthly_invoice (id bigint PRIMARY KEY, status text);
     CREATE TABLE billing_monthly_invoice_line (billing_monthly_invoice_id bigint, billing_charge_id bigint);
     CREATE TABLE billing_payment_attempt (id bigint PRIMARY KEY, family_billing_account_id bigint, target_charge_id bigint, status text, amount_cents int, expires_at timestamptz, stripe_payment_intent_id text, stripe_checkout_session_id text, metadata jsonb, released_at timestamptz, updated_at timestamptz);
+    CREATE TABLE billing_statement_line (charge_id bigint);
+    CREATE TABLE billing_refund (related_charge_id bigint, offset_credit_charge_id bigint);
     CREATE TABLE billing_payment_attempt_charge (billing_payment_attempt_id bigint, billing_charge_id bigint);
     CREATE TABLE billing_payment (id bigint PRIMARY KEY, stripe_subscription_id text, external_status text, paid_at timestamptz);
     CREATE TABLE billing_payment_application (billing_charge_id bigint, billing_payment_id bigint, application_kind text, amount_cents int);
@@ -190,7 +192,7 @@ async function pendingRecipient(pool, { failedAttempt = false } = {}) {
   }
 }
 
-test('an unpaid recipient fee is credited once and its term key is reused by the transferred paid membership', { skip: !enabled }, async (t) => {
+test('an unexecuted recipient fee is deleted and its term key is reused by the transferred paid membership', { skip: !enabled }, async (t) => {
   const { pool, transfer, overview } = await fixture(t)
   await pendingRecipient(pool)
   assert.equal((await overview())[1].active, false)
@@ -200,13 +202,11 @@ test('an unpaid recipient fee is credited once and its term key is reused by the
   assert.equal((await overview())[1].outstandingAmountCents, 0)
   assert.equal((await overview())[0].active, false)
   const charges = (await pool.query('SELECT * FROM billing_charge ORDER BY id')).rows
-  assert.equal(charges.find((row) => row.id === '32').source_type, 'membership_transfer_cancelled')
-  assert.equal(charges.find((row) => row.id === '32').amount_cents, 8500)
-  assert.equal(charges.find((row) => row.related_charge_id === '32').amount_cents, -8500)
+  assert.equal(charges.some((row) => row.id === '32' || row.related_charge_id === '32'), false)
   assert.equal(charges.find((row) => row.id === '31').source_id, `1:12:${renewal}`)
   assert.equal((await pool.query('SELECT sum(amount_cents) FROM billing_charge')).rows[0].sum, '6000')
   await transfer()
-  assert.equal((await pool.query("SELECT count(*) FROM billing_charge WHERE source_type='charge_adjustment'")).rows[0].count, '1')
+  assert.equal((await pool.query("SELECT count(*) FROM billing_charge WHERE source_type='charge_adjustment'")).rows[0].count, '0')
   assert.equal((await loadActiveAnnualMembership(pool, 12, { strict: true })).renewsOn.toISOString().slice(0,10), renewal)
 })
 
@@ -281,11 +281,12 @@ test('recall removes unpaid membership balance, is idempotent, and frees the ter
   await assert.rejects(() => recallCustomerBillingMembershipBill(pool, { ...options, chargeId: 31 }))
   const result = await recallCustomerBillingMembershipBill(pool, options)
   assert.equal(result.creditedAmountCents, 8500)
-  assert.equal((await pool.query('SELECT collection_status FROM billing_charge WHERE id = 32')).rows[0].collection_status, 'none')
+  assert.equal(result.deleted, true)
+  assert.equal((await pool.query('SELECT id FROM billing_charge WHERE id=32')).rows.length, 0)
   assert.equal((await recallCustomerBillingMembershipBill(pool, options)).replayed, true)
   await assert.rejects(() => recallCustomerBillingMembershipBill(pool, { ...options, requestKey: 'different-click' }))
   const balance = await pool.query('SELECT SUM(amount_cents)::int AS total FROM billing_charge WHERE member_id = 12')
-  assert.equal(balance.rows[0].total, 0)
+  assert.equal(balance.rows[0].total, null)
   const membership = (await overview()).find((row) => row.memberId === 12)
   assert.equal(membership.active, false)
   assert.equal(membership.outstandingChargeId, null)
