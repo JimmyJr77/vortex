@@ -1,3 +1,4 @@
+import { canEraseUnexecutedBillingCharges } from './unexecutedBillingCharge.js'
 import { getStripeClient } from './stripeBilling.js'
 
 /** Called inside the transfer transaction and household collection lock. */
@@ -105,6 +106,12 @@ export async function cancelUnpaidMembershipBills(db, {
            metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('membershipTransferCancellation', $2::text)
          WHERE id = $1`, [attempt.id, eventKey],
       )
+    }
+    if (await canEraseUnexecutedBillingCharges(db, [charge])) {
+      await db.query('DELETE FROM billing_charge WHERE id=$1 AND family_billing_account_id=$2', [charge.id, account.id])
+      cancelled.push({ chargeId: Number(charge.id), creditedAmountCents: effectiveCents,
+        deleted: true, cancelledAttemptIds: [] })
+      continue
     }
     // Preserve the original charge and its amount. A linked credit cancels the
     // duplicate fee. Collection status remains within the database enum; the

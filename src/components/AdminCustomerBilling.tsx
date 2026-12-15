@@ -1,3 +1,4 @@
+import BillingPayerRequestModal from './customerBilling/BillingPayerRequestModal'
 import { formatPhoneForDisplay, isCompletePhoneNumber } from '../utils/phoneUtils'
 import SavedPaymentMethod from './customerBilling/SavedPaymentMethod'
 import { paymentMethodIsMissing } from './customerBilling/paymentMethodStatus'
@@ -1105,6 +1106,7 @@ export default function AdminCustomerBilling({
   const [swapEnrollment, setSwapEnrollment] = useState<CustomerBillingEnrollment | null>(null)
   const [memberSwapEnrollment, setMemberSwapEnrollment] = useState<CustomerBillingEnrollment | null>(null)
   const [membershipToTransfer, setMembershipToTransfer] = useState<{ membership: CustomerBillingAnnualMembership; chargeId?: number } | null>(null)
+  const [payerRequestOpen, setPayerRequestOpen] = useState(false)
   const [chargeToModify, setChargeToModify] = useState<BillingTransaction | null>(null)
   const [customChargeOpen, setCustomChargeOpen] = useState(false)
   const [addCreditOpen, setAddCreditOpen] = useState(false)
@@ -1773,6 +1775,7 @@ export default function AdminCustomerBilling({
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => setAddCreditOpen(true)} disabled={!canManage || saving} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"><Plus className="h-4 w-4" /> Add credit</button>
                 <button type="button" onClick={() => setCustomChargeOpen(true)} disabled={!canManage || saving} className="inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"><Plus className="h-4 w-4" /> Custom charge</button>
+                <button type="button" onClick={() => setPayerRequestOpen(true)} disabled={!canManage || saving || !overview.account.payerMemberId || overview.summary.balanceCents <= 0} className="inline-flex items-center gap-2 rounded-lg border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-40"><Mail className="h-4 w-4" /> Send billing request</button>
                 <button type="button" onClick={() => setBalanceCollectionOpen(true)} disabled={!canManage || saving || Boolean(processPaymentBlockReason)} className="portal-primary inline-flex items-center gap-2 rounded-lg bg-vortex-red px-4 py-2 text-sm font-semibold text-white disabled:opacity-40" aria-describedby={canManage && processPaymentBlockReason ? 'process-payment-unavailable' : undefined} title={processPaymentBlockReason ?? (unpaidMonthlyInvoice ? 'Pay the existing monthly invoice.' : 'Choose an amount and payment method.')}><CreditCard className="h-4 w-4" /> Process Payment</button>
                 {canManage ? <button type="button" onClick={() => setTerminalFamilyId(overview.account.familyId)} disabled={saving || loading} className="inline-flex items-center gap-2 rounded-lg border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-40"><CreditCard className="h-4 w-4" /> Take in-person payment</button> : null}
                 {canManage && overview.summary.hasResumableBalanceCheckout ? <button type="button" onClick={() => void openExistingBalanceCheckout()} disabled={saving || loading} className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 disabled:opacity-40"><ExternalLink className="h-4 w-4" /> Open existing checkout</button> : null}
@@ -1880,6 +1883,7 @@ export default function AdminCustomerBilling({
 
       {priceEnrollment && overview ? <PriceAdjustmentModal enrollment={priceEnrollment} members={overview.members} onClose={() => setPriceEnrollment(null)} onSaved={handleSaved} onSwap={(enrollment) => { setPriceEnrollment(null); setSwapEnrollment(enrollment) }} onMemberSwap={(enrollment) => { setPriceEnrollment(null); setMemberSwapEnrollment(enrollment) }} /> : null}
       {billToRecall && overview ? <RecallMembershipBillModal familyId={overview.account.familyId} {...billToRecall} onClose={() => setBillToRecall(null)} onSaved={(message) => { setBillToRecall(null); handleSaved(message) }} /> : null}
+      {payerRequestOpen && overview ? <BillingPayerRequestModal familyId={overview.account.familyId} onClose={() => setPayerRequestOpen(false)} onSent={message => { setPayerRequestOpen(false); handleSaved(message) }} /> : null}
       {chargeToModify && overview ? <ModifyChargeModal onRecallBill={overview.annualMemberships.some((item) => item.outstandingChargeId === chargeToModify.refId) ? () => {
         const membership = overview.annualMemberships.find((item) => item.outstandingChargeId === chargeToModify.refId)!
         setBillToRecall({ chargeId: chargeToModify.refId, amountCents: membership.outstandingAmountCents }); setChargeToModify(null)

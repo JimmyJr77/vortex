@@ -159,6 +159,7 @@ test('charge adjustment rechecks reservations inside the account lock transactio
     async connect() { return client },
     async query(sql) {
       const text = String(sql)
+      if (text.includes('SELECT after_value FROM billing_account_activity')) return { rows: [] }
       if (text.includes('FROM family') && text.includes('family_billing_account')) return { rows: [account] }
       if (text.includes('SELECT * FROM billing_charge')) return { rows: [charge] }
       throw new Error(`Unexpected adjustment setup query: ${text}`)
@@ -841,6 +842,7 @@ test('a custom bill description-only edit is audited without changing its financ
       const text = String(sql)
       if (text.includes('pg_advisory_') || ['BEGIN', 'COMMIT', 'ROLLBACK'].includes(text)) return { rows: [] }
       if (text.includes('FOR UPDATE')) return { rows: [{ ...charge }] }
+      if (text.includes('SELECT after_value FROM billing_account_activity')) return { rows: [] }
       if (text.includes('FROM billing_monthly_invoice_line')) return { rows: [] }
       if (text.includes('UPDATE billing_charge')) { updates.push({ text, params }); return { rows: [] } }
       if (text.includes('INSERT INTO billing_account_activity')) { updates.push({ text, params }); return { rows: [{ id: 1 }] } }
@@ -852,6 +854,7 @@ test('a custom bill description-only edit is audited without changing its financ
   const pool = {
     async connect() { return client },
     async query(sql) {
+      if (String(sql).includes('SELECT after_value FROM billing_account_activity')) return { rows: [] }
       if (String(sql).includes('FROM family')) return { rows: [account] }
       if (String(sql).includes('SELECT * FROM billing_charge')) return { rows: [charge] }
       throw new Error(`Unexpected query: ${sql}`)

@@ -417,11 +417,12 @@ export function buildPaymentMethodSetupCheckoutParams({ accountId, customerId, r
  * Portal is intentionally not used because an unrestricted Portal
  * configuration can expose subscription creation or mutation controls.
  */
-export async function createPaymentMethodSetupSession(pool, { account, returnUrl, cardProviderMemberId = null }) {
+export async function createPaymentMethodSetupSession(pool, { account, returnUrl, cardProviderMemberId = null, billingPayerRequestId = null }) {
   const stripe = await getStripe()
   if (!stripe || !account) return null
   const parent = cardProviderMemberId == null ? null : await activeAdultPayer(pool, account.id, cardProviderMemberId)
   if (cardProviderMemberId != null && !parent) throw new Error('An adult in this family must supply the card.')
+  if (billingPayerRequestId != null && !parent) throw new Error('Billing setup requires the family payer.')
   const customerId = await ensureStripeCustomer(pool, stripe, account)
   const params = buildPaymentMethodSetupCheckoutParams({
     accountId: account.id,
@@ -433,7 +434,11 @@ export async function createPaymentMethodSetupSession(pool, { account, returnUrl
     params.setup_intent_data.metadata.cardProviderMemberId = String(parent.id)
   }
   const session = await stripe.checkout.sessions.create(params)
-  if (parent) await pool.query(`INSERT INTO family_payer_card_setup(session_id,account_id,member_id,payer_revision) VALUES($1,$2,$3,$4)`, [session.id, account.id, parent.id, parent.payer_revision])
+  if (parent) {
+    if (billingPayerRequestId != null) await pool.query(`INSERT INTO family_payer_card_setup(session_id,account_id,member_id,payer_revision,billing_payer_request_id)
+      VALUES($1,$2,$3,$4,$5)`, [session.id,account.id,parent.id,parent.payer_revision,billingPayerRequestId])
+    else await pool.query(`INSERT INTO family_payer_card_setup(session_id,account_id,member_id,payer_revision) VALUES($1,$2,$3,$4)`, [session.id, account.id, parent.id, parent.payer_revision])
+  }
   return session
 }
 

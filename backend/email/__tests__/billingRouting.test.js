@@ -27,7 +27,7 @@ test('financial email categories always reply to the billing mailbox', () => {
       SMTP_REPLY_TO: 'frontdesk@vortexathletics.com',
     },
     () => {
-      for (const category of ['enrollment_receipt', 'payment_receipt', 'payment_failed', 'refund_receipt', 'billing_alert']) {
+      for (const category of ['enrollment_receipt', 'payment_receipt', 'billing_payer_request', 'payment_failed', 'refund_receipt', 'billing_alert']) {
         assert.equal(isFinancialCategory(category), true)
         assert.equal(resolveValidatedReplyTo('personal@example.com', category), 'billing@vortexathletics.com')
       }

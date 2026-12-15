@@ -1431,3 +1431,26 @@ test('historical receipts use Account History and cannot initiate financial acti
   await expect(page.getByText(/Original tuition receipt/)).toBeVisible()
   await expect(page.getByRole('heading',{name:/Jackrabbit history/i})).toHaveCount(0)
 })
+
+test('staff preview the payer and amount before sending temporary billing access', async ({ page }) => {
+  const captured: CapturedRequests = { searchQueries: [], priceChanges: [], customCharges: [], customChargeKeys: [], refunds: [], refundKeys: [], retryCount: 0 }
+  await openCustomerBilling(page, captured)
+  await findRiveraAccount(page)
+  const preview = { payerMemberId: 10, payerName: 'Alex Rivera', recipientEmail: 'alex.rivera@example.com', amountCents: 14500, payerRevision: 2 }
+  let sent = 0
+  await page.route('**/api/admin/customer-billing/families/42/payer-request-preview', route => route.fulfill({ json: { success: true, data: preview } }))
+  await page.route('**/api/admin/customer-billing/families/42/payer-requests', async route => {
+    expect(route.request().postDataJSON()).toEqual(preview)
+    expect(route.request().headers()['idempotency-key']).toMatch(/^payer-request-/)
+    sent++
+    await route.fulfill({ json: { success: true, data: { ...preview, id: 91 } } })
+  })
+  await page.getByRole('button', { name: 'Send billing request', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Send billing request', exact: true })
+  await expect(dialog.getByText('alex.rivera@example.com', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('$145.00', { exact: true })).toBeVisible()
+  expect(sent).toBe(0)
+  await dialog.getByRole('button', { name: 'Send setup and payment request' }).click()
+  await expect(page.getByText('Billing setup and payment request sent to alex.rivera@example.com for $145.00.', { exact: true })).toBeVisible()
+  expect(sent).toBe(1)
+})

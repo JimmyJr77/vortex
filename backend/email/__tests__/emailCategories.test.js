@@ -42,6 +42,7 @@ test('unknown categories are rejected', () => {
 test('security categories include invitations and verification', () => {
   assert.ok(isSecurityCategory('parent_account_invitation'))
   assert.ok(isSecurityCategory('password_reset'))
+  assert.ok(isSecurityCategory('billing_payer_request'))
   assert.ok(!isSecurityCategory('account_welcome'))
 })
 

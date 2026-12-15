@@ -43,6 +43,7 @@ const CampInterestPage = lazyWithRetry(() => import('./apps/gymnastics/pages/Cam
 const CampInterestThankYouPage = lazyWithRetry(() => import('./apps/gymnastics/pages/CampInterestThankYouPage'))
 const SignupFamilyPage = lazyWithRetry(() => import('./components/signup/SignupFamilyPage'))
 const SignupLeadPage = lazyWithRetry(() => import('./components/signup/SignupLeadPage'))
+const BillingPayerRequestPage = lazyWithRetry(() => import('./components/customerBilling/BillingPayerRequestPage'))
 const SignupInvitePage = lazyWithRetry(() => import('./components/signup/SignupInvitePage'))
 const VerifyEmailPage = lazyWithRetry(() => import('./components/VerifyEmailPage'))
 const EnrollmentReceiptPage = lazyWithRetry(() => import('./components/EnrollmentReceiptPage'))
@@ -130,9 +131,9 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     return hasAdminSession() ? (localStorage.getItem('vortex_admin_portal') === 'new-admin' ? 'new-admin' : 'admin') : 'website'
   })
   const location = useLocation()
-  const isLeadRegistration = Boolean(matchPath('/signup/lead', location.pathname))
+  const isCredentialSetup = Boolean(matchPath('/signup/lead', location.pathname)) || Boolean(matchPath('/billing/request', location.pathname))
   const isLandingPage = location.pathname === '/' || Boolean(matchPath('/newpage', location.pathname))
-  const isPublicRegistrationPage = ['/signup/family', '/signup/invite', '/signup/lead', '/verify-email', '/registration/receipt', '/waivers-memberships'].some(path => Boolean(matchPath(path, location.pathname)))
+  const isPublicRegistrationPage = ['/billing/request', '/signup/family', '/signup/invite', '/signup/lead', '/verify-email', '/registration/receipt', '/waivers-memberships'].some(path => Boolean(matchPath(path, location.pathname)))
   const programPage = Object.values(PUBLIC_PROGRAMS).find(({ path }) => Boolean(matchPath(path, location.pathname)))
   const isEnrollmentPage = Boolean(matchPath('/enroll', location.pathname))
   const isAdultProgram = programPage?.path === '/adult-gymnastics'
@@ -324,7 +325,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
 
   // Only a fresh account login can start waiver onboarding. Registration and
   // restored sessions use their own waiver flows.
-  if (!isLeadRegistration && !(isLandingPage && activePortal === 'website') && memberToken && pendingWaiverToken === memberToken && availablePortals.includes('member')) {
+  if (!isCredentialSetup && !(isLandingPage && activePortal === 'website') && memberToken && pendingWaiverToken === memberToken && availablePortals.includes('member')) {
     return (
       <Suspense fallback={<PageLoader />}>
         <MemberWaiverPrompt key={memberToken} token={memberToken} onContinue={finishWaiverCheck} onLogout={handleMemberLogout} />
@@ -333,7 +334,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
   }
 
   // If user is admin, show admin panel
-  if (!isLeadRegistration && isAdmin && (activePortal === 'admin' || activePortal === 'new-admin')) {
+  if (!isCredentialSetup && isAdmin && (activePortal === 'admin' || activePortal === 'new-admin')) {
     const AdminPortal = activePortal === 'new-admin' ? NewAdmin : Admin
     return (
       <Suspense fallback={<PageLoader />}>
@@ -347,7 +348,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
   }
 
   // If member is logged in and wants to see dashboard, show member dashboard
-  if (!isLeadRegistration && member && memberToken && showMemberDashboard) {
+  if (!isCredentialSetup && member && memberToken && showMemberDashboard) {
     if (activePortal === 'coach') {
       return (
         <Suspense fallback={<PageLoader />}>
@@ -405,9 +406,9 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
       /></Suspense>}
       <div id={isModernPublicPage && !programPage ? 'public-content' : undefined}
         tabIndex={isModernPublicPage && !programPage ? -1 : undefined}
-        role={isModernPublicPage && !isLeadRegistration && !programPage ? 'main' : undefined} className={isModernPublicPage ? `np-public-content${isPublicRegistrationPage ? ' np-public-registration' : ''}` : undefined}>
+        role={isModernPublicPage && !isCredentialSetup && !programPage ? 'main' : undefined} className={isModernPublicPage ? `np-public-content${isPublicRegistrationPage ? ' np-public-registration' : ''}` : undefined}>
       <Suspense fallback={<PageLoader />}>
-      <PublicSiteAnalytics disabled={Boolean((publicLandingRedirects as Record<string, string>)[location.pathname.toLowerCase().replace(/\/+$/, '')])} />
+      <PublicSiteAnalytics disabled={isCredentialSetup || Boolean((publicLandingRedirects as Record<string, string>)[location.pathname.toLowerCase().replace(/\/+$/, '')])} />
         <Routes>
           <Route path="/" element={<HomePage isLoggedIn={Boolean(member) || isAdmin} onLogin={() => {
             if (member || isAdmin) {
@@ -450,6 +451,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
             element={<ContactLocationPage onInquireClick={handleContactClick} />}
           />
           <Route path={publicPageLoaders.jobs.path} element={<JobsPage />} />
+          <Route path="/billing/request" element={<BillingPayerRequestPage />} />
           <Route path="/signup/lead" element={<SignupLeadPage />} />
           <Route
             path="/signup/family"

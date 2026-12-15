@@ -797,13 +797,13 @@ export function RecallMembershipBillModal({ familyId, chargeId, amountCents, onC
       })
       const body = await responseBody(response)
       if (!response.ok) throw new Error(body.message || 'Bill could not be recalled.')
-      onSaved(`Annual membership bill recalled. ${money(body.data.creditedAmountCents)} removed from the amount owed.`)
+      onSaved(`Annual membership bill ${body.data.deleted ? 'deleted' : 'recalled'}. ${money(body.data.creditedAmountCents)} removed from the amount owed.`)
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Bill could not be recalled.') }
     finally { setWorking(false) }
   }
   return <ModalShell title="Recall annual membership bill" onClose={() => { if (!working) onClose() }}>
     <div className="space-y-4">
-      <p className="text-sm text-gray-700">Recall this unpaid {money(amountCents)} bill? The bill and a matching credit will remain in Account History. This does not grant a membership. You can bill the membership again later.</p>
+      <p className="text-sm text-gray-700">Recall this unpaid {money(amountCents)} bill? Bills without payment or collection history are deleted from Account History. Bills with collection history retain their correction. This does not grant a membership. You can bill the membership again later.</p>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex justify-end gap-3"><button type="button" disabled={working} onClick={onClose} className="rounded-lg border px-4 py-2">Keep bill</button><button type="button" disabled={working} onClick={() => void recall()} className="rounded-lg bg-vortex-red px-4 py-2 font-semibold text-white disabled:opacity-50">{working ? 'Recalling…' : 'Recall bill'}</button></div>
     </div>
@@ -867,7 +867,7 @@ export function ModifyChargeModal({
           ? 'Future annual membership renewal pricing was updated in Stripe.'
           : 'Future annual membership renewal pricing was saved and will apply when the athlete renews.')
       } else {
-        onSaved(isCustom ? 'Custom charge updated. Amount corrections remain in account history.' : differenceCents < 0 ? 'Bill reduced with a linked account credit.' : differenceCents > 0 ? 'Bill increased with a linked ledger debit.' : 'Bill already has that effective amount.')
+        onSaved(body.data?.deleted ? 'Unexecuted bill deleted.' : body.data?.updatedInPlace ? 'Unexecuted bill updated.' : isCustom ? 'Custom charge updated. Amount corrections remain in account history.' : differenceCents < 0 ? 'Bill reduced with a linked account credit.' : differenceCents > 0 ? 'Bill increased with a linked ledger debit.' : 'Bill already has that effective amount.')
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Bill modification failed.')
@@ -880,7 +880,7 @@ export function ModifyChargeModal({
     <ModalShell title="Modify bill" subtitle={`${charge.description} · current amount ${money(charge.amountCents)}`} onClose={onClose}>
       <DeleteEnrollmentControl chargeId={charge.refId} working={working} setWorking={setWorking} onSaved={onSaved} onError={setError} />
       <div className="space-y-4">
-        <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">{isCustom ? 'Edit the description or amount. Deleting the amount sets it to $0 with a linked credit, preserving account history.' : isAnnualMembership ? 'Current-term changes preserve the original bill and post a linked credit or debit. Renewal changes do not affect today’s account balance.' : 'Correct this bill only, including reducing it to $0. The original bill and the correction remain in account history.'}</p>
+        <p className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">Uncollected bills are updated directly. Removing an uncollected custom bill deletes it from Account History. Bills with payment or collection history retain linked corrections. Annual-fee renewal changes apply to future renewals.</p>
         {isCustom ? <label className="block text-sm font-medium text-gray-700">Description<input value={description} onChange={(event) => setDescription(event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" /></label> : null}
         {existingAnnotations.length > 0 ? <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm text-gray-800"><strong className="block">Existing discounts and adjustments</strong><div className="mt-2 space-y-1 text-xs">{existingAnnotations.map((annotation, index) => { const amountCents = Number(annotation.amountCents ?? 0); return <div key={`${annotation.code ?? annotation.label ?? 'adjustment'}-${index}`}>{annotation.code ?? annotation.label ?? 'Adjustment'} · {amountCents < 0 ? '−' : '+'}{money(Math.abs(amountCents))}</div> })}</div></div> : null}
         {onRecallBill ? <button type="button" disabled={working} onClick={onRecallBill} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-semibold text-red-700 disabled:opacity-50">Recall unpaid bill</button> : null}
