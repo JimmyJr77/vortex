@@ -1,7 +1,7 @@
 import MemberRecordActions from '../admin/MemberRecordActions'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Mail, Plus } from 'lucide-react'
 import { button, Dialog, Empty, ErrorNotice, Loading, Pager, primary, Status } from './shared'
 import AccountNotes from './AccountNotes'
 import LeadFilters, { type LeadFilterValues } from './LeadFilters'
@@ -13,6 +13,8 @@ import LeadTrialBooking from './LeadTrialBooking'
 import { leadChildRows, leadDisplayName, leadIsConverted, type Lead, type LeadParticipationTag, type LeadSortKey } from './leadTypes'
 import { formatDateShort } from '../../utils/dateUtils'
 import { allowed, request, useRead, useSearch, type Access, type Page } from './api'
+import CRMCommunication, { CRM_FOLLOW_UP_LIMIT, CRMFollowUpDialog, type CRMCommunicationTarget } from './CRMCommunication'
+import { CRMLifecycleTimeline, type LifecycleHistory } from './CRMLifecycleTimeline'
 
 const checkboxCell = 'px-0 py-3 text-center align-top'
 const cell = 'px-2.5 py-3 text-left align-top'
@@ -60,11 +62,17 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
   const [convert, setConvert] = useState<Lead | null>(null)
   const [trial, setTrial] = useState<Lead | null>(null)
   const [trialBooking, setTrialBooking] = useState<Lead | null>(null)
+  const [selectedRecipients, setSelectedRecipients] = useState<number[]>([])
+  const [emailReviewTargets, setEmailReviewTargets] = useState<CRMCommunicationTarget[] | null>(null)
   const canManage = allowed(access, 'members.edit')
+  const canManageEmail = canManage && allowed(access, 'marketing.manage')
   const invalidAge = (filters.ageMin !== '' && filters.ageMax !== '' && Number(filters.ageMin) > Number(filters.ageMax))
     || [filters.ageMin, filters.ageMax].some(value => value !== '' && (!Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 120))
   const data = useRead<Page<Lead>>(invalidAge ? null : `/api/admin/new-admin/leads?${new URLSearchParams({ search, archived: 'false', keywords: keywordSearch, ...filters, includeMembers: String(includeMembers), sortBy: sort.key, sortDirection: sort.direction, page: String(page), pageSize: '25' })}`, revision + version)
   const refresh = () => setVersion(value => value + 1)
+  const toggleRecipient = (leadId: number) => setSelectedRecipients(current =>
+    current.includes(leadId) ? current.filter(id => id !== leadId)
+      : current.length < CRM_FOLLOW_UP_LIMIT ? [...current, leadId] : current)
   const changeSort = (key: LeadSortKey) => {
     setSort(current => ({ key, direction: current.key === key ? current.direction === 'asc' ? 'desc' : 'asc' : key === 'name' ? 'asc' : 'desc' }))
     setPage(1)
@@ -77,10 +85,16 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
   }
   return <section>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">Leads</h2><p className="mt-1 text-sm text-slate-500">Follow up on inquiries from prospective families.</p></div><div className="flex flex-wrap items-center gap-2">
+      {canManageEmail ? <button type="button" className={button} disabled={!selectedRecipients.length}
+        onClick={() => setEmailReviewTargets(selectedRecipients.map(id => ({ kind: 'lead', id })))}>
+        <Mail className="h-4 w-4" aria-hidden="true" />Review follow-up{selectedRecipients.length ? ` (${selectedRecipients.length})` : ''}
+      </button> : null}
+      {canManageEmail && selectedRecipients.length ? <button type="button" className={button} onClick={() => setSelectedRecipients([])}>Clear recipients</button> : null}
       <button type="button" className={button} aria-pressed={includeMembers || Boolean(filters.participation)} disabled={Boolean(filters.participation)} onClick={() => { setIncludeMembers(value => !value); setPage(1) }}>{filters.participation ? 'Active and converted members included' : includeMembers ? 'Hide active and converted members' : 'Show active and converted members'}</button>
       {canManage ? <button className={primary} onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add lead</button> : null}
     </div></div>
     <LeadFilters value={filters} onChange={patch => { setFilters(current => ({ ...current, ...patch })); setPage(1) }} search={query} onSearch={value => { setQuery(value); setPage(1) }} keywords={keywords} onKeywords={value => { setKeywords(value); setPage(1) }} onReset={() => { setFilters(emptyFilters); setQuery(''); setKeywords(''); setIncludeMembers(false); setSort(initialSort); setPage(1) }} />
+    {canManageEmail && selectedRecipients.length === CRM_FOLLOW_UP_LIMIT ? <p role="status" className="my-2 text-sm text-slate-600">You’ve selected the maximum of {CRM_FOLLOW_UP_LIMIT} recipients for this review.</p> : null}
     <ErrorNotice message={invalidAge ? 'Enter whole child ages from 0 to 120, with minimum age no greater than maximum age.' : null} />
     <ErrorNotice message={saveError} />
     <ErrorNotice message={data.error} onRetry={refresh} />
@@ -88,6 +102,7 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
       {data.data.rows.length ? <div className="overflow-x-auto rounded-t-xl">
         <table className="w-full min-w-[108rem] table-fixed text-sm">
           <colgroup>
+            {canManageEmail ? <col className="w-16" /> : null}
             <col span={2} className="w-7" />
             <col className="w-48" />
             <col className="w-52" />
@@ -100,6 +115,7 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
             <col className="w-72" />
           </colgroup>
           <thead className="bg-slate-100 text-xs uppercase text-slate-500 [&_th]:align-bottom"><tr>
+            {canManageEmail ? <th scope="col" className={cell}>Email</th> : null}
             <th scope="col" className={`${checkboxCell} h-24 !align-bottom`}><span className="inline-block rotate-180 whitespace-nowrap [writing-mode:vertical-rl]">Contacted</span></th>
             <th scope="col" className={`${checkboxCell} h-24 !align-bottom`}><span className="inline-block rotate-180 whitespace-nowrap [writing-mode:vertical-rl]">Follow-up</span></th>
             <SortableHeader label="Name" name="last name" sortKey="name" sort={sort} onSort={changeSort} />
@@ -118,6 +134,12 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
             const converted = leadIsConverted(lead)
             const memberId = lead.linkedMemberId ?? lead.convertedMemberId ?? lead.matchedMemberId
             return <tbody key={lead.id} className="group/lead divide-y divide-slate-100 border-t border-slate-100 hover:bg-slate-50/60">{childRows.map(({ child, trials }, index) => <tr key={`${lead.id}:${index}`}>
+              {canManageEmail && index === 0 ? <td rowSpan={childRows.length} className={checkboxCell}>
+                <input type="checkbox" aria-label={`Select ${name} for email`} className="h-4 w-4 accent-vortex-red"
+                  checked={selectedRecipients.includes(lead.id)}
+                  disabled={!lead.email || (!selectedRecipients.includes(lead.id) && selectedRecipients.length >= CRM_FOLLOW_UP_LIMIT)}
+                  onChange={() => toggleRecipient(lead.id)} />
+              </td> : null}
               {index === 0 && <><td rowSpan={childRows.length} className={checkboxCell}><input className="h-3.5 w-3.5" type="checkbox" aria-label={`Contacted ${name}`} checked={lead.contacted} disabled={!canManage || saving !== null} onChange={event => void flag(lead, { contacted: event.target.checked })} /></td>
               <td rowSpan={childRows.length} className={checkboxCell}><input className="h-3.5 w-3.5" type="checkbox" aria-label={`Follow up ${name}`} checked={lead.followUp} disabled={!canManage || saving !== null} onChange={event => void flag(lead, { followUp: event.target.checked })} /></td>
               <td rowSpan={childRows.length} className={cell}>
@@ -153,21 +175,46 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
       <Pager data={data.data} onPage={setPage} />
     </div> : null}
     {adding ? <Dialog title="Add lead" onClose={() => setAdding(false)}><LeadFields lead={null} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); refresh() }} /></Dialog> : null}
-    {notes ? <LeadNotesDialog lead={notes} revision={revision + version} canManage={canManage} onClose={() => setNotes(null)} onSaved={lead => { setNotes(lead); refresh() }} /> : null}
+    {notes ? <LeadNotesDialog lead={notes} revision={revision + version} canManage={canManage} canManageEmail={canManageEmail}
+      canMarkAttendance={canManage && allowed(access, 'scheduling.manage')} onClose={() => setNotes(null)}
+      onSaved={lead => { setNotes(lead); refresh() }} /> : null}
     {convert ? <ConvertLead lead={convert} access={access} onClose={() => setConvert(null)} onSent={refresh} /> : null}
     {trial ? <TrialLead lead={trial} onClose={() => setTrial(null)} onSent={refresh} /> : null}
     {trialBooking ? <LeadTrialBooking lead={trialBooking} onClose={() => setTrialBooking(null)} onBooked={refresh} onOpenMember={onOpenMember} /> : null}
+    {emailReviewTargets ? <CRMFollowUpDialog targets={emailReviewTargets}
+      onClose={() => setEmailReviewTargets(null)} onSent={() => { setSelectedRecipients([]); refresh() }} /> : null}
   </section>
 }
 
 
-function LeadNotesDialog({ lead, revision, canManage, onClose, onSaved }: { lead: Lead; revision: number; canManage: boolean; onClose: () => void; onSaved: (lead: Lead) => void }) {
+function LeadNotesDialog({ lead, revision, canManage, canManageEmail, canMarkAttendance, onClose, onSaved }: {
+  lead: Lead; revision: number; canManage: boolean; canManageEmail: boolean; canMarkAttendance: boolean;
+  onClose: () => void; onSaved: (lead: Lead) => void
+}) {
   const [editing, setEditing] = useState(false)
-  return <Dialog title={`Notes · ${leadDisplayName(lead)}`} onClose={onClose}><div className="grid h-[72vh] min-h-0 grid-rows-[minmax(0,0.8fr)_minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(260px,1fr)_minmax(0,1.6fr)] lg:grid-rows-1">
+  const [panel, setPanel] = useState<'notes' | 'email' | 'lifecycle'>('notes')
+  const [retry, setRetry] = useState(0)
+  const recordPath = `/api/admin/new-admin/crm/lead/${lead.id}`
+  const lifecycle = useRead<LifecycleHistory>(panel === 'lifecycle' ? recordPath : null, revision + retry)
+  return <Dialog title={`Notes · ${leadDisplayName(lead)}`} onClose={onClose}>
+    <div role="group" aria-label="Lead details" className="mb-4 flex gap-2">
+      <button type="button" className={panel === 'notes' ? primary : button} aria-pressed={panel === 'notes'} onClick={() => setPanel('notes')}>Inquiry &amp; notes</button>
+      <button type="button" className={panel === 'lifecycle' ? primary : button} aria-pressed={panel === 'lifecycle'} onClick={() => setPanel('lifecycle')}>Lifecycle</button>
+      <button type="button" className={panel === 'email' ? primary : button} aria-pressed={panel === 'email'} onClick={() => setPanel('email')}>Email &amp; preferences</button>
+    </div>
+    {panel === 'email' ? <CRMCommunication target={{ kind: 'lead', id: lead.id }} revision={revision} canManage={canManageEmail} />
+      : panel === 'lifecycle' ? <>
+        <ErrorNotice message={lifecycle.error} onRetry={() => setRetry(value => value + 1)} />
+        {lifecycle.loading ? <Loading label="Loading lifecycle history…" /> : null}
+        {lifecycle.data ? <CRMLifecycleTimeline recordPath={recordPath} initial={lifecycle.data}
+          revision={revision + retry} timeZone={lifecycle.data.lifecycleTimeZone}
+          canMarkAttendance={canMarkAttendance} onChanged={() => onSaved(lead)} /> : null}
+      </>
+      : <div className="grid h-[72vh] min-h-0 grid-rows-[minmax(0,0.8fr)_minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(260px,1fr)_minmax(0,1.6fr)] lg:grid-rows-1">
     <aside className="min-h-0 overflow-y-auto rounded-xl border bg-slate-50 p-4" aria-label="Lead information"><LeadLastContacted key={`${lead.id}:${lead.lastContactedAt ?? ''}`} lead={lead} canManage={canManage} onSaved={date => onSaved({ ...lead, lastContactedAt: date })} /><details open><summary className="cursor-pointer font-semibold">{lead.matchedMemberId ? 'Member inquiry information' : 'Lead form information'}</summary>
       <div className="mt-4 text-sm"><p className="font-semibold">Acquisition source</p><AcquisitionDetails acquisition={lead.acquisition} /></div>
       <div className="mt-4">{editing ? <LeadFields lead={lead} onCancel={() => setEditing(false)} onSaved={saved => { setEditing(false); onSaved(saved) }} /> : <><InquiryInformation lead={lead} />{canManage && <button className={`${button} mt-4`} onClick={() => setEditing(true)}>{lead.matchedMemberId ? 'Edit inquiry information' : 'Edit lead information'}</button>}</>}</div>
     </details></aside>
     <div className="min-h-0 overflow-y-auto pr-2" role="region" aria-label="Scrollable account notes" tabIndex={0}><AccountNotes endpoint={`/api/admin/new-admin/leads/${lead.id}/notes`} revision={revision} canManage={canManage} subjectType="registration" subjectId={lead.id} onAdded={note => onSaved({ ...lead, ...(!note.nonContact && note.contactDate ? { lastContactedAt: note.contactDate } : {}) })} /></div>
-  </div></Dialog>
+  </div>}</Dialog>
 }

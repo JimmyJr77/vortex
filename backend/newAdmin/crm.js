@@ -4,6 +4,7 @@ import { id, inputError, pagination, pageResult, searchValue } from './common.js
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
 import { inquiryAcquisition, inquiryAcquisitionJoin } from './leadInquiry.js'
 import { currentEnrollmentSql, memberIsActiveSql, memberIsEnrolledSql } from './memberActivity.js'
+import { CRM_LIFECYCLE_STAGES, crmLifecycleSql, readCrmLifecycleTimeline } from './crmLifecycle.js'
 
 const SORT_COLUMNS = Object.freeze({
   id: 'id', name: 'lower(name)', firstName: 'lower(first_name)', lastName: 'lower(last_name)',
@@ -98,6 +99,7 @@ function parseQuery(query) {
     ageGroups: values(query, 'ageGroup', ['youth', 'adult', 'unknown']),
     contact: values(query, 'contact', ['email', 'phone', 'missing']),
     participation: values(query, 'participation', ['current', 'past', 'none']),
+    lifecycle: values(query, 'lifecycle', CRM_LIFECYCLE_STAGES),
     search: String(query.search ?? '').trim(), classSearch: String(query.classSearch ?? '').trim() }
 }
 
@@ -108,6 +110,7 @@ function rowDto(row) {
     familyId: row.family_id == null ? null : Number(row.family_id), familyName: row.family_name ?? null,
     status: row.status, enrolled: Boolean(row.enrolled), familyActive: Boolean(row.family_active), familyEnrolled: Boolean(row.family_enrolled),
     archived: Boolean(row.archived), leadStatus: row.lead_status ?? null,
+    lifecycle: row.lifecycle ?? null,
     childCount: Number(row.child_count || 0), memberCount: Number(row.member_count || 0), updatedAt: row.updated_at ?? null }
 }
 
@@ -191,7 +194,7 @@ function buildListQuery(facilityId, filters, target = null) {
         COALESCE(cardinality(r.child_ages), 0), CASE WHEN r.athlete_age BETWEEN 0 AND 17 AND lower(r.submitter_role) IS DISTINCT FROM 'athlete' THEN 1 ELSE 0 END), 0,
       COALESCE(r.updated_at, r.created_at) AT TIME ZONE 'UTC', FALSE, FALSE, FALSE, FALSE
     FROM registrations r ${inquiryMemberMatchJoin('r.facility_id', 'r.email')}
-    WHERE r.facility_id = $1 AND (r.archived IS TRUE OR COALESCE(r.converted_member_id, NULLIF(to_jsonb(r)->>'trial_contact_member_id','')::bigint, r.member_id, inquiry_contact.member_id) IS NULL)
+    WHERE r.facility_id = $1 ${targetId ? '' : "AND (r.archived IS TRUE OR COALESCE(r.converted_member_id, NULLIF(to_jsonb(r)->>'trial_contact_member_id','')::bigint, r.member_id, inquiry_contact.member_id) IS NULL)"}
     ${targetId ? `AND r.id = ${targetId}` : ''}`,
     show('staff') && `SELECT u.id, 'staff', split_part(btrim(u.full_name), ' ', 1),
       regexp_replace(btrim(u.full_name), '^[^ ]+ *', ''), u.full_name, u.email, u.phone, NULL::int, NULL::text,
@@ -226,13 +229,18 @@ function buildListQuery(facilityId, filters, target = null) {
         bool_or(m.person_active AND m.age < 18) AS family_active, bool_or(m.person_enrolled) AS family_enrolled
       FROM links l JOIN member_facts m ON m.id = l.member_id WHERE l.is_active GROUP BY l.family_id
     ),` : ''
+  const selectedStages = filters.lifecycle.length ? bind(filters.lifecycle) : null
+  const lifecycle = alias => `CASE WHEN ${alias}.kind<>'staff' THEN ${crmLifecycleSql(alias)} END`
   const sql = `/* CRM directory */ WITH ${memberCtes} directory AS (${select}),
-    matches AS (SELECT * FROM directory WHERE ${where.join(' AND ')}),
+    filtered AS (SELECT * FROM directory WHERE ${where.join(' AND ')}),
+    ${selectedStages ? `classified AS MATERIALIZED (SELECT filtered.*, ${lifecycle('filtered')} AS lifecycle FROM filtered),` : ''}
+    matches AS (SELECT * FROM ${selectedStages ? `classified WHERE lifecycle=ANY(${selectedStages}::text[])` : 'filtered'}),
     page AS (SELECT *, row_number() OVER (ORDER BY ${SORT_COLUMNS[filters.sortBy]} ${filters.sortDir.toUpperCase()} NULLS LAST,
       lower(name), kind, id) AS row_index FROM matches
       ORDER BY row_index LIMIT ${bind(filters.pageSize)} OFFSET ${bind(filters.offset)})
     SELECT (SELECT count(*)::int FROM matches) AS total,
-      COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY row_index) FROM page), '[]'::jsonb) AS rows`
+      COALESCE((SELECT jsonb_agg(to_jsonb(page)${selectedStages ? '' : ` || jsonb_build_object('lifecycle',${lifecycle('page')})`}
+        ORDER BY row_index) FROM page), '[]'::jsonb) AS rows`
   return { text: sql, values: params }
 }
 
@@ -348,13 +356,18 @@ function personDetails(row) {
     isActive: row.person_active === true, isEnrolled: row.is_enrolled === true, archived: row.is_active !== true }
 }
 
-export async function loadCrmDetail(pool, facilityId, kind, recordId, query = {}) {
+export async function loadCrmLifecycle(pool, facilityId, kind, recordId) {
   if (!['member', 'lead', 'staff', 'family'].includes(kind)) throw inputError('Invalid CRM record type.')
   const target = id(recordId, 'CRM record')
   const filters = parseQuery(kind === 'family' ? { familiesOnly: true } : { source: kind })
   const result = (await pool.query(buildListQuery(facilityId, filters, target))).rows[0]
   if (!result?.rows.length) throw inputError('CRM record not found.', 404)
-  const person = rowDto(result.rows[0])
+  return rowDto(result.rows[0])
+}
+
+export async function loadCrmDetail(pool, facilityId, kind, recordId, query = {}) {
+  const person = await loadCrmLifecycle(pool, facilityId, kind, recordId)
+  const target = person.id
   const memberId = kind === 'member' ? target : null
   const leadId = kind === 'lead' ? target : null
   const people = memberId || person.familyId ? await readPeople(pool, facilityId, person.familyId, memberId) : []
@@ -362,20 +375,24 @@ export async function loadCrmDetail(pool, facilityId, kind, recordId, query = {}
   const householdIds = kind === 'family' ? currentHousehold.map(row => Number(row.id)) : []
   const inquiryMemberIds = memberId ? [memberId] : people.map(row => Number(row.id))
   const paging = pagination(query)
-  const [classes, inquiries, staff, linked] = await Promise.all([
+  const lifecyclePaging = pagination({ page: query.lifecyclePage, pageSize: query.lifecyclePageSize })
+  const [classes, inquiries, staff, linked, lifecycle] = await Promise.all([
     kind === 'family' || memberId ? readClasses(pool, facilityId, kind === 'family' ? target : null, memberId,
       { ...paging, householdIds }) : pageResult([], 0, paging),
     kind === 'staff' ? [] : readInquiries(pool, facilityId, leadId, inquiryMemberIds),
     kind === 'staff' ? pool.query('SELECT username FROM app_user WHERE id = $1 AND facility_id = $2', [target, facilityId]) : null,
     leadId ? pool.query(`SELECT m.id, concat_ws(' ', m.first_name, m.last_name) AS name,
       m.is_active IS NOT TRUE AS archived
-      FROM registrations r JOIN member m ON m.id = COALESCE(r.converted_member_id, NULLIF(to_jsonb(r)->>'trial_contact_member_id','')::bigint, r.member_id)
+      FROM registrations r
+      JOIN member m ON m.id = COALESCE(r.converted_member_id, NULLIF(to_jsonb(r)->>'trial_contact_member_id','')::bigint, r.member_id)
         AND m.facility_id = r.facility_id
       WHERE r.id = $1 AND r.facility_id = $2`, [target, facilityId]) : null,
+    kind === 'staff' ? { lifecyclePage: 1, lifecyclePageSize: lifecyclePaging.pageSize, lifecycleTotal: 0, lifecycleEvents: [] }
+      : readCrmLifecycleTimeline(pool, { facilityId, kind, recordId: target, paging: lifecyclePaging }),
   ])
   const individual = people.find(row => Number(row.id) === memberId)
   const linkedMember = linked?.rows[0]
-  return { person, people: people.map(personDetails), classes,
+  return { person, people: people.map(personDetails), classes, ...lifecycle,
     linkedMember: linkedMember ? { id: Number(linkedMember.id), name: linkedMember.name, archived: linkedMember.archived } : null,
     children: leadId ? leadChildren(inquiries[0]) : currentHousehold
       .filter(row => row.age == null ? row.dependent : row.age < 18).map(personDetails),

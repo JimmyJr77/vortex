@@ -37,7 +37,6 @@ export function LeadFields({ lead, onSaved, onCancel }: { lead: Lead | null; onS
   const [acquisitionSource, setAcquisitionSource] = useState('')
   const [interests, setInterests] = useState<string[]>(initialInterests)
   const [classTypes, setClassTypes] = useState<string[]>(lead?.inquiry?.classTypes || [])
-  const [newsletter, setNewsletter] = useState(lead?.inquiry?.newsletter ?? true)
   const [children, setChildren] = useState<LeadChild[]>(lead?.inquiry?.campers || [])
   const [originalAge, setOriginalAge] = useState(String(lead?.inquiry?.athleteAge ?? ''))
   const [originalChildAges, setOriginalChildAges] = useState((lead?.inquiry?.childAges || []).join(', '))
@@ -53,7 +52,7 @@ export function LeadFields({ lead, onSaved, onCancel }: { lead: Lead | null; onS
       const saved = await request<Lead>(`/api/admin/new-admin/leads${lead ? `/${lead.id}` : ''}`, { method: lead ? 'PATCH' : 'POST', body: JSON.stringify({
         ...draft,
         ...(!lead && acquisitionSource.trim() ? { acquisitionSource: acquisitionSource.trim() } : {}),
-        inquiry: { ...inquiry, interests, classTypes, newsletter, campers: children, ...(lead?.inquiry?.athleteAge != null ? {athleteAge: originalAge === '' ? null : Number(originalAge)} : {}), ...(lead?.inquiry?.childAges?.length ? {childAges: originalChildAges.split(',').map(age => age.trim()).filter(Boolean).map(Number)} : {}) },
+        inquiry: { ...inquiry, interests, classTypes, campers: children, ...(lead?.inquiry?.athleteAge != null ? {athleteAge: originalAge === '' ? null : Number(originalAge)} : {}), ...(lead?.inquiry?.childAges?.length ? {childAges: originalChildAges.split(',').map(age => age.trim()).filter(Boolean).map(Number)} : {}) },
       }) })
       onSaved(saved)
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to save lead.') }
@@ -71,7 +70,6 @@ export function LeadFields({ lead, onSaved, onCancel }: { lead: Lead | null; onS
       {interestGroup('Interests', [...new Set([...interestOptions, ...(lead ? initialInterests : [])])])}
       <fieldset><legend className="mb-2 font-semibold">Class Type Interests</legend><div className="grid gap-2 sm:grid-cols-2">{[...new Set([...INQUIRY_CLASS_TYPES, ...classTypes])].map(value => <label key={value} className="flex items-start gap-2 text-sm"><input className="mt-0.5" type="checkbox" checked={classTypes.includes(value)} onChange={() => setClassTypes(current => current.includes(value) ? current.filter(item => item !== value) : [...current, value])} /><span>{value}</span></label>)}</div></fieldset>
       <label className="block text-sm font-medium">Leave a comment or ask any questions<textarea className={input} rows={4} value={draft.message} onChange={event => setDraft({ ...draft, message: event.target.value })} /></label>
-      <label className="flex items-start gap-2 text-sm"><input className="mt-0.5" type="checkbox" checked={newsletter} onChange={event => setNewsletter(event.target.checked)} /><span>The contact would like to receive fitness and nutrition tips, recruiting information, and high school or collegiate sporting news from Vortex Athletics.</span></label>
       {lead && <div className="grid gap-3 sm:grid-cols-2">{(['interest', 'source'] as const).map(key => <label key={key} className="block text-sm font-medium">{{ interest: 'Original interest', source: 'Inquiry source' }[key]}<input className={input} value={inquiry[key]} onChange={event => setInquiry({ ...inquiry, [key]: event.target.value })} /></label>)}</div>}
       {lead?.inquiry?.athleteAge != null && <label className="block text-sm font-medium">Age reported on original form<input className={input} type="number" min="0" max="120" step="1" value={originalAge} onChange={event => setOriginalAge(event.target.value)} /></label>}
       {Boolean(lead?.inquiry?.childAges?.length) && <label className="block text-sm font-medium">Ages reported on original form (separate with commas)<input className={input} value={originalChildAges} onChange={event => setOriginalChildAges(event.target.value)} /></label>}

@@ -47,7 +47,8 @@ async function openLeads(page: Page, records: Lead[], isMasterAdmin = false, per
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
+  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
   await expect(page.getByRole('columnheader', { name: 'Actions', exact: true })).toBeVisible()
   return { queries, requests, writes }
 }

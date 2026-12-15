@@ -25,6 +25,11 @@ import { familyNotes } from './accountNotes.js'
 import { timesheetOptions,listTimesheets,changeTimesheet } from './timesheets.js'
 import { weeklyTimesheets,saveWeeklyHours,assignTime } from './weeklyTimesheets.js'
 import { listCrm, loadCrmDetail } from './crm.js'
+import { readCrmLifecycleOutcomes, saveCrmTrialAttendance } from './crmLifecycle.js'
+import {
+  loadCrmCommunications, registerCrmFollowUpPublicRoutes, reviewCrmFollowUp,
+  saveCrmEmailPreference, sendCrmFollowUp,
+} from './crmFollowUp.js'
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
 import { downloadJobApplicationResume, getJobApplication, listJobApplications, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
 import { createDashboardCache, invalidateDashboardOnWrite } from './dashboardCache.js'
@@ -48,6 +53,7 @@ export function permissionMiddleware(pool,permission) {
 
 export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   const base='/api/admin/new-admin',auth=createCanonicalAdminAuth(pool,jwtSecret)
+  registerCrmFollowUpPublicRoutes(app, pool)
   const summaries = createDashboardCache()
   app.use('/api', invalidateDashboardOnWrite(summaries))
   const summary = (req, section, filters, load) => summaries.read(id(req.canonicalAccess.facilityId, 'facility'), [section, filters], async () => {
@@ -143,6 +149,35 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.patch(`${base}/job-applications/:id`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>updateJobApplication(pool,facility(req),req.params.id,req.body)))
   app.get(`${base}/crm`,allow('members.view'),handler(req=>listCrm(pool,facility(req),req.query)))
+  const manageCrmEmail = allow(['members.view', 'members.edit', 'marketing.manage'])
+  const crmEmailActor = req => ({ facilityId: facility(req), userId: req.canonicalAccess.userId })
+  const crmEmailTarget = req => ({ ...crmEmailActor(req), kind: req.params.kind, id: req.params.id })
+  app.get(`${base}/crm/:kind/:id/communications`, allow('members.view'), privateSummary,
+    handler(async req => {
+      const target = crmEmailTarget(req)
+      const data = await loadCrmCommunications(pool, target)
+      const sendTimes = data.history.flatMap(email => email.variant && email.sentAt ? [new Date(email.sentAt).toISOString()] : []).sort()
+      if (!sendTimes.length) return data
+      const scope = data.familyId == null ? { kind: target.kind, recordId: id(target.id) }
+        : { kind: 'family', recordId: data.familyId }
+      const [outcomes, location] = await Promise.all([
+        readCrmLifecycleOutcomes(pool, { facilityId: target.facilityId, ...scope, after: sendTimes[0] }),
+        pool.query("SELECT COALESCE(NULLIF(timezone,''),'America/New_York') AS timezone FROM facility WHERE id=$1", [target.facilityId]),
+      ])
+      return { ...data, outcomes, outcomeTimeZone: location.rows[0]?.timezone ?? 'America/New_York' }
+    }))
+  app.patch(`${base}/crm/:kind/:id/communications`, manageCrmEmail, privateSummary,
+    handler(req => saveCrmEmailPreference(pool, {
+      ...crmEmailTarget(req), email: req.body?.email, status: req.body?.status, evidence: req.body?.evidence,
+    })))
+  app.post(`${base}/crm/follow-up/review`, manageCrmEmail, privateSummary,
+    handler(req => reviewCrmFollowUp(pool, {
+      ...crmEmailActor(req), targets: req.body?.targets, leadIds: req.body?.leadIds, variant: req.body?.variant,
+    })))
+  app.post(`${base}/crm/follow-up/send`, manageCrmEmail, privateSummary,
+    handler(req => sendCrmFollowUp(pool, { ...crmEmailActor(req), reviewId: req.body?.reviewId })))
+  app.patch(`${base}/crm/trials/:bookingId/attendance`, allow(['members.view', 'members.edit', 'scheduling.manage']), privateSummary,
+    handler(req => saveCrmTrialAttendance(pool, { ...crmEmailActor(req), bookingId: req.params.bookingId })))
   app.get(`${base}/crm/:kind/:id`,allow('members.view'),handler(req=>loadCrmDetail(pool,facility(req),req.params.kind,req.params.id,req.query)))
   app.post(`${base}/leads`,allow('members.edit'),handler(req=>createLead(pool,facility(req),req.body,{userId:req.canonicalAccess.userId})))
   app.patch(`${base}/leads/:id`,allow('members.edit'),handler(req=>saveLead(pool,facility(req),req.params.id,req.body,req)))

@@ -94,6 +94,24 @@
   color: var(--np-muted);
 }
 
+.np-inquiry .np-inquiry-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  font-weight: 400;
+}
+
+.np-inquiry .np-inquiry-consent input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: #c9242a;
+}
+
 .np-inquiry .np-inquiry-note {
   margin: 16px 0;
   color: var(--np-muted);

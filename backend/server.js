@@ -39,6 +39,7 @@ import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import { createRuntimeDatabasePool } from './platform/runtimeDatabasePool.js'
 import { registerNewAdminRoutes } from './newAdmin/registerRoutes.js'
+import { crmFollowUpSendingEnabled } from './newAdmin/crmFollowUp.js'
 import { registerAdminAccountReadRoutes } from './accounts/adminAccountReadRoutes.js'
 import Joi from 'joi'
 import { normalizePhoneNumber, normalizeUpdatedPhoneNumber, PHONE_FORMAT_ERROR, phoneSearchPattern } from './phoneNumbers.js'
@@ -2763,6 +2764,8 @@ app.get('/api/health', async (req, res) => {
       adminEmailStatus: hasRegisteredRoute('/api/admin/email/status'),
       adminEmailTest: hasRegisteredRoute('/api/admin/email/test'),
       registrationInquiryOverhaul: true,
+      inquiryFollowUpConsent: true,
+      crmFollowUpSending: crmFollowUpSendingEnabled(),
       schedulingEnrollSites: true,
       programPricingCostOptions: API_FEATURES.programPricingCostOptions === true,
       multiClassPassPackages: API_FEATURES.multiClassPassPackages === true,

@@ -126,6 +126,30 @@ Leads exposes contacted and follow-up flags, the original inquiry, and dated not
 from the linked family account. Existing notes are preserved before form edits;
 new notes use the same note table and facility authorization as the original admin.
 
+CRM includes the Directory and Leads views. The directory stage comes from
+inquiries, canonical trial bookings, accounts, enrollments, and enrollment
+history. A family with an active enrollment stays enrolled when a sibling
+cancels. The timeline shows events per athlete. Staff with member editing and
+scheduling permissions can record attendance after the trial class ends.
+
+In Leads, select up to ten recipients and choose **Review follow-up**. Staff can
+also prepare a follow-up from an individual CRM record. The review uses the saved
+recipient address, lifecycle stage, prior sends, and communication preference.
+Only recorded affirmative permission qualifies. A preselected checkbox on a
+legacy inquiry appears as unknown. The new inquiry checkbox starts unchecked.
+Email history retains the reviewed recipients and send attempts. SMTP acceptance,
+link requests, and outcomes recorded after the send are displayed separately.
+Link requests may come from automated scans. Outcomes come from Vortex records.
+
+Migration `891_crm_follow_up.sql` adds email preferences and follow-up history.
+Migration `892_crm_trial_attendance.sql` retains the date and staff member who
+recorded trial attendance. Follow-up sending is off by default. To enable it
+after release, set `CRM_FOLLOW_UP_ENABLED=true` on the backend with configured
+SMTP. The general email kill switch also applies. `CRM_FOLLOW_UP_API_ORIGIN`
+defaults to the production API. Use a public HTTPS API origin for other
+environments if testing real link redirects there. Recipient review, history,
+and preference changes work with sending disabled.
+
 Regression coverage: `tests/e2e/new-admin-enrollment-actions.spec.ts` and the rollback-only
 `backend/billing/__tests__/enrollmentActions.postgres.test.js` (opt in with
 `RUN_ENROLLMENT_ACTIONS_LOCAL_TEST=true` after seeding the fictional local demo).

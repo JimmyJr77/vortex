@@ -31,7 +31,9 @@ test('CRM filters and sorts active status separately from enrollment and opens p
       const pageNumber = Number(searchParams.get('page'))
       data = paged([searchParams.get('familiesOnly') === 'true' ? family : person], pageNumber, 51)
     }
-    if (pathname.startsWith(`${crmPath}/`)) {
+    if (pathname.endsWith('/communications')) {
+      data = { email: person.email, preference: { status: 'unknown', source: null, at: null }, preferences: [], history: [] }
+    } else if (pathname.startsWith(`${crmPath}/`)) {
       const pageNumber = Number(searchParams.get('page'))
       detailRequests.push(`${pathname}?${searchParams}`)
       data = {
@@ -50,10 +52,10 @@ test('CRM filters and sorts active status separately from enrollment and opens p
   const navigation = page.getByRole('navigation', { name: 'Admin sections' })
   const crm = navigation.getByRole('button', { name: 'CRM', exact: true })
   await expect(crm).toBeVisible()
-  const names = await navigation.getByRole('button').allTextContents()
-  expect(names[names.indexOf('Leads') + 1]).toBe('CRM')
+  await expect(navigation.getByRole('button', { name: 'Leads', exact: true })).toHaveCount(0)
   await crm.click()
   const workspace = page.getByRole('region', { name: 'CRM', exact: true })
+  await expect(workspace.getByRole('button', { name: 'Leads', exact: true })).toBeVisible()
   const personRow = workspace.getByRole('table', { name: 'CRM records' }).getByRole('row', { name: /Alex Rivera/ })
   await expect(personRow).toContainText('Inactive')
   await expect(personRow.getByRole('cell').nth(7)).toHaveText('Enrolled')

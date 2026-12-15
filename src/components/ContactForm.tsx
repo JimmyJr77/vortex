@@ -64,7 +64,7 @@ const ContactForm = ({
   const [athletes, setAthletes] = useState<AthleteRow[]>([])
   const [selectedInterests, setSelectedInterests] = useState<string[]>([])
   const [selectedClassTypes, setSelectedClassTypes] = useState<string[]>([])
-  const [newsletter, setNewsletter] = useState(true)
+  const [newsletter, setNewsletter] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
 
@@ -178,7 +178,9 @@ const ContactForm = ({
       Object.assign(payload, getInquiryAttributionPayload())
 
       const capabilities = await getRegistrationApiCapabilities()
-      const apiPayload = adaptRegistrationPayloadForApi(payload, capabilities.registrationInquiryOverhaul)
+      const apiPayload = adaptRegistrationPayloadForApi({
+        ...payload, ...(newsletter && capabilities.inquiryFollowUpConsent ? { followUpEmailConsent: true } : {}),
+      }, capabilities.registrationInquiryOverhaul)
 
       const response = await fetch(`${apiUrl}/api/registrations`, {
         method: 'POST',
@@ -513,7 +515,7 @@ const ContactForm = ({
                 className="w-5 h-5 accent-vortex-red cursor-pointer"
               />
               <label htmlFor="newsletter" className="text-sm text-gray-700 cursor-pointer">
-                I would like to receive fitness and nutrition tips, recruiting information, and high school or collegiate sporting news from Vortex Athletics.
+                I would like to receive follow-up emails about Vortex classes, trials, and enrollment, along with Vortex Athletics news. I can unsubscribe at any time.
               </label>
             </div>
 

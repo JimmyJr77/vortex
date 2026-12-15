@@ -24,6 +24,8 @@ const programLabels: Record<ProgramChoice, string> = {
 
 export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps) {
   const [selectedProgram, setSelectedProgram] = useState<ProgramChoice>(program ?? 'undecided')
+  const [contactRole, setContactRole] = useState('')
+  const [supportsConsent, setSupportsConsent] = useState(false)
   const [status, setStatus] = useState<'idle' | 'sending' | 'success'>('idle')
   const [error, setError] = useState('')
   const activeRequest = useRef<AbortController | null>(null)
@@ -32,7 +34,12 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
 
   useEffect(() => {
     mounted.current = true
+    let active = true
+    void getRegistrationApiCapabilities().then(capabilities => {
+      if (active) setSupportsConsent(capabilities.inquiryFollowUpConsent)
+    })
     return () => {
+      active = false
       mounted.current = false
       activeRequest.current?.abort()
     }
@@ -57,6 +64,7 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
     const phone = String(data.get('phone') ?? '').trim()
     const message = String(data.get('message') ?? '').trim()
     const submitterRole = String(data.get('submitterRole') ?? '')
+    const optedIn = supportsConsent && submitterRole === 'Parent/Guardian' && data.get('followUpEmailConsent') === 'yes'
 
     if (firstName.length < 2 || lastName.length < 2) {
       setError('Please enter at least two characters for both your first and last name.')
@@ -89,7 +97,8 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
         email,
         ...(phone ? { phone } : {}),
         submitterRole,
-        newsletter: false,
+        newsletter: optedIn,
+        ...(optedIn ? { followUpEmailConsent: true } : {}),
         ...(interests.length ? { interests } : {}),
         inquirySource: '/',
         ...getInquiryAttributionPayload(),
@@ -161,7 +170,8 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
               <input id="np-inquiry-phone" name="phone" type="tel" autoComplete="tel" placeholder="443-555-0123" maxLength={25} />
             </label>
             <label htmlFor="np-inquiry-role">I am a… <span aria-hidden="true">*</span>
-              <select id="np-inquiry-role" name="submitterRole" required defaultValue="">
+              <select id="np-inquiry-role" name="submitterRole" required value={contactRole}
+                onChange={event => setContactRole(event.target.value)}>
                 <option value="" disabled>Select one</option>
                 {SUBMITTER_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}
               </select>
@@ -175,6 +185,10 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
           <label htmlFor="np-inquiry-message">What would you like to work toward? <span className="np-inquiry-optional">(optional)</span>
             <textarea id="np-inquiry-message" name="message" rows={3} maxLength={800} placeholder="Their sport, experience, goals, or any questions for us." />
           </label>
+          {supportsConsent && contactRole === 'Parent/Guardian' ? <label className="np-inquiry-consent">
+            <input name="followUpEmailConsent" type="checkbox" value="yes" />
+            <span>Send me follow-up emails about Vortex classes, trials, and enrollment. I can unsubscribe at any time.</span>
+          </label> : null}
           <p className="np-inquiry-note">* Required. We’ll use your details to respond to your inquiry. <a href="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
           <button type="submit" className="np-inquiry-submit">
             {status === 'sending' ? <><LoaderCircle className="np-inquiry-spinner" size={18} aria-hidden="true" /> Sending inquiry…</> : <>Talk to our team <ArrowRight size={18} aria-hidden="true" /></>}
