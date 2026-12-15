@@ -31,6 +31,7 @@ export default function BillingPayerRequestModal({ familyId, onClose, onSent }: 
       if (!response.ok) throw new Error(body.message || 'Unable to prepare billing request.')
       if (active) {
         const data: Preview = body.data
+        if (!Array.isArray(data.charges)) throw new Error('Billing request options are updating. Close this window and refresh in a few minutes.')
         setPreview(data); setMonths([...new Set(data.charges.map(row => row.billingMonth))]); setClasses([...new Set(data.charges.map(row => row.classKey))])
         setAmount((data.availableAmountCents / 100).toFixed(2))
       }

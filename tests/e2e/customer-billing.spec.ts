@@ -1444,6 +1444,11 @@ test('staff preview the payer and amount before sending temporary billing access
       { chargeId: 74, memberName: 'Sam Rivera', description: 'Tornadoes Tuesday', billingMonth: '2027-01', classKey: 'subscription:2', availableCents: 1500 },
     ] }
   let sent = 0
+  await page.route('**/api/admin/customer-billing/families/42/payer-request-preview', route => route.fulfill({ json: { success: true, data: { payerName: preview.payerName, amountCents: preview.amountCents } } }), { times: 1 })
+  await page.getByRole('button', { name: 'Send billing request', exact: true }).click()
+  const updating = page.getByRole('dialog', { name: 'Send billing request', exact: true })
+  await expect(updating.getByRole('alert')).toHaveText('Billing request options are updating. Close this window and refresh in a few minutes.')
+  await updating.getByRole('button', { name: 'Close', exact: true }).click()
   await page.route('**/api/admin/customer-billing/families/42/payer-request-preview', route => route.fulfill({ json: { success: true, data: preview } }))
   await page.route('**/api/admin/customer-billing/families/42/payer-requests', async route => {
     expect(route.request().postDataJSON()).toEqual({ payerMemberId: 10, payerRevision: 2, recipientEmail: preview.recipientEmail, selectionRevision: preview.selectionRevision, selectedChargeIds: [71], amountCents: 4000, adminMessage: 'December Thursday tuition only. Please pay $40 now.' })
