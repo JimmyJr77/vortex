@@ -5,6 +5,9 @@ import pg from 'pg'
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import {cardProviderSetupIsCurrent} from '../familyPayerCardSetup.js'
+import {applyExistingAccountCredit,loadExistingAccountCredits} from '../existingAccountCredit.js'
+import {loadCanonicalFinancialSnapshot} from '../canonicalBillingAccount.js'
+import {createLocalHouseholdInvoice} from '../householdMonthlyInvoice.js'
 import { reserveBillingPaymentAttempt, attachBillingPaymentAttemptStripeObject, completeBillingPaymentAttempt } from '../paymentAttemptReservations.js'
 import { sendBillingPayerRequestEmail } from '../../email/billingPayerRequestEmail.js'
 import {
@@ -46,6 +49,114 @@ test('payer billing onboarding: isolated PostgreSQL and injected mail/Stripe', {
   })
   t.afterEach(async()=>{await db.query('ROLLBACK');await db.query(`DROP SCHEMA payer_request_${process.pid}_${index} CASCADE`)})
   t.after(()=>db.end())
+
+  const assignCredit=()=>db.query(`INSERT INTO billing_charge(id,family_billing_account_id,source_type,description,amount_cents,charge_type)
+    VALUES(100,1,'manual_account_credit','Already assigned account credit',-18000,'credit')`)
+  const creditInput={familyId:1,facilityId:1,actorUserId:1,creditId:100,selectedChargeIds:[1],amountCents:18000,requestKey:'existing-credit-test'}
+  const applyCredit=(changes={})=>applyExistingAccountCredit(db,{...creditInput,...changes},{updateEntitlements:false})
+
+  await t.test('existing credit applies to selected bills, preserving the grant and net balance without creating money or an invoice',async()=>{
+    await assignCredit()
+    const before=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(before.availableCreditCents,18000);assert.equal(before.availableAmountCents,62000)
+    await applyExistingAccountCredit(db,{...creditInput,actorUserId:'1'})
+    const after=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(after.availableCreditCents,0);assert.equal(after.availableAmountCents,62000)
+    assert.equal(after.charges.find(row=>row.chargeId===1).availableCents,26000)
+    assert.equal(after.charges.find(row=>row.chargeId===1).creditAppliedCents,18000)
+    assert.equal(after.charges.find(row=>row.chargeId===2).availableCents,36000)
+    assert.equal((await db.query('SELECT amount_cents FROM billing_charge WHERE id=100')).rows[0].amount_cents,-18000)
+    assert.equal((await db.query('SELECT COUNT(*) FROM billing_payment')).rows[0].count,'0')
+    assert.equal((await db.query('SELECT COUNT(*) FROM billing_monthly_invoice')).rows[0].count,'0')
+    assert.equal((await loadCanonicalFinancialSnapshot(db,{accountId:1})).balanceCents,62000)
+    const sentRequest=await sendRequest({...after,selectedChargeIds:[1],amountCents:26000})
+    assert.equal(sentRequest.amountCents,26000)
+    let email
+    await sendBillingPayerRequestEmail({...sent[0],send:async value=>{email=value;return {sent:true}}})
+    assert.match(email.text,/Existing credit applied: \$180\.00/)
+    assert.equal((await db.query("SELECT actor_user_id FROM billing_account_activity WHERE event_type='account_credit_applied'")).rows[0].actor_user_id,'1')
+  })
+  await t.test('partial credit use is idempotent and cannot exceed this account credit or the chosen unpaid bills',async()=>{
+    await assignCredit()
+    const first=await applyCredit({amountCents:5000})
+    assert.equal((await applyCredit({amountCents:5000})).replayed,true)
+    assert.equal((await loadExistingAccountCredits(db,1))[0].availableCents,13000)
+    assert.equal((await db.query('SELECT COUNT(*) FROM billing_credit_application_batch')).rows[0].count,'1')
+    await assert.rejects(applyCredit({amountCents:6000}),/different credit details/)
+    await assert.rejects(applyCredit({amountCents:13001,requestKey:'overdraw-credit-key'}),/unavailable/)
+    await assert.rejects(applyCredit({selectedChargeIds:[999],amountCents:100,requestKey:'bad-target-credit-key'}),/bills changed/)
+    await db.query(`INSERT INTO billing_charge(id,family_billing_account_id,source_type,description,amount_cents,charge_type)
+      VALUES(101,2,'manual_account_credit','Other household credit',-30000,'credit')`)
+    await assert.rejects(applyCredit({creditId:101,requestKey:'other-credit-key'}),/not assigned/)
+    await assert.rejects(applyCredit({facilityId:2}),/not found/)
+    await assert.rejects(applyCredit({amountCents:0}),/positive/)
+    await assert.rejects(applyCredit({creditId:999,requestKey:'missing-credit-test'}),/not assigned/)
+    await assert.rejects(db.query('UPDATE billing_credit_application_batch SET amount_cents=1 WHERE id=$1',[first.id]),/immutable/)
+    await assert.rejects(db.query('DELETE FROM billing_charge_credit_application'),/append-only/)
+  })
+  await t.test('invoice-reserved credit cannot be reused, and fully reserved target bills cannot receive credit',async()=>{
+    await assignCredit()
+    await db.query(`INSERT INTO billing_monthly_invoice(id,family_billing_account_id,billing_month,status,total_cents) VALUES(1,1,'2026-12-01','open',26000);
+      INSERT INTO billing_monthly_invoice_line(billing_monthly_invoice_id,billing_charge_id,line_type,description,amount_cents)
+      VALUES(1,1,'charge','December',44000),(1,100,'credit','Credit reserved by invoice',-18000)`)
+    assert.equal((await loadExistingAccountCredits(db,1)).length,0)
+    await assert.rejects(applyCredit({selectedChargeIds:[2]}),/unavailable/)
+    await db.query("UPDATE billing_monthly_invoice SET status='void'")
+    await reserveBillingPaymentAttempt(db,{accountId:1,attemptType:'member_balance_checkout',requestKey:'fully-reserved-target',amountCents:36000,selectedChargeIds:[2]})
+    await assert.rejects(applyCredit({selectedChargeIds:[2]}),/bills changed/)
+    assert.equal((await db.query('SELECT COUNT(*) FROM billing_credit_application_batch')).rows[0].count,'0')
+  })
+  await t.test('a credit can cover the entire selected bill; no zero-dollar payment request is sent',async()=>{
+    await assignCredit();await db.query('UPDATE billing_charge SET amount_cents=10000 WHERE id=1')
+    await applyCredit({amountCents:10000})
+    const preview=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(preview.charges.some(row=>row.chargeId===1),false)
+    assert.equal(preview.availableCreditCents,8000)
+    await assert.rejects(sendRequest({...preview,selectedChargeIds:[1],amountCents:0}),/no longer available/)
+    assert.equal(sent.length,0)
+    await db.query('UPDATE billing_charge SET amount_cents=0 WHERE id=2')
+    const covered=await previewBillingPayerRequest(db,{familyId:1,facilityId:1})
+    assert.equal(covered.amountCents,0);assert.equal(covered.charges.length,0);assert.equal(covered.availableCreditCents,8000)
+  })
+  await t.test('existing credit and the remaining card payment settle exactly once and do not reduce a future invoice again',async()=>{
+    await assignCredit();await db.query("UPDATE billing_charge SET service_period_start=CASE WHEN id=1 THEN '2026-12-01'::date ELSE '2027-01-01'::date END WHERE id IN(1,2)")
+    await applyCredit()
+    const reservation=await reserveBillingPaymentAttempt(db,{accountId:1,attemptType:'member_balance_checkout',requestKey:'net-credit-payment',amountCents:26000,selectedChargeIds:[1]})
+    await attachBillingPaymentAttemptStripeObject(db,{attemptId:reservation.id,checkoutSessionId:'cs_net_credit',status:'pending'})
+    const payment=(await db.query("INSERT INTO billing_payment(family_billing_account_id,amount_cents,external_status,stripe_payment_intent_id) VALUES(1,26000,'settled','pi_net_credit') RETURNING *")).rows[0]
+    await completeBillingPaymentAttempt(db,{payment,stripeObject:{id:'cs_net_credit',payment_intent:'pi_net_credit',payment_status:'paid',amount_total:26000,currency:'usd',metadata:{familyBillingAccountId:'1',billingPaymentAttemptId:String(reservation.id)}}})
+    assert.equal((await db.query('SELECT collection_status FROM billing_charge WHERE id=1')).rows[0].collection_status,'paid')
+    assert.equal((await loadCanonicalFinancialSnapshot(db,{accountId:1})).balanceCents,36000)
+    const invoice=await createLocalHouseholdInvoice(db,{accountId:1,billingMonth:'2027-01-01'})
+    assert.equal(invoice.invoice.total_cents,36000);assert.equal(invoice.invoice.credit_cents,0)
+  })
+  await t.test('concurrent staff actions cannot spend the same account credit twice',async()=>{
+    await assignCredit()
+    const pool=new pg.Pool({connectionString:url,options:`-c search_path=payer_request_${process.pid}_${index}`,max:2})
+    try {
+      const results=await Promise.allSettled(['concurrent-credit-a','concurrent-credit-b'].map(requestKey=>applyExistingAccountCredit(pool,{...creditInput,amountCents:12000,requestKey},{updateEntitlements:false})))
+      assert.equal(results.filter(row=>row.status==='fulfilled').length,1)
+      assert.equal(results.filter(row=>row.status==='rejected').length,1)
+      assert.equal((await loadExistingAccountCredits(db,1))[0].availableCents,6000)
+    }finally{await pool.end()}
+  })
+  await t.test('credit application guards reject future credit, missing receipt mappings, and invalid ownership in the database',async()=>{
+    await assignCredit()
+    await db.query("UPDATE billing_charge SET service_period_start='2099-01-01' WHERE id=100")
+    await assert.rejects(applyCredit(),/unavailable/)
+    await db.query('UPDATE billing_charge SET service_period_start=NULL WHERE id=100')
+    await db.query('BEGIN')
+    await db.query("INSERT INTO billing_credit_application_batch(family_billing_account_id,credit_charge_id,amount_cents,selected_charge_ids,request_key,created_by_user_id) VALUES(1,100,100,ARRAY[1],'incomplete-credit',1)")
+    await assert.rejects(db.query('COMMIT'),/total is incomplete/)
+    await db.query('ROLLBACK')
+    await db.query('BEGIN')
+    const batch=(await db.query("INSERT INTO billing_credit_application_batch(family_billing_account_id,credit_charge_id,amount_cents,selected_charge_ids,request_key,created_by_user_id) VALUES(2,100,100,ARRAY[1],'foreign-credit',1) RETURNING id")).rows[0]
+    await assert.rejects(db.query("INSERT INTO billing_monthly_invoice_line(credit_application_batch_id,billing_charge_id,line_type,description,amount_cents) VALUES($1,100,'credit','Other family credit',-100)",[batch.id]),/crosses billing accounts/)
+    await db.query('ROLLBACK')
+    await db.query("INSERT INTO billing_payment(family_billing_account_id,amount_cents,external_status) VALUES(1,100,'reconciliation_required')")
+    await assert.rejects(applyCredit(),/reconciliation/)
+    assert.equal((await db.query('SELECT COUNT(*) FROM billing_credit_application_batch')).rows[0].count,'0')
+  })
 
   await t.test('send previews current payer, preserves credentials and ledger, and never starts collection',async()=>{
     await assert.rejects(previewBillingPayerRequest(db,{familyId:1,facilityId:2},{snapshotLoader}),/not found/)

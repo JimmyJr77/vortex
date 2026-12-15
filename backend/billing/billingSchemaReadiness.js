@@ -44,6 +44,7 @@ export const DEPLOY_BILLING_MIGRATIONS = Object.freeze([
   '870_billing_terminal_payment_attempt.sql',
   '886_billing_collection_holds.sql',
   '887_billing_alert_delivery.sql',
+  '897_billing_existing_credit_applications.sql',
 ])
 
 // Every migration previously executed lazily by a billing request is part of
@@ -169,6 +170,7 @@ export const DEPLOY_BILLING_RELATIONS = Object.freeze([
   'idx_stripe_webhook_event_processing_lease',
   'idx_billing_payment_attempt_reconcile_round_robin',
   'billing_charge_credit_application',
+  'billing_credit_application_batch',
   'idx_billing_charge_credit_application_invoice',
   'idx_billing_charge_credit_application_credit_line',
   'idx_billing_charge_credit_application_target_line',
@@ -210,6 +212,8 @@ export const REQUIRED_BILLING_RELATIONS = Object.freeze([
 ])
 
 export const DEPLOY_BILLING_COLUMNS = Object.freeze([
+  { tableName: 'billing_monthly_invoice_line', columnName: 'credit_application_batch_id' },
+  { tableName: 'billing_charge_credit_application', columnName: 'credit_application_batch_id' },
   { tableName: 'scheduling_signup', columnName: 'account_invite_id' },
   { tableName: 'scheduling_signup', columnName: 'reserved_until' },
   { tableName: 'account_invite', columnName: 'temporary_password_hash' },
@@ -319,6 +323,11 @@ export const DEPLOY_BILLING_DEFAULTS = Object.freeze([
 // migration filename alone is insufficient readiness evidence because a
 // trigger or constraint can be dropped after the migration was recorded.
 export const DEPLOY_BILLING_TRIGGERS = Object.freeze([
+  { tableName: 'billing_credit_application_batch', triggerName: 'trg_billing_credit_batch_total' },
+  { tableName: 'billing_credit_application_batch', triggerName: 'trg_billing_credit_batch_immutable' },
+  { tableName: 'billing_monthly_invoice_line', triggerName: 'trg_billing_credit_batch_line' },
+  { tableName: 'billing_monthly_invoice_line', triggerName: 'trg_billing_credit_line_immutable' },
+  { tableName: 'billing_charge_credit_application', triggerName: 'trg_billing_credit_batch_capacity' },
   { tableName: 'billing_payment_attempt', triggerName: 'billing_attempt_hold_guard' },
   { tableName: 'billing_monthly_invoice', triggerName: 'billing_invoice_hold_guard' },
   { tableName: 'billing_payment_attempt', triggerName: 'trg_enrollment_deletion_attempt' },
@@ -344,6 +353,10 @@ export const DEPLOY_BILLING_TRIGGERS = Object.freeze([
 ])
 
 export const DEPLOY_BILLING_FUNCTIONS = Object.freeze([
+  'reject_billing_credit_batch_mutation',
+  'validate_billing_credit_batch_line',
+  'validate_billing_credit_batch_capacity',
+  'validate_billing_credit_batch_total',
   'reject_billing_migration_run_contract_mutation',
   'reject_billing_migration_initial_snapshot_mutation',
   'enforce_billing_migration_item_evidence',
@@ -364,6 +377,10 @@ export const DEPLOY_BILLING_FUNCTIONS = Object.freeze([
 ])
 
 export const DEPLOY_BILLING_CONSTRAINTS = Object.freeze([
+  { tableName: 'billing_credit_application_batch', constraintName: 'billing_credit_batch_positive', constraintType: 'c' },
+  { tableName: 'billing_credit_application_batch', constraintName: 'billing_credit_batch_idempotency', constraintType: 'u' },
+  { tableName: 'billing_monthly_invoice_line', constraintName: 'billing_credit_line_owner', constraintType: 'c' },
+  { tableName: 'billing_charge_credit_application', constraintName: 'billing_credit_application_owner', constraintType: 'c' },
   { tableName: 'family_billing_account', constraintName: 'family_billing_account_collection_day_check', constraintType: 'c' },
   { tableName: 'billing_payment_attempt', constraintName: 'billing_payment_attempt_attempt_type_check', constraintType: 'c' },
   { tableName: 'stripe_pending_enrollment', constraintName: 'stripe_pending_enrollment_checkout_mode_check', constraintType: 'c' },

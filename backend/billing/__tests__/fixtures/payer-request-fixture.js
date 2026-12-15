@@ -25,4 +25,7 @@ export async function installPayerRequestFixture(db) {
         VALUES(1,1,2,'manual','December tuition and annual fees',44000),(2,1,2,'manual','January tuition',36000);`)
     await db.query(await fs.readFile(new URL('../../../migrations/893_billing_payer_requests.sql',import.meta.url),'utf8'))
     await db.query(await fs.readFile(new URL('../../../migrations/894_billing_payer_request_selection.sql',import.meta.url),'utf8'))
+    await db.query(await fs.readFile(new URL('../../../migrations/792_billing_monthly_invoice_charge_credits.sql',import.meta.url),'utf8'))
+    await db.query(await fs.readFile(new URL('../../../migrations/795_billing_household_invoice_credit_applications.sql',import.meta.url),'utf8'))
+    await db.query(await fs.readFile(new URL('../../../migrations/897_billing_existing_credit_applications.sql',import.meta.url),'utf8'))
 }

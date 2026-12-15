@@ -1474,3 +1474,44 @@ test('staff preview the payer and amount before sending temporary billing access
   await expect(page.getByText('Billing setup and payment request sent to alex.rivera@example.com for $40.00.', { exact: true })).toBeVisible()
   expect(sent).toBe(1)
 })
+
+test('staff can apply only assigned account credit to the selected request bills before sending', async ({ page }) => {
+  const captured: CapturedRequests = { searchQueries: [], priceChanges: [], customCharges: [], customChargeKeys: [], refunds: [], refundKeys: [], retryCount: 0 }
+  await openCustomerBilling(page, captured); await findRiveraAccount(page)
+  let applied = false, creditCalls = 0, sends = 0
+  const preview = () => ({ payerMemberId: 10, payerName: 'Alex Rivera', recipientEmail: 'alex.rivera@example.com', payerRevision: 2,
+    amountCents: 13000, availableAmountCents: 13000, selectionRevision: applied ? 'after-credit' : 'before-credit', availableCreditCents: applied ? 0 : 2000,
+    credits: applied ? [] : [{ creditId: 900, description: 'Previously assigned household credit', availableCents: 2000 }], charges: [
+      { chargeId: 71, memberName: 'Alex Rivera', description: 'Tornadoes Thursday', billingMonth: '2026-12', classKey: 'subscription:1', availableCents: applied ? 4000 : 6000, creditAppliedCents: applied ? 2000 : 0 },
+      { chargeId: 72, memberName: 'Alex Rivera', description: 'Tornadoes Thursday', billingMonth: '2027-01', classKey: 'subscription:1', availableCents: 9000 },
+    ] })
+  await page.route('**/api/admin/customer-billing/families/42/payer-request-preview', route => route.fulfill({ json: { success: true, data: preview() } }))
+  await page.route('**/api/admin/customer-billing/families/42/apply-existing-credit', async route => {
+    expect(route.request().postDataJSON()).toEqual({ creditId: 900, amountCents: 2000, selectedChargeIds: [71] })
+    expect(route.request().headers()['idempotency-key']).toMatch(/^apply-credit-/)
+    creditCalls++; applied = true
+    await route.fulfill({ status: 503, json: { success: false, message: 'The credit result could not be confirmed. Refresh before continuing.' } })
+  })
+  await page.route('**/api/admin/customer-billing/families/42/payer-requests', async route => { sends++; await route.fulfill({ json: { success: true } }) })
+  await page.getByRole('button', { name: 'Send billing request', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Send billing request', exact: true })
+  await dialog.getByRole('checkbox', { name: 'January 2027', exact: true }).uncheck()
+  await expect(dialog.getByLabel('Requested payment amount ($)')).toHaveValue('60.00')
+  const creditSection = dialog.getByRole('region', { name: 'Apply existing account credit' })
+  await expect(creditSection.getByRole('combobox', { name: 'Account credit', exact: true })).toContainText('Previously assigned household credit')
+  await expect(creditSection.getByRole('button', { name: 'Add credit', exact: true })).toHaveCount(0)
+  await creditSection.getByLabel('Credit to apply ($)').fill('21.00')
+  await expect(creditSection.getByRole('button', { name: 'Apply credit to selected bills' })).toBeDisabled()
+  await creditSection.getByLabel('Credit to apply ($)').fill('20.00')
+  await expect(dialog.getByRole('button', { name: /Send setup and payment request/ })).toBeDisabled()
+  expect(creditCalls).toBe(0)
+  await creditSection.getByRole('button', { name: 'Apply credit to selected bills' }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The credit result could not be confirmed. Refresh before continuing.')
+  await expect(dialog.getByRole('button', { name: /Send setup and payment request/ })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Refresh bills and available credit' }).click()
+  await expect(dialog.getByLabel('Requested payment amount ($)')).toHaveValue('40.00')
+  await expect(dialog.getByText('Credit applied: $20.00', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('There is no unused credit assigned to this account.', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Send setup and payment request · $40.00' })).toBeEnabled()
+  expect(creditCalls).toBe(1); expect(sends).toBe(0)
+})

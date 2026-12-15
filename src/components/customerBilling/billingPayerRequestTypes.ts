@@ -5,6 +5,7 @@ export interface BillingRequestCharge {
   billingMonth: string
   classKey: string
   availableCents: number
+  creditAppliedCents?: number
 }
 
 export function requestMonthLabel(month: string) {
