@@ -29,6 +29,7 @@ export default function SignupInvitePage() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loginRequired, setLoginRequired] = useState(false)
   const [success, setSuccess] = useState(false)
   const [inviteInfo, setInviteInfo] = useState<{
     inviteeEmail: string
@@ -86,7 +87,10 @@ export default function SignupInvitePage() {
       ])
       const inviteData = await inviteRes.json()
       const waiversData = await waiversRes.json()
-      if (!inviteRes.ok) throw new Error(inviteData.message || 'Invalid invite')
+      if (!inviteRes.ok) {
+        setLoginRequired(inviteData.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED' || inviteRes.status === 410)
+        throw new Error(inviteData.message || 'Invalid invite')
+      }
       const pending = inviteData.data?.pendingPayload?.enrollments ?? []
       setInviteInfo({
         inviteeEmail: inviteData.data?.inviteeEmail || '',
@@ -196,7 +200,10 @@ export default function SignupInvitePage() {
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.message || 'Failed to complete signup')
+      if (!res.ok) {
+        setLoginRequired(data.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED' || res.status === 410)
+        throw new Error(data.message || 'Failed to complete signup')
+      }
       trackEvent('sign_up', window.location.pathname, {
         properties: { method: 'parent_invite', enrollment_count: enrollmentPayload.length },
       })
@@ -216,6 +223,18 @@ export default function SignupInvitePage() {
       <div className="min-h-screen flex items-center justify-center text-gray-600 gap-2">
         <Loader2 className="w-5 h-5 animate-spin" /> Loading invite…
       </div>
+    )
+  }
+
+  if (loginRequired || !inviteInfo) {
+    return (
+      <main className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+        <div className="max-w-lg w-full rounded-2xl bg-white border border-gray-200 p-8 text-center space-y-3">
+          <h1 className="text-2xl font-bold text-gray-900">{loginRequired ? 'Continue in the member portal' : 'Invitation unavailable'}</h1>
+          <p role="alert" className="text-sm text-gray-700">{error}</p>
+          {loginRequired && <a href="/?login=1" className="inline-block font-semibold text-vortex-red">Sign in or reset password</a>}
+        </div>
+      </main>
     )
   }
 
@@ -260,7 +279,7 @@ export default function SignupInvitePage() {
         <div className="rounded-xl border border-gray-200 p-4 grid gap-3 md:grid-cols-2">
           <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="First name *" value={primaryAdult.firstName} onChange={(e) => setPrimaryAdult((p) => ({ ...p, firstName: e.target.value }))} />
           <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="Last name *" value={primaryAdult.lastName} onChange={(e) => setPrimaryAdult((p) => ({ ...p, lastName: e.target.value }))} />
-          <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" placeholder="Email" value={primaryAdult.email} onChange={(e) => setPrimaryAdult((p) => ({ ...p, email: e.target.value }))} />
+          <input className="h-10 rounded-lg border border-gray-300 bg-gray-50 px-3 text-sm" type="email" aria-label="Invited guardian email" placeholder="Email" value={primaryAdult.email} readOnly />
           <TextInput className="h-10 rounded-lg border border-gray-300 px-3 text-sm" type="tel" aria-label="Phone number" value={primaryAdult.phone} onChange={(e) => setPrimaryAdult((p) => ({ ...p, phone: e.target.value }))} />
           <input className="md:col-span-2 h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="Street" value={primaryAdult.addressStreet} onChange={(e) => setPrimaryAdult((p) => ({ ...p, addressStreet: e.target.value }))} />
           <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="City" value={primaryAdult.addressCity} onChange={(e) => setPrimaryAdult((p) => ({ ...p, addressCity: e.target.value }))} />

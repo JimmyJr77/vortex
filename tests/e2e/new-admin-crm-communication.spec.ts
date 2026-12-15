@@ -89,7 +89,7 @@ test('CRM reviews and records follow-ups and consent through mocked API calls', 
   await expect(details.getByText('Earlier class')).toHaveCount(0)
 })
 
-test('the CRM Leads view records trial attendance and prepares the selected recipients', async ({ page }) => {
+test('the Leads inquiry records view records trial attendance and prepares the selected recipients', async ({ page }) => {
   const base = '/api/admin/new-admin'
   const empty = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 0 }
   const lead = { id: 51, firstName: 'Morgan', lastName: 'Example', email: 'morgan@example.test',
@@ -128,8 +128,8 @@ test('the CRM Leads view records trial attendance and prepares the selected reci
     await route.fulfill({ json: { success: true, data } })
   })
   await page.goto('/')
-  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'CRM', exact: true }).click()
-  await page.getByRole('group', { name: 'CRM views' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Inquiry records', exact: true }).click()
   await page.getByRole('button', { name: 'Morgan Example', exact: true }).click()
   await page.getByRole('button', { name: 'Lifecycle', exact: true }).click()
   await page.getByRole('button', { name: 'Mark attended', exact: true }).click()

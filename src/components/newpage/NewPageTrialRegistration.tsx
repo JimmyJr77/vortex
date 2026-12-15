@@ -255,7 +255,11 @@ export default function NewPageTrialRegistration({ selection, sourcePath = '/', 
           <button type="button" disabled={loading} aria-pressed={view === 'new'} onClick={() => { setView('new'); setError(null) }}>New family</button>
           <button type="button" disabled={loading} aria-pressed={view === 'login'} onClick={() => { setView('login'); setError(null) }}>Already a member</button>
         </div>
-        {view === 'new' ? <FamilySignupWizard freeTrial={selection} trialSourcePath={sourcePath} onComplete={complete} /> : <form onSubmit={signIn} className="np-trial-form">
+        {view === 'new' ? <FamilySignupWizard freeTrial={selection} trialSourcePath={sourcePath} onComplete={complete} onExistingAccount={email => {
+          setLoginName(email)
+          setView('login')
+          setError('Sign in to your existing account to continue with this class time. Use your username if your email is linked to more than one login.')
+        }} /> : <form onSubmit={signIn} className="np-trial-form">
           <h3>Sign in as the parent or guardian</h3>
           <label htmlFor="np-trial-login">Email or username</label>
           <input id="np-trial-login" autoComplete="username" required value={loginName} onChange={event => setLoginName(event.target.value)} />

@@ -5,6 +5,8 @@ import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
 import { inquiryAcquisition, inquiryAcquisitionJoin } from './leadInquiry.js'
 import { currentEnrollmentSql, memberIsActiveSql, memberIsEnrolledSql } from './memberActivity.js'
 import { CRM_LIFECYCLE_STAGES, crmLifecycleSql, readCrmLifecycleTimeline } from './crmLifecycle.js'
+import { readLeadSources } from './leadPipelineSource.js'
+import { buildLeadPipeline, inquiryStatus } from './leadPipelineModel.js'
 
 const SORT_COLUMNS = Object.freeze({
   id: 'id', name: 'lower(name)', firstName: 'lower(first_name)', lastName: 'lower(last_name)',
@@ -114,7 +116,17 @@ function rowDto(row) {
     childCount: Number(row.child_count || 0), memberCount: Number(row.member_count || 0), updatedAt: row.updated_at ?? null }
 }
 
-function buildListQuery(facilityId, filters, target = null) {
+async function currentInquiryStatuses(pool,facilityId) {
+  if(!(await pool.query("SELECT to_regclass('lead_pipeline_event') IS NOT NULL AS installed")).rows[0]?.installed)return null
+  const snapshot=buildLeadPipeline(await readLeadSources(pool,facilityId))
+  const statuses={}
+  for(const {group,row} of snapshot.entries) {
+    for(const lead of group.leads)statuses[lead.id]=inquiryStatus(row,lead.lead_status)
+  }
+  return statuses
+}
+
+function buildListQuery(facilityId, filters, target = null, statuses = null) {
   const params = [id(facilityId, 'facility')]
   const bind = value => { params.push(value); return `$${params.length}` }
   const show = kind => !filters.sources.length || filters.sources.includes(kind)
@@ -154,6 +166,8 @@ function buildListQuery(facilityId, filters, target = null) {
   if (filters.familyEnrolled != null) where.push(`directory.family_enrolled = ${bind(filters.familyEnrolled)}`)
   if (filters.hasChildren != null) where.push(`(directory.child_count > 0) = ${bind(filters.hasChildren)}`)
   const targetId = target == null ? null : bind(target)
+  const statusLookup = statuses && show('lead') && !filters.familiesOnly
+    ? `${bind(JSON.stringify(statuses))}::jsonb->>r.id::text,` : ''
 
   const familyRows = `SELECT f.id, 'family'::text AS kind, ''::text AS first_name, ''::text AS last_name,
     COALESCE(NULLIF(f.family_name, ''), 'Unnamed family') AS name, contact.email, contact.phone,
@@ -189,7 +203,7 @@ function buildListQuery(facilityId, filters, target = null) {
     LEFT JOIN household_summary h ON h.family_id = f.id ${targetId ? `WHERE m.id = ${targetId}` : ''}`,
     show('lead') && `SELECT r.id, 'lead', r.first_name, r.last_name, concat_ws(' ', r.first_name, r.last_name),
       r.email, r.phone, CASE WHEN lower(r.submitter_role) = 'athlete' THEN r.athlete_age END, NULL::text,
-      NULL::bigint, NULL::text, 'lead', FALSE, FALSE, FALSE, r.archived IS TRUE, COALESCE(r.lead_status, 'new'),
+      NULL::bigint, NULL::text, 'lead', FALSE, FALSE, FALSE, r.archived IS TRUE, COALESCE(${statusLookup}r.lead_status, 'new'),
       GREATEST(jsonb_array_length(CASE WHEN jsonb_typeof(r.campers) = 'array' THEN r.campers ELSE '[]'::jsonb END),
         COALESCE(cardinality(r.child_ages), 0), CASE WHEN r.athlete_age BETWEEN 0 AND 17 AND lower(r.submitter_role) IS DISTINCT FROM 'athlete' THEN 1 ELSE 0 END), 0,
       COALESCE(r.updated_at, r.created_at) AT TIME ZONE 'UTC', FALSE, FALSE, FALSE, FALSE
@@ -246,7 +260,9 @@ function buildListQuery(facilityId, filters, target = null) {
 
 export async function listCrm(pool, facilityId, query = {}) {
   const filters = parseQuery(query)
-  const result = (await pool.query(buildListQuery(facilityId, filters))).rows[0]
+  const statuses = !filters.familiesOnly && (!filters.sources.length || filters.sources.includes('lead'))
+    ? await currentInquiryStatuses(pool,facilityId) : null
+  const result = (await pool.query(buildListQuery(facilityId, filters, null, statuses))).rows[0]
   return pageResult((result?.rows ?? []).map(rowDto), result?.total ?? 0, filters)
 }
 
@@ -392,12 +408,14 @@ export async function loadCrmDetail(pool, facilityId, kind, recordId, query = {}
   ])
   const individual = people.find(row => Number(row.id) === memberId)
   const linkedMember = linked?.rows[0]
+  const statuses=inquiries.length ? await currentInquiryStatuses(pool,facilityId) : null
+  if(leadId && statuses?.[leadId])person.leadStatus=statuses[leadId]
   return { person, people: people.map(personDetails), classes, ...lifecycle,
     linkedMember: linkedMember ? { id: Number(linkedMember.id), name: linkedMember.name, archived: linkedMember.archived } : null,
     children: leadId ? leadChildren(inquiries[0]) : currentHousehold
       .filter(row => row.age == null ? row.dependent : row.age < 18).map(personDetails),
     inquiries: inquiries.map(row => ({ id: Number(row.id), firstName: row.first_name, lastName: row.last_name,
-      status: row.lead_status ?? 'new', memberInquiry: row.member_inquiry, message: row.message, notes: row.admin_notes, createdAt: row.created_at,
+      status: statuses?.[row.id] ?? row.lead_status ?? 'new', memberInquiry: row.member_inquiry, message: row.message, notes: row.admin_notes, createdAt: row.created_at,
       source: row.inquiry_source, acquisition: inquiryAcquisition(row), submitterRole: row.submitter_role, interest: row.interest, interests: row.interests_array,
       classTypes: row.class_types, contacted: row.contacted, followUp: row.follow_up, children: leadChildren(row) })),
     address: individual?.address ?? null, gender: individual?.gender ?? null, username: individual?.username ?? staff?.rows[0]?.username ?? null }

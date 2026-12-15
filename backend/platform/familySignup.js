@@ -10,6 +10,7 @@ import { recordFreeTrialLead } from '../newAdmin/trialLeads.js'
 import { loadDropInDateAvailability } from '../scheduling/dropInOccurrences.js'
 import { lockSchedulingDay } from '../scheduling/dayCancellation.js'
 import { normalizeLoginPhone, normalizeSignupEmail } from '../auth/memberLoginIdentifiers.js'
+import { assertRegistrationEmailAvailable, checkGuardianInvitationStart, existingRegistrationAccountError, registrationEmailExists, registerRegistrationEmailRoute } from '../auth/registrationEmail.js'
 import { normalizeOptionalPhoneNumber, normalizePhoneNumber, normalizeUpdatedPhoneNumber, PHONE_FORMAT_ERROR } from '../phoneNumbers.js'
 import { sendAccountInviteEmail, sendInviteSignupCompleteEmail } from '../email/accountInviteEmail.js'
 import {
@@ -135,7 +136,7 @@ function formatSignupError(error) {
   if (error?.code === '23505') {
     const constraint = String(error.constraint || '')
     if (constraint.includes('email')) {
-      return new Error('An account with this email already exists. Please sign in or use a different email.')
+      return existingRegistrationAccountError()
     }
     if (constraint.includes('username')) {
       return new Error('That username is already taken. Please choose another.')
@@ -144,31 +145,53 @@ function formatSignupError(error) {
   return error
 }
 
-async function assertMemberEmailAvailable(client, facilityId, email) {
-  const normalized = String(email || '').trim().toLowerCase()
-  if (!normalized) return
-  const existing = await client.query(
-    `
-      SELECT id
-        FROM member
-       WHERE facility_id = $1
-         AND email IS NOT NULL
-         AND LOWER(TRIM(email)) = $2
-      UNION ALL
-      SELECT id
-        FROM app_user
-       WHERE facility_id = $1
-         AND (
-           LOWER(BTRIM(email)) = $2
-           OR LOWER(BTRIM(username)) = $2
-         )
-      LIMIT 1
-    `,
-    [facilityId, normalized],
-  )
-  if (existing.rows.length > 0) {
-    throw new Error('An account with this email already exists. Please sign in or use a different email.')
+function signupFailure(res, error) {
+  const formatted = formatSignupError(error)
+  const code = ['EXISTING_ACCOUNT_LOGIN_REQUIRED', 'GUARDIAN_INVITE_PENDING'].includes(formatted.code) ? formatted.code : undefined
+  return res.status(formatted.statusCode || 400).json({ success: false, code, message: formatted.message,
+    ...(Number.isInteger(formatted.additionalMemberIndex) && { additionalMemberIndex: formatted.additionalMemberIndex }) })
+}
+
+// The primary address check has already acquired the transaction-wide identity
+// lock. Resolve every additional address before writing the household or payer.
+async function checkAdditionalIdentities(client, payer, additional, signupDate) {
+  const addresses = new Set([payer.email])
+  const identityKey = input => JSON.stringify([input.firstName, input.lastName, String(input.dateOfBirth || '').slice(0, 10)]
+    .map(part => String(part || '').trim().toLowerCase().replace(/\s+/g, ' ')))
+  const profiles = new Set([identityKey(payer)])
+  for (const [additionalMemberIndex, member] of additional.entries()) {
+    if (!member?.firstName || !member.lastName || !parseDateOnly(member.dateOfBirth)) continue
+    const key = identityKey(member)
+    if (profiles.has(key)) throw Object.assign(new Error('The same family member appears twice. Keep one profile and select it for each class.'), {
+      statusCode: 409, additionalMemberIndex,
+    })
+    profiles.add(key)
+    if (memberUsesParentContactEmail(member, payer.email, signupDate)) continue
+    const email = normalizeSignupEmail(member.email)
+    if (!email) throw Object.assign(new Error('Enter a valid personal email address for this family member.'), {statusCode: 400, additionalMemberIndex})
+    if (addresses.has(email)) throw Object.assign(new Error('This email is already on the form. For a child sharing the guardian’s email, select “Use parent/guardian email”.'), {
+      statusCode: 400, additionalMemberIndex,
+    })
+    addresses.add(email)
+    if (await registrationEmailExists(client, email)) throw Object.assign(existingRegistrationAccountError(), { additionalMemberIndex })
   }
+}
+
+// A shared guardian address isn't a youth identity. Under the signup lock,
+// catch retries within the same household without matching across families.
+async function assertNewHouseholdProfile(client, facilityId, familyId, member, additionalMemberIndex) {
+  const { firstName, lastName, dateOfBirth } = member
+  if (!firstName || !lastName || !parseDateOnly(dateOfBirth)) return
+  const found = await client.query(`SELECT 1 FROM member m
+    WHERE m.facility_id=$1 AND m.date_of_birth=$3::date
+      AND lower(regexp_replace(btrim(m.first_name), '[[:space:]]+', ' ', 'g'))=$4
+      AND lower(regexp_replace(btrim(m.last_name), '[[:space:]]+', ' ', 'g'))=$5
+      AND (EXISTS (SELECT 1 FROM family_member fm WHERE fm.member_id=m.id AND fm.family_id=$2 AND fm.is_active)
+        OR (m.family_id=$2 AND NOT EXISTS (SELECT 1 FROM family_member fm WHERE fm.member_id=m.id)))
+    LIMIT 1`, [facilityId, familyId, dateOfBirth, ...[firstName, lastName].map(name => String(name).trim().toLowerCase().replace(/\s+/g, ' '))])
+  if (found.rows.length) throw Object.assign(new Error('A profile for this person already exists in this family. Select the existing profile or contact Vortex to verify their details.'), {
+    statusCode: 409, additionalMemberIndex,
+  })
 }
 
 async function generateFamilyUsername(client, familyName, facilityId) {
@@ -1106,9 +1129,10 @@ export async function createPortalFamilyMember(client, {
   let email = String(input?.email || '').trim() || null
   if (minor && email && responsibleEmail && email.toLowerCase() === responsibleEmail.toLowerCase()) {
     email = null
-  } else if (email) {
-    await assertMemberEmailAvailable(client, facilityId, email)
   }
+  if (email) await assertRegistrationEmailAvailable(client, email)
+  else await client.query('SELECT pg_advisory_xact_lock(846001)')
+  await assertNewHouseholdProfile(client, facilityId, familyId, {firstName, lastName, dateOfBirth: dob})
 
   const member = await createMemberRecord(client, facilityId, familyId, {
     firstName,
@@ -1234,6 +1258,7 @@ export async function processFamilySignup(client, payload, options = {}) {
   }
   const primaryEmail = normalizeSignupEmail(primaryAdultInput.email)
   if (!primaryEmail) throw new Error('Enter a valid email address for the primary adult.')
+  await assertRegistrationEmailAvailable(client, primaryEmail)
   const primaryPhone = normalizePhoneNumber(primaryAdultInput.phone)
   if (!primaryPhone) {
     throw new Error(`Primary adult phone: ${PHONE_FORMAT_ERROR}`)
@@ -1257,11 +1282,10 @@ export async function processFamilySignup(client, payload, options = {}) {
     throw new Error('Primary account holder must be 18 or older.')
   }
   validateSignupPassword(primaryAdult.password, primaryAdult.confirmPassword, 'Primary adult')
+  await checkAdditionalIdentities(client, primaryAdult, additionalMembers, signupDate)
 
   // Invitation usernames stay available to the family that received them.
-  await client.query('SELECT pg_advisory_xact_lock(846001)')
   await assertUsernameIsNotReserved(client, primaryUsername, options.leadInvitationId)
-  await assertMemberEmailAvailable(client, facilityId, primaryEmail)
 
   const signatureName = String(waivers.signatureName || '').trim()
   const waiverSelection = await validateSignupWaiverTemplateIds(client, {
@@ -1283,6 +1307,10 @@ export async function processFamilySignup(client, payload, options = {}) {
       [familyId, facilityId],
     )
     if (familyCheck.rows.length === 0) throw new Error('Existing family not found.')
+    await assertNewHouseholdProfile(client, facilityId, familyId, primaryAdult)
+    for (const [index, input] of additionalMembers.entries()) {
+      await assertNewHouseholdProfile(client, facilityId, familyId, input, index)
+    }
     familyUsername = familyCheck.rows[0].family_username
   } else {
     createdNewFamily = true
@@ -1358,7 +1386,6 @@ export async function processFamilySignup(client, payload, options = {}) {
     } else {
       merged.email = normalizeSignupEmail(merged.email)
       if (!merged.email) throw new Error(`Enter a valid email address for ${merged.firstName} ${merged.lastName}.`)
-      await assertMemberEmailAvailable(client, facilityId, merged.email)
     }
 
     if (String(merged.phone ?? '').trim()) {
@@ -1595,6 +1622,7 @@ function adminSignupPermissionMiddleware(pool) {
 }
 
 export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
+  registerRegistrationEmailRoute(app, pool)
   void ensureSignupSchema(pool).catch((err) => {
     console.error('[signup] ensureSignupSchema failed:', err.message)
   })
@@ -1988,8 +2016,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       res.json({ success: true, data: result })
     } catch (error) {
       await client.query('ROLLBACK')
-      const formatted = formatSignupError(error)
-      res.status(400).json({ success: false, message: formatted.message })
+      signupFailure(res, error)
     } finally {
       client.release()
     }
@@ -2016,8 +2043,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       res.json({ success: true, data: result })
     } catch (error) {
       await client.query('ROLLBACK')
-      const formatted = formatSignupError(error)
-      res.status(400).json({ success: false, message: formatted.message })
+      signupFailure(res, error)
     } finally {
       client.release()
     }
@@ -2047,6 +2073,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       if (isAdultOnDate(minor.dateOfBirth, signupDate)) {
         throw new Error('Minor must be under 18.')
       }
+      const minorEmail = await checkGuardianInvitationStart(client, parentEmail, minor.email)
       const familyName = `${minor.lastName} Family (Pending)`
       const familyUsername = await generateFamilyUsername(client, familyName, facilityId)
       const tempPasswordHash = await bcrypt.hash(crypto.randomBytes(16).toString('hex'), 10)
@@ -2074,7 +2101,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
           familyId,
           minor.firstName,
           minor.lastName,
-          minor.email || null,
+          minorEmail,
           normalizeOptionalPhoneNumber(minor.phone),
           minor.dateOfBirth,
           minor.gender || null,
@@ -2147,7 +2174,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       })
     } catch (error) {
       await client.query('ROLLBACK')
-      res.status(400).json({ success: false, message: error.message })
+      signupFailure(res, error)
     } finally {
       client.release()
     }
@@ -2170,6 +2197,10 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       }
 
       const invite = match.invite
+      if (invite.invite_type !== 'minor_guardian' || (invite.expires_at && new Date(invite.expires_at) <= new Date())) {
+        return res.status(410).json({success:false, message:'This guardian invitation is no longer available.'})
+      }
+      if (await registrationEmailExists(pool, invite.invitee_email)) return signupFailure(res, existingRegistrationAccountError())
       const payload = invite.pending_payload || {}
       const enrichedEnrollments = await enrichInviteEnrollments(pool, payload.enrollments)
       res.json({
@@ -2209,7 +2240,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
         `SELECT * FROM account_invite WHERE id = $1 AND invite_type = 'minor_guardian' FOR UPDATE`,
         [match.invite.id],
       )
-      if (!invite || invite.used_at) {
+      if (!invite || invite.used_at || (invite.expires_at && new Date(invite.expires_at) <= new Date())) {
         await client.query('ROLLBACK')
         return res.status(410).json({
           success: false,
@@ -2218,6 +2249,9 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       }
 
       const primaryAdult = req.body?.primaryAdult || req.body?.adult || req.body
+      if (!normalizeSignupEmail(invite.invitee_email) || normalizeSignupEmail(primaryAdult?.email) !== normalizeSignupEmail(invite.invitee_email)) {
+        throw new Error('Use the parent or guardian email address that received this invitation.')
+      }
       const waivers = req.body?.waivers || {}
       const familyId = Number(invite.pending_family_id)
       const payload = invite.pending_payload || {}
@@ -2320,7 +2354,7 @@ export function registerFamilySignupRoutes(app, pool, { jwtSecret } = {}) {
       res.json({ success: true, data: { ...result, pendingEnrollments: invitePendingEnrollments } })
     } catch (error) {
       await client.query('ROLLBACK')
-      res.status(400).json({ success: false, message: error.message })
+      signupFailure(res, error)
     } finally {
       client.release()
     }

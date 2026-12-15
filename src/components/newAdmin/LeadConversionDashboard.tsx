@@ -69,7 +69,7 @@ export default function LeadConversionDashboard({ revision }: { revision: number
   }
   return <section aria-label="Leads & conversions" className="mb-8 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
     <div className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-xs font-bold uppercase tracking-widest text-red-700">Lead activity & membership growth</p><h2 className="mt-1 text-2xl font-bold">Leads &amp; conversions</h2>
+      <div><p className="text-xs font-bold uppercase tracking-widest text-red-700">Lead activity & enrollment</p><h2 className="mt-1 text-2xl font-bold">Leads &amp; conversions</h2>
         <p className="mt-2 max-w-3xl text-sm text-slate-600">Track unique family leads and conversions credited to when each family first reached out.</p></div>
       <div role="group" aria-label="Lead conversion view" className="flex flex-wrap rounded-xl bg-slate-100 p-1">
         {VIEWS.map(option => <button key={option} type="button" aria-pressed={view === option} onClick={() => setView(option)}
@@ -121,14 +121,12 @@ export default function LeadConversionDashboard({ revision }: { revision: number
       </div>}
       {Object.values(data.totals).every(value => value == null || value === 0) ? <p className="mt-4 text-sm text-slate-500">No recorded lead or conversion activity in this date range.</p> : null}
       <details className="mt-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-600"><summary className="cursor-pointer font-semibold">How these numbers are counted</summary>
-        <ul className="mt-3 list-disc space-y-2 pl-5"><li>Conversions count each family’s first recorded annual membership purchase once and credit it to the family’s first inquiry, trial request or drop-in request. A November inquiry followed by a December sign-up counts as a November conversion. Renewals and additional siblings do not add conversions; a direct sign-up uses the purchase date as its first lead date.</li>
-          <li>Inquiries count each family once at its first inquiry, trial request or drop-in request before signing up. An inquiry followed by a trial or drop-in remains one inquiry; a booking request without an inquiry also supplies one inquiry, including requests later canceled or left pending.</li>
-          <li>Free trials and non-member drop-ins show each family’s first confirmed or attended booking of that type, on the date booked. Cancelled and pending bookings are excluded. Non-member status is checked for the class date. These breakdowns can overlap; they are not added together to calculate total leads.</li>
-          <li>Direct sign-ups count families whose first annual membership purchase happened before any recorded inquiry, trial request or drop-in booking from that family. This checks all recorded history, including canceled or pending requests and contacts before the selected date range. Contact after the purchase does not change a direct sign-up. Direct sign-ups are included in conversions.</li>
-          <li>Total leads count each family on its first recorded inquiry, booking request or annual purchase, including direct sign-ups. Family links and email addresses associated with just one family combine repeat contacts and bookings. Unlinked contacts with the same email count once; contacts without a family or email remain separate.</li>
-          <li>Conversion rate is converted leads ÷ total leads, from 0% to 100%. Each day, week or month follows the families first recorded in that period and counts how many purchased their first annual membership as of today, including sign-ups after the selected Through date. An inquiry → trial → sign-up is one lead and one converted lead (100%). No leads means no rate.</li>
-          <li>The From and Through dates select when families first became leads. Later sign-ups update the original lead period’s conversions and conversion rate. The total rate uses all converted leads ÷ all leads, rather than averaging period percentages.</li>
-          <li>Dates use the facility’s timezone. Only recorded history and verified family links are used; missing historical records can limit attribution.</li></ul>
+        <ul className="mt-3 list-disc space-y-2 pl-5"><li>Conversions count the first confirmed class enrollment for any member of a family. An upcoming start counts when confirmed. Trials, annual fees, waitlists and incomplete checkout leave the opportunity open.</li>
+          <li>Inquiries include first contact through a form, staff, team email or a booking request. Repeated submissions and siblings count once per household.</li>
+          <li>Free trials and non-member drop-ins use the date of the first confirmed or attended booking of each type. Membership is checked for the class date.</li>
+          <li>Direct sign-ups include families that enrolled before any recorded inquiry or booking request. These are included in total leads and conversions.</li>
+          <li>Total leads include known prospects and direct enrollments. Later conversions are credited to the date of first contact. Returning families retain their original conversion.</li>
+          <li>The conversion rate divides converted families by total families first recorded in the selected period. Dates use the facility’s timezone.</li></ul>
       </details>
     </> : null}
   </section>

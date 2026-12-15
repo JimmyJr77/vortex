@@ -259,6 +259,7 @@ interface FamilySignupWizardProps {
   returnTo?: string | null
   onComplete?: (result: unknown) => void
   onCancel?: () => void
+  onExistingAccount?: (email: string) => void
   pendingDropInId?: string | null
 }
 
@@ -303,6 +304,7 @@ export default function FamilySignupWizard({
   returnTo = null,
   onComplete,
   onCancel,
+  onExistingAccount,
   pendingDropInId = null,
   leadRegistration,
   freeTrial,
@@ -370,6 +372,57 @@ export default function FamilySignupWizard({
   const [trialPottyTrainedConfirmed, setTrialPottyTrainedConfirmed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [existingAccountEmail, setExistingAccountEmail] = useState<string | null>(null)
+  const emailCheckRevision = useRef(0)
+  useEffect(() => () => { emailCheckRevision.current += 1 }, [])
+  const resetEmailCheck = () => {
+    emailCheckRevision.current += 1
+    if (existingAccountEmail || invalidField?.endsWith(':email')) { setError(null); setInvalidField(null) }
+    setExistingAccountEmail(null)
+  }
+  const showExistingAccount = (email: string, member?: SignupMemberForm) => {
+    setExistingAccountEmail(email.trim().toLowerCase())
+    if (member) setInvalidField(`${member.clientId}:email`)
+    setError(isAdmin ? 'This email already belongs to an account. Open the existing member or family to continue.'
+      : isMinorStart ? 'Your parent or guardian already has an account. Ask them to sign in to register you.'
+      : member ? 'This family member’s email is already registered. Sign in with the existing account or contact Vortex to verify the family relationship.'
+      : 'An account with this email already exists. Sign in with your existing account or reset your password to continue.')
+  }
+  const checkSignupEmails = async (members?: SignupMemberForm[]) => {
+    if (isAdminEdit) return true
+    const values = members ? members.filter(m => m.emailSource === 'youth').map(m => ({email:m.email, member:m}))
+      : [{email: isMinorStart ? parentEmail : primaryAdult.email, member:undefined}]
+    if (!values.length) return true
+    const revision = ++emailCheckRevision.current
+    try {
+      const seen = new Set(members ? [primaryAdult.email.trim().toLowerCase()] : [])
+      for (const {email: raw,member} of values) {
+        const email = raw.trim().toLowerCase()
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue
+        if (seen.has(email) && member) {
+          setExistingAccountEmail(null)
+          setError(invalid(member,'email','This email is already on the form. For a child sharing the guardian’s email, select “Use parent/guardian email”.'))
+          return false
+        }
+        seen.add(email)
+        const res = await fetch(`${apiUrl}/api/signup/check-email`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email }), signal: AbortSignal.timeout(10000),
+        })
+        const data = await res.json()
+        if (revision !== emailCheckRevision.current) return false
+        if (!res.ok || !data.success || typeof data.data?.exists !== 'boolean') {
+          throw new Error(data.message || 'Unable to check your email. Please try again.')
+        }
+        if (data.data.exists) { showExistingAccount(email, member); return false }
+      }
+      setExistingAccountEmail(null)
+      return true
+    } catch (err) {
+      if (revision === emailCheckRevision.current) setError(err instanceof Error ? err.message : 'Unable to check your email. Please try again.')
+      return false
+    }
+  }
   const [invalidField, setInvalidField] = useState<string | null>(null)
   const errorRef = useRef<HTMLDivElement>(null)
   const wizardRef = useRef<HTMLDivElement>(null)
@@ -780,7 +833,10 @@ export default function FamilySignupWizard({
     <div className="grid gap-3 md:grid-cols-2">
       <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="First name *" autoComplete="given-name" required {...fieldProps(member, 'firstName')} value={member.firstName} onChange={(e) => onChange({ firstName: e.target.value })} onBlur={() => void handleNameBlur()} />
       <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="Last name *" autoComplete="family-name" required {...fieldProps(member, 'lastName')} value={member.lastName} onChange={(e) => onChange({ lastName: e.target.value })} onBlur={() => void handleNameBlur()} />
-      <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" placeholder="Email *" autoComplete="email" required {...fieldProps(member, 'email')} value={member.email} readOnly={Boolean(leadRegistration)} onChange={(e) => onChange({ email: e.target.value })} />
+      <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" placeholder="Email *" autoComplete="email" required {...fieldProps(member, 'email')} value={member.email} readOnly={Boolean(leadRegistration)} onBlur={() => { void checkSignupEmails() }} onChange={(e) => {
+        resetEmailCheck()
+        onChange({ email: e.target.value })
+      }} />
       <TextInput className="h-10 rounded-lg border border-gray-300 px-3 text-sm" type="tel" aria-required="true" autoComplete="tel" required {...fieldProps(member, 'phone')} value={member.phone} onChange={(e) => onChange({ phone: e.target.value })} />
       <input className="md:col-span-2 h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="Street address *" autoComplete="address-line1" required {...fieldProps(member, 'addressStreet')} value={member.addressStreet} onChange={(e) => { onChange({ addressStreet: e.target.value }) }} />
       <input className="h-10 rounded-lg border border-gray-300 px-3 text-sm" placeholder="City *" autoComplete="address-level2" required {...fieldProps(member, 'addressCity')} value={member.addressCity} onChange={(e) => { onChange({ addressCity: e.target.value }) }} />
@@ -864,6 +920,7 @@ export default function FamilySignupWizard({
             className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm mb-2"
             value={emailSource === 'youth' ? 'youth' : parentEmailValue || 'parent'}
             onChange={(e) => {
+              resetEmailCheck()
               const val = e.target.value
               if (val === 'youth') {
                 onChange({ emailSource: 'youth', email: '' })
@@ -883,7 +940,9 @@ export default function FamilySignupWizard({
             </option>
           </select>
           {emailSource === 'youth' && (
-            <input className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" placeholder={isAddedLeadMember ? 'Email address *' : 'Athlete email *'} autoComplete="email" {...fieldProps(member, 'email')} value={member.email} onChange={(e) => onChange({ email: e.target.value })} />
+            <input className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" placeholder={isAddedLeadMember ? 'Email address *' : 'Athlete email *'} autoComplete="email" {...fieldProps(member, 'email')} value={member.email}
+              onBlur={() => void checkSignupEmails([member])}
+              onChange={(e) => { resetEmailCheck(); onChange({ email: e.target.value }) }} />
           )}
           {emailSource === 'parent' && (
             <p className="text-xs text-gray-500">
@@ -966,6 +1025,7 @@ export default function FamilySignupWizard({
       if (!minor.currentSchool?.trim()) return invalid(minor, 'currentSchool', 'Current school is required for youth athletes.')
       if (minor.phone && !isCompletePhoneNumber(minor.phone)) return invalid(minor, 'phone', PHONE_FORMAT_ERROR)
       if (!parentEmail.trim()) return 'Parent/guardian email is required.'
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(parentEmail.trim())) return 'Enter a valid parent or guardian email address.'
       return null
     }
     if (!adult.firstName.trim() || !adult.lastName.trim()) return invalid(adult, !adult.firstName.trim() ? 'firstName' : 'lastName', 'First and last name are required.')
@@ -1371,6 +1431,11 @@ export default function FamilySignupWizard({
           body: JSON.stringify(payload),
         })
         const data = await res.json()
+        if (!res.ok && data.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED') {
+          setStep(1)
+          showExistingAccount(parentEmail)
+          return
+        }
         if (!res.ok) throw new Error(data.message || 'Signup failed')
         setSuccessMessage(
           data.data?.inviteSent
@@ -1396,7 +1461,15 @@ export default function FamilySignupWizard({
             body: JSON.stringify(leadRegistration ? { ...payload, token: leadRegistration.token, session: leadRegistration.session } : payload),
           })
       const data = await res.json()
-      if (!res.ok || data.success === false) throw new Error(data.message || 'Signup failed')
+      if (!res.ok || data.success === false) {
+        const member = Number.isInteger(data.additionalMemberIndex) ? additionalMembers[data.additionalMemberIndex] : undefined
+        if (member) setStep(2)
+        if (data.code === 'EXISTING_ACCOUNT_LOGIN_REQUIRED') {
+          showExistingAccount(member?.email || primaryAdult.email, member)
+          return
+        }
+        throw new Error(data.message || 'Signup failed')
+      }
       if (dropInSignup) {
         const athleteIndex = [primaryAdult, ...additionalMembers].findIndex(member => member.clientId === dropInAthleteClientId)
         const dropInMemberId = Number(data.data?.memberIds?.[athleteIndex])
@@ -1513,6 +1586,10 @@ export default function FamilySignupWizard({
       return
     }
     if (step === 1) {
+      setLoading(true)
+      const available = await checkSignupEmails()
+      setLoading(false)
+      if (!available) return
       const err = validatePrimaryStep()
       if (err) {
         setError(err)
@@ -1524,6 +1601,10 @@ export default function FamilySignupWizard({
       }
     }
     if (step === 2 && !isMinorStart) {
+      setLoading(true)
+      const available = await checkSignupEmails(additionalMembers)
+      setLoading(false)
+      if (!available) return
       const err = validateFamilyMembersStep()
       if (err) {
         setError(err)
@@ -1807,6 +1888,9 @@ export default function FamilySignupWizard({
       {isTrialInvitation && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-700">Complete your family information and waivers first. You can choose a specific free trial class and date after submitting this form.</p>}
       {leadRegistration && step === 1 && <p className="rounded-lg bg-blue-50 p-3 text-sm">Choose a new password to replace the temporary password. You may also change the suggested username.</p>}
       {error && <div id="signup-error" ref={errorRef} role="alert" tabIndex={-1} className="scroll-mt-32 rounded-lg bg-red-50 text-red-700 px-4 py-3 text-sm">{error}
+        {existingAccountEmail && !isAdmin && (onExistingAccount
+          ? <button type="button" className="ml-2 underline font-semibold" onClick={() => onExistingAccount(existingAccountEmail)}>Sign in to existing account</button>
+          : <a href="/?login=1" className="ml-2 underline font-semibold">Sign in or reset password</a>)}
         {invalidField && <button type="button" className="ml-2 underline font-semibold" onClick={() => {
           const field = wizardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
             || Array.from(wizardRef.current?.querySelectorAll<HTMLElement>('[data-field]') || []).find(node => node.dataset.field === invalidField)
@@ -1864,8 +1948,9 @@ export default function FamilySignupWizard({
             )}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-gray-600 mb-1">Parent/guardian email *</label>
-            <input className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" value={parentEmail} onChange={(e) => setParentEmail(e.target.value)} placeholder="parent@example.com" />
+            <label className="block text-xs font-semibold text-gray-600 mb-1" htmlFor="minor-guardian-email">Parent/guardian email *</label>
+            <input id="minor-guardian-email" className="w-full h-10 rounded-lg border border-gray-300 px-3 text-sm" type="email" required autoComplete="email"
+              value={parentEmail} onBlur={() => void checkSignupEmails()} onChange={(e) => { resetEmailCheck(); setParentEmail(e.target.value) }} placeholder="parent@example.com" />
           </div>
         </div>
       )}
@@ -1933,7 +2018,7 @@ export default function FamilySignupWizard({
                     {isFreeTrial ? 'Your child' : `Family member ${memberNumber}`}{isInvitedChild ? ` · Child ${index + 1}` : ''}
                   </h4>
                   {!isInvitedChild && !isFreeTrial && (
-                    <button type="button" aria-label={`Remove family member ${memberNumber}`} onClick={() => setAdditionalMembers((prev) => prev.filter((m) => m.clientId !== member.clientId))} className="text-gray-500 hover:text-red-600">
+                    <button type="button" aria-label={`Remove family member ${memberNumber}`} onClick={() => { resetEmailCheck(); setAdditionalMembers((prev) => prev.filter((m) => m.clientId !== member.clientId)) }} className="text-gray-500 hover:text-red-600">
                       <Trash2 className="w-4 h-4" />
                     </button>
                   )}
@@ -1995,7 +2080,7 @@ export default function FamilySignupWizard({
         <button
           type="button"
           disabled={step <= (isAdmin ? 0 : 1) || loading}
-          onClick={() => setStep((prev) => Math.max(isAdmin ? 0 : 1, prev - 1))}
+          onClick={() => { resetEmailCheck(); setStep((prev) => Math.max(isAdmin ? 0 : 1, prev - 1)) }}
           className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-gray-300 text-sm disabled:opacity-50"
         >
           <ChevronLeft className="w-4 h-4" /> Back

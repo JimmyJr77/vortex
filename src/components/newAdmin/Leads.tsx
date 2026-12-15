@@ -45,7 +45,7 @@ function SortableHeader({ label, name, sortKey, sort, onSort }: { label: string;
 }
 
 const emptyFilters: LeadFilterValues = { contacted: '', followUp: '', ageMin: '', ageMax: '', gender: '', participation: '' }
-export default function Leads({ access, revision, onOpenMember }: { access: Access; revision: number; onOpenMember: (id: number) => void }) {
+export default function InquiryRecords({ access, revision, onOpenMember }: { access: Access; revision: number; onOpenMember: (id: number) => void }) {
   const [query, setQuery] = useState('')
   const search = useSearch(query)
   const [keywords, setKeywords] = useState('')
@@ -84,7 +84,7 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
     finally { setSaving(null) }
   }
   return <section>
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-2xl font-bold">Leads</h2><p className="mt-1 text-sm text-slate-500">Follow up on inquiries from prospective families.</p></div><div className="flex flex-wrap items-center gap-2">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold">Inquiry records</h3><p className="mt-1 text-sm text-slate-600">Historical form submissions, contact flags, and trial invitations. Family counts are available in the pipeline.</p></div><div className="flex flex-wrap items-center gap-2">
       {canManageEmail ? <button type="button" className={button} disabled={!selectedRecipients.length}
         onClick={() => setEmailReviewTargets(selectedRecipients.map(id => ({ kind: 'lead', id })))}>
         <Mail className="h-4 w-4" aria-hidden="true" />Review follow-up{selectedRecipients.length ? ` (${selectedRecipients.length})` : ''}
@@ -137,7 +137,7 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
               {canManageEmail && index === 0 ? <td rowSpan={childRows.length} className={checkboxCell}>
                 <input type="checkbox" aria-label={`Select ${name} for email`} className="h-4 w-4 accent-vortex-red"
                   checked={selectedRecipients.includes(lead.id)}
-                  disabled={!lead.email || (!selectedRecipients.includes(lead.id) && selectedRecipients.length >= CRM_FOLLOW_UP_LIMIT)}
+                  disabled={!selectedRecipients.includes(lead.id) && (!lead.email || lead.recruitmentClosed || selectedRecipients.length >= CRM_FOLLOW_UP_LIMIT)}
                   onChange={() => toggleRecipient(lead.id)} />
               </td> : null}
               {index === 0 && <><td rowSpan={childRows.length} className={checkboxCell}><input className="h-3.5 w-3.5" type="checkbox" aria-label={`Contacted ${name}`} checked={lead.contacted} disabled={!canManage || saving !== null} onChange={event => void flag(lead, { contacted: event.target.checked })} /></td>
@@ -163,9 +163,9 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
               {index === 0 && <td rowSpan={childRows.length} className={`${cell} whitespace-nowrap`}><LeadDate value={lead.convertedAt} /></td>}
               {index === 0 && <td rowSpan={childRows.length} className={cell}><div className="flex items-start gap-1 [&_button]:whitespace-nowrap [&_button]:px-1.5 [&_button]:!text-xs">
                 <button className={button} onClick={() => setNotes(lead)}>Notes</button>
-                <button className={button} disabled={!canManage || lead.archived || (memberId != null && !allowed(access, 'scheduling.manage'))} title={memberId != null && !allowed(access, 'scheduling.manage') ? 'Scheduling permission is required to book a trial.' : undefined} onClick={() => memberId != null ? setTrialBooking(lead) : setTrial(lead)}>Free trial</button>
-                {converted ? <button className={button} disabled={memberId == null} onClick={() => onOpenMember(Number(memberId))}>Member</button>
-                  : <button className={button} disabled={!canManage || lead.archived} onClick={() => memberId != null ? onOpenMember(Number(memberId)) : setConvert(lead)}>Convert</button>}
+                <button className={button} disabled={!canManage || lead.archived || lead.recruitmentClosed || (memberId != null && !allowed(access, 'scheduling.manage'))} title={memberId != null && !allowed(access, 'scheduling.manage') ? 'Scheduling permission is required to book a trial.' : undefined} onClick={() => memberId != null ? setTrialBooking(lead) : setTrial(lead)}>Free trial</button>
+                {converted || (lead.recruitmentClosed && memberId != null) ? <button className={button} disabled={memberId == null} onClick={() => onOpenMember(Number(memberId))}>Member</button>
+                  : <button className={button} disabled={!canManage || lead.archived || lead.recruitmentClosed} onClick={() => memberId != null ? onOpenMember(Number(memberId)) : setConvert(lead)}>Convert</button>}
                 {access.isMasterAdmin && <MemberRecordActions iconOnly compact archiveClassName="opacity-0 transition-opacity group-hover/lead:opacity-100 group-focus-within/lead:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100" record={{ kind: 'lead', id: lead.id, name, archived: lead.archived === true }} onChanged={refresh} />}
               </div></td>}
             </tr>)}</tbody>
@@ -187,7 +187,7 @@ export default function Leads({ access, revision, onOpenMember }: { access: Acce
 }
 
 
-function LeadNotesDialog({ lead, revision, canManage, canManageEmail, canMarkAttendance, onClose, onSaved }: {
+export function LeadNotesDialog({ lead, revision, canManage, canManageEmail, canMarkAttendance, onClose, onSaved }: {
   lead: Lead; revision: number; canManage: boolean; canManageEmail: boolean; canMarkAttendance: boolean;
   onClose: () => void; onSaved: (lead: Lead) => void
 }) {

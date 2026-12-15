@@ -1,6 +1,6 @@
 import brandLogo from '../../assets/vortex-athletics-gymnastics-logo.webp'
 import { Fragment, Suspense, useCallback, useEffect, useState } from 'react'
-import { BookOpen, BriefcaseBusiness, ContactRound, CreditCard, RefreshCw, Users, ReceiptText, ChartNoAxesCombined, Home, Menu, X, Clock3, DollarSign } from 'lucide-react'
+import { BookOpen, BriefcaseBusiness, ContactRound, ClipboardList, CreditCard, RefreshCw, Users, ReceiptText, ChartNoAxesCombined, Home, Menu, X, Clock3, DollarSign } from 'lucide-react'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 import type { PortalId } from '../../utils/portalSession'
 import LegacyWorkspaces from './LegacyWorkspaces'
@@ -15,6 +15,7 @@ import type { AccountingWorkspaceState } from './accounting/Accounting'
 const Dashboard = lazyWithRetry(() => import('./Dashboard'))
 const Members = lazyWithRetry(() => import('./Members'))
 const JobApplications = lazyWithRetry(() => import('./JobApplications'))
+const Leads = lazyWithRetry(() => import('./LeadPipeline'))
 const CRM = lazyWithRetry(() => import('./CRM'))
 const Classes = lazyWithRetry(() => import('./Classes'))
 const Billing = lazyWithRetry(() => import('./BillingWorkspace'))
@@ -22,7 +23,7 @@ const Pricing = lazyWithRetry(() => import('../AdminPricing'))
 const CancellationReview = lazyWithRetry(() => import('../billing/CancellationReviewPanel'))
 const Accounting = lazyWithRetry(() => import('./accounting/Accounting'))
 const Timesheets = lazyWithRetry(() => import('./Timesheets'))
-type Section = LegacySection | 'home' | 'dashboard' | 'accounting' | 'members' | 'classes' | 'jobApplications' | 'crm' | 'billing' | 'timesheets' | 'pricing'
+type Section = LegacySection | 'home' | 'dashboard' | 'accounting' | 'members' | 'classes' | 'jobApplications' | 'leads' | 'crm' | 'billing' | 'timesheets' | 'pricing'
 const descriptions: Record<string, string> = {
   registrations: 'Review enrollments, multi-class passes, and event signups.',
   calendar: 'View the facility schedule and event details.',
@@ -43,7 +44,8 @@ const descriptions: Record<string, string> = {
   members: 'Manage members, families, and their accounts.',
   classes: 'Manage programs, classes, and schedules.',
   jobApplications: 'Review coaching applicants and update their review status.',
-  crm: 'Manage leads, family lifecycle, and email follow-ups.',
+  leads: 'Follow up with prospective and former families, manage trials, and track enrollment.',
+  crm: 'Find people and families, review their history, and manage communication preferences.',
   billing: 'Review account billing, payments, and enrollments.',
   timesheets: 'Log hours worked and manage coach assignments.',
   pricing: 'Set class prices, discounts, rules, and promo codes.',
@@ -55,6 +57,7 @@ const sections = [
   { id: 'members' as const, label: 'Members & accounts', icon: Users, permission: 'members.view' },
   { id: 'classes' as const, label: 'Classes & schedules', icon: BookOpen, permission: 'classes.view' },
   { id: 'jobApplications' as const, label: 'Job applications', icon: BriefcaseBusiness, permission: 'admin_access.manage' },
+  { id: 'leads' as const, label: 'Leads', icon: ClipboardList, permission: 'members.view' },
   { id: 'crm' as const, label: 'CRM', icon: ContactRound, permission: 'members.view' },
   { id: 'pricing' as const, label: 'Pricing', icon: DollarSign, permission: 'pricing.view' },
   { id: 'billing' as const, label: 'Billing', icon: CreditCard, permission: 'billing.view' },
@@ -63,7 +66,7 @@ const sections = [
 const navigationGroups: { label: string | null; sections: Section[] }[] = [
   { label: null, sections: ['home', 'dashboard'] },
   { label: 'Daily operations', sections: ['registrations', 'calendar', 'classes', 'floorPlanner', 'timesheets'] },
-  { label: 'People & communication', sections: ['members', 'crm', 'jobApplications', 'messaging'] },
+  { label: 'People & communication', sections: ['members', 'leads', 'crm', 'jobApplications', 'messaging'] },
   { label: 'Finance', sections: ['billing', 'accounting'] },
   { label: 'Sales & growth', sections: ['opportunityResearch', 'marketingVisibility', 'pricing', 'store'] },
   { label: 'Content & resources', sections: ['highlightsEvents', 'faqLibrary', 'legal'] },
@@ -80,6 +83,7 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
   const [threadId, setThreadId] = useState<number | null>(null)
   const [messagesMaximized, setMessagesMaximized] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [pipelineKey, setPipelineKey] = useState<string | null>(null)
   const [familyId, setFamilyId] = useState<number | null>(null)
   const [memberId, setMemberId] = useState<number | null>(null)
   const [billingTarget, setBillingTarget] = useState<BillingTarget | null>(null)
@@ -100,6 +104,7 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
   const navigate = (id: Section) => {
     setMessagesMaximized(false)
     setSection(id)
+    setPipelineKey(null)
     setMemberId(null)
     setFamilyId(null)
     setNavOpen(false)
@@ -171,7 +176,7 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
         <PortalNavButtons activePortal="new-admin" availablePortals={availablePortals} onSwitchPortal={onSwitchPortal} onLogout={onLogout} notifications={<NotificationBell apiPrefix="admin" />} />
       </div>
     </header>
-    <div className={fullscreen ? "flex flex-col flex-1 min-h-0 overflow-hidden" : `container-admin pt-6 pb-6 flex flex-col lg:grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] flex-1 min-h-0 overflow-hidden${current?.id === 'crm' ? ' xl:!px-4' : ''}`}>
+    <div className={fullscreen ? "flex flex-col flex-1 min-h-0 overflow-hidden" : `container-admin pt-6 pb-6 flex flex-col lg:grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)] flex-1 min-h-0 overflow-hidden${current?.id === 'crm' || current?.id === 'leads' ? ' xl:!px-4' : ''}`}>
       <nav id="new-admin-navigation" aria-label="Admin sections" className={`portal-sidebar ${fullscreen ? 'hidden' : navOpen ? 'block' : 'hidden lg:block'} h-full max-h-full shrink-0 min-h-0 overflow-y-auto overscroll-contain`}>
         <div className="portal-nav-card bg-white border border-gray-200 rounded-xl p-2">
           {visibleGroups.map(group => <Fragment key={group.label ?? 'start'}>
@@ -199,7 +204,8 @@ export default function NewAdmin({ onLogout, availablePortals = ['admin', 'new-a
         {access.data && current?.id === 'accounting' ? <Accounting canManage={allowed(access.data,'billing.manage')} revision={revision} onBilling={openBilling} workspace={accountingWorkspace} onWorkspaceChange={setAccountingWorkspace} /> : null}
         {access.data && current?.id === 'members' ? <Members access={access.data} revision={revision} selectedId={memberId} selectedFamilyId={familyId} onSelectFamily={setFamilyId} onSelect={setMemberId} onBilling={openBilling} /> : null}
         {access.data && current?.id === 'jobApplications' ? <JobApplications revision={revision} /> : null}
-        {access.data && current?.id === 'crm' ? <CRM access={access.data} revision={revision} onMember={openMember} onFamily={openFamily} /> : null}
+        {access.data && current?.id === 'leads' ? <Leads initialKey={pipelineKey} access={access.data} revision={revision} onOpenMember={openMember} onOpenFamily={openFamily} /> : null}
+        {access.data && current?.id === 'crm' ? <CRM access={access.data} onLead={key => { setPipelineKey(key); setSection('leads') }} revision={revision} onMember={openMember} onFamily={openFamily} /> : null}
         {access.data && current?.id === 'classes' ? <Classes access={access.data} revision={revision} onMember={openMember} /> : null}
         {access.data && current?.id === 'timesheets' ? <Timesheets revision={revision} access={access.data} /> : null}
         {access.data && current?.id === 'pricing' ? <Pricing access={access.data} revision={revision} /> : null}

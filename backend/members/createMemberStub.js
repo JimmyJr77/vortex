@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { isMemberProfileComplete } from './profileComplete.js'
+import { assertRegistrationEmailAvailable } from '../auth/registrationEmail.js'
 
 export async function getDefaultFacilityId(db) {
   const check = await db.query(`
@@ -123,15 +124,21 @@ async function syncAppUser(client, member, passwordHash, {
   if (!member.email && !member.username) {
     throw new Error('Email or username is required to create a Member Portal login.')
   }
+  // A password reset can be the first login created for a legacy profile.
+  // Serialize that path with signup and never infer ownership of a second profile.
+  await client.query('SELECT pg_advisory_xact_lock(846001)')
   const conflict = await client.query(
     `SELECT id
        FROM app_user
       WHERE (
-          ($1::text IS NOT NULL AND LOWER(BTRIM(email)) = LOWER(BTRIM($1)))
-          OR ($2::text IS NOT NULL AND LOWER(BTRIM(username)) = LOWER(BTRIM($2)))
+          ($1::text IS NOT NULL AND LOWER(BTRIM($1)) IN (LOWER(BTRIM(email)), LOWER(BTRIM(username))))
+          OR ($2::text IS NOT NULL AND LOWER(BTRIM($2)) IN (LOWER(BTRIM(email)), LOWER(BTRIM(username))))
         )
+      UNION ALL
+     SELECT id FROM member
+      WHERE id <> $3 AND $1::text IS NOT NULL AND LOWER(BTRIM(email))=LOWER(BTRIM($1))
       LIMIT 1`,
-    [member.email || null, member.username || null],
+    [member.email || null, member.username || null, member.id],
   )
   if (conflict.rows.length > 0) {
     throw new Error('A login with this email or username already exists. Link it explicitly instead of creating another identity.')
@@ -183,13 +190,11 @@ export async function createMemberStub(
     throw new Error('Facility not configured')
   }
 
-  const existing = await findMemberByEmail(client, email, { facilityId })
-  if (existing) {
-    throw new Error('An account with this email already exists. Please sign in.')
-  }
+  await assertRegistrationEmailAvailable(client, email)
 
   const passwordHash = await bcrypt.hash(password, 10)
-  const username = generateUsernameFromEmail(email)
+  const normalizedEmail = email.trim().toLowerCase()
+  const username = generateUsernameFromEmail(normalizedEmail)
 
   const insert = await client.query(
     `
@@ -199,7 +204,7 @@ export async function createMemberStub(
     ) VALUES ($1, NULL, $2, $3, $4, $5, $6, NULL, TRUE, FALSE, 'scheduling')
     RETURNING *
     `,
-    [facilityId, firstName, lastName, email.trim(), phone, username],
+    [facilityId, firstName, lastName, normalizedEmail, phone, username],
   )
   const member = insert.rows[0]
 

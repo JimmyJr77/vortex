@@ -13,6 +13,8 @@ import { leadMetadataJoin, leadStatusMetadata } from './leadStatus.js'
 import { leadOrderBy } from './leadSorting.js'
 import { leadActionEligibilityJoin } from './leadActions.js'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
+import { readLeadSources } from './leadPipelineSource.js'
+import { buildLeadPipeline } from './leadPipelineModel.js'
 
 export const LEAD_STATUSES = ['new', 'contacted', 'qualified', 'converted', 'closed']
 export function leadRow(row) {
@@ -36,11 +38,14 @@ export function leadRow(row) {
     ...leadStatusMetadata(row) }
 }
 
-export async function listLeads(db, facilityId, query = {}) {
+export async function listLeads(db, facilityId, query = {}, outcomes = null) {
   const paging = pagination(query)
-  const orderBy = leadOrderBy(query)
-  const { where, values, join } = leadFilters(query, id(facilityId, 'facility'), LEAD_STATUSES)
+  const orderBy = leadOrderBy(query).replace('lead_metadata.converted_at',outcomes?'pipeline_status.converted_at':'lead_metadata.converted_at')
+  const { where, values, join } = leadFilters(query, id(facilityId, 'facility'), LEAD_STATUSES, outcomes)
   const today="(CURRENT_TIMESTAMP AT TIME ZONE COALESCE((SELECT NULLIF(timezone,'') FROM facility WHERE id=$1),'America/New_York'))::date"
+  const statusJoin = outcomes ? `LEFT JOIN LATERAL (SELECT (dates.value->>r.id::text)::date AS converted_at
+    FROM (SELECT $${values.length+1}::jsonb AS value) dates) pipeline_status ON TRUE` : ''
+  const rowValues = outcomes ? [...values, JSON.stringify(outcomes.dates)] : values
   const [rows, count] = await Promise.all([
     db.query(`WITH ${leadDirectoryCtes('$1')} SELECT r.*,to_jsonb(r)->>'last_contacted_date' AS last_contacted_date_text, inquiry_contact.member_id AS matched_member_id, to_jsonb(acquisition) AS acquisition_snapshot, trial_history.free_trials,
       lead_metadata.display_status,lead_metadata.participation_tags,lead_metadata.converted_at AS metadata_converted_at,
@@ -50,8 +55,8 @@ export async function listLeads(db, facilityId, query = {}) {
         'status',CASE WHEN ai.used_at IS NOT NULL THEN 'completed' WHEN ai.expires_at<=now() THEN 'expired' ELSE ai.delivery_status END)
         FROM account_invite ai WHERE ai.registration_id=ANY(r.related_registration_ids) AND ai.facility_id=r.facility_id
           AND ai.invite_type='lead_registration' ORDER BY ai.id DESC LIMIT 1) AS invitation
-      FROM effective_leads r ${inquiryAcquisitionJoin} ${join} ${leadFreeTrialsJoin} ${leadMetadataJoin(today)} ${leadActionEligibilityJoin()}
-      WHERE ${where} ORDER BY ${orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`, [...values, paging.pageSize, paging.offset]),
+      FROM effective_leads r ${inquiryAcquisitionJoin} ${join} ${leadFreeTrialsJoin} ${leadMetadataJoin(today)} ${leadActionEligibilityJoin()} ${statusJoin}
+      WHERE ${where} ORDER BY ${orderBy} LIMIT $${rowValues.length + 1} OFFSET $${rowValues.length + 2}`, [...rowValues, paging.pageSize, paging.offset]),
     db.query(`WITH ${leadDirectoryCtes('$1')} SELECT COUNT(*)::int AS total FROM effective_leads r ${join} WHERE ${where}`, values),
   ])
   return pageResult(rows.rows.map(leadRow), count.rows[0].total, paging)
@@ -292,13 +297,26 @@ export async function convertLead(pool,{facilityId,leadId,userId,body={}}) {
     const locked = await client.query(`SELECT * FROM registrations WHERE id=$1 AND facility_id=$2 AND archived IS NOT TRUE FOR UPDATE`,[id(leadId),id(facilityId)])
     const lead = locked.rows[0]
     if (!lead) throw inputError('Lead not found.',404)
-    const existingMemberId = lead.converted_member_id ?? lead.member_id
+    const contacts=[lead.converted_member_id,lead.member_id,lead.trial_contact_member_id].filter(Boolean).map(Number)
+    if(body.memberId && contacts.some(existing=>existing!==Number(body.memberId)))
+      throw inputError('The inquiry already belongs to another member. Review the existing household.',409)
+    const existingMemberId = lead.converted_member_id ?? lead.member_id ?? (body.memberId ? null : lead.trial_contact_member_id)
     if (existingMemberId) {
       const member = await client.query('SELECT id FROM member WHERE id=$1 AND facility_id=$2',[existingMemberId,facilityId])
       if (!member.rows[0]) throw inputError('Existing lead member is outside this facility.',409)
       const family = await client.query(`SELECT family_id FROM family_member WHERE member_id=$1 AND is_active=TRUE`,[existingMemberId])
       await client.query('COMMIT')
       return {memberId:Number(existingMemberId),familyId:family.rows[0]?.family_id == null ? null : Number(family.rows[0].family_id),alreadyConverted:true}
+    }
+    // A verified staff association, another guardian or an earlier trial may
+    // already identify a household even when this particular inquiry is blank.
+    if((await client.query("SELECT to_regclass('lead_pipeline_event') IS NOT NULL AS installed")).rows[0].installed){
+      const snapshot=buildLeadPipeline(await readLeadSources(client,facilityId))
+      const existing=snapshot.byKey.get(snapshot.sourceKeys.get('lead:'+lead.id))
+      if(!existing || existing.row.review || existing.closed || existing.row.lostReason ||
+        ((existing.group.members.length || existing.row.familyId) && (!body.memberId ||
+          !existing.group.members.some(m=>m.id===Number(body.memberId)))))
+        throw inputError('Review the existing family before linking or creating a member.',409)
     }
     let result
     if (body.memberId) {

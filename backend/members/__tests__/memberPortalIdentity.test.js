@@ -36,6 +36,7 @@ test('new portal login uses a generated app_user id and stores credentials only 
       const text = String(sql)
       calls.push({ text, params })
       if (text.includes('SELECT *') && text.includes('FROM member')) return { rows: [{ ...member }] }
+      if (text.includes('pg_advisory_xact_lock')) return { rows: [] }
       if (text.includes('FROM app_user') && text.includes('LIMIT 1')) return { rows: [] }
       if (text.includes('INSERT INTO app_user (')) return { rows: [{ id: '900' }] }
       if (text.includes('INSERT INTO app_user_role')) return { rows: [] }
@@ -46,6 +47,11 @@ test('new portal login uses a generated app_user id and stores credentials only 
 
   const updated = await updateMemberPassword(client, member.id, 'Strong password 123')
 
+  const guardIndex = calls.findIndex(call => call.text.includes('pg_advisory_xact_lock'))
+  const lookupIndex = calls.findIndex(call => call.text.includes('FROM app_user'))
+  assert.ok(guardIndex !== -1 && lookupIndex > guardIndex)
+  assert.match(calls[lookupIndex].text, /FROM member\s+WHERE id <> \$3/)
+  assert.deepEqual(calls[lookupIndex].params, [member.email, member.username, member.id])
   const loginInsert = calls.find((call) => call.text.includes('INSERT INTO app_user ('))
   assert.ok(loginInsert)
   assert.doesNotMatch(loginInsert.text, /INSERT INTO app_user \(\s*id,/)
@@ -116,6 +122,7 @@ test('identifier collision fails instead of adopting or overwriting an existing 
           }],
         }
       }
+      if (text.includes('pg_advisory_xact_lock')) return { rows: [] }
       if (text.includes('FROM app_user') && text.includes('LIMIT 1')) return { rows: [{ id: 72 }] }
       throw new Error(`Unexpected query: ${text}`)
     },

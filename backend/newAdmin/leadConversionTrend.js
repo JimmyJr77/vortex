@@ -1,3 +1,5 @@
+import { readLeadSources } from './leadPipelineSource.js'
+import { buildLeadPipeline } from './leadPipelineModel.js'
 import { id, inputError } from './common.js'
 import { annualMembershipPurchaseHistorySql } from '../scheduling/annualMembership.js'
 import { leadDirectoryCtes } from './leadDeduplication.js'
@@ -41,6 +43,25 @@ export function buildLeadConversionTrend(events, { start, end, interval }, today
   return { start, end, interval, today, timezone, totals: withRate(totals), buckets: [...buckets.values()].map(withRate) }
 }
 
+export function familyTrendEvents(snapshot) {
+  const events=[]
+  const add=(measure,day)=>{if(day && day<=snapshot.data.today)events.push({measure,day,count:1})}
+  for(const {counted,row,group,direct,firstInterest} of snapshot.entries) {
+    if(!counted)continue
+    add('totalLeads',row.firstContactOn)
+    if(!direct && firstInterest)add('inquiries',row.firstContactOn)
+    if(row.convertedOn && row.convertedOn<=snapshot.data.today) {
+      add('conversions',row.firstContactOn)
+      add('convertedLeads',row.firstContactOn)
+      if(direct)add('directSignups',row.firstContactOn)
+    }
+    const bookings=group.bookings.filter(b=>['confirmed','attended'].includes(b.status)).sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at))
+    add('freeTrials',snapshot.day(bookings.find(b=>b.trial)?.created_at))
+    add('dropIns',snapshot.day(bookings.find(b=>!b.trial && !b.has_membership)?.created_at))
+  }
+  return events
+}
+
 export async function loadLeadConversionTrend(pool, facilityId, query = {}, now = new Date()) {
   const facility = id(facilityId, 'facility')
   const db = await pool.connect()
@@ -52,6 +73,14 @@ export async function loadLeadConversionTrend(pool, facilityId, query = {}, now 
       FROM facility WHERE id=$1`, [facility, now])
     if (!clock) throw inputError('Facility not found.', 404)
     const range = conversionRange(query, clock.today)
+    if((await db.query("SELECT to_regclass('account_enrollment_current') IS NOT NULL AS shared")).rows[0].shared) {
+      const snapshot=buildLeadPipeline(await readLeadSources(db,facility,{now}))
+      const result=buildLeadConversionTrend(familyTrendEvents(snapshot),range,clock.today,clock.timezone)
+      await db.query('COMMIT')
+      return result
+    }
+    // Compatibility for standalone annual-membership reports on old schemas
+    // that predate the shared enrollment records.
     const localDay = value => `(${value} AT TIME ZONE $4)::date`
     const rows = await db.query(`/* new-admin:lead-conversion-trend */ WITH ${leadDirectoryCtes('$1')},
       member_families AS MATERIALIZED (

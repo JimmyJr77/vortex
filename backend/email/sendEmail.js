@@ -1,6 +1,7 @@
 import {carrierRemittanceSmtpTracking} from '../payroll/carrierRemittanceTracking.js'
 import {w2NoticeSmtpTracking} from '../payroll/w2NoticeProvider.js'
 import nodemailer from 'nodemailer'
+import { addPreferenceFooter, unsubscribeUrl } from './marketingUnsubscribe.js'
 import crypto from 'crypto'
 import {
   normalizeEmail,
@@ -326,13 +327,15 @@ export async function sendEmail({
 
   try {
     const standaloneNewsletter = category === 'lead_follow_up' && html?.includes('data-vortex-newsletter="follow-up"')
+    const content = standaloneNewsletter ? { text,html } : addPreferenceFooter({
+      text: normalizeOutboundEmailText(text, html), html: normalizeOutboundEmailHtml(html, { text }),
+    }, listUnsubscribeUrl || unsubscribeUrl(normalizedTo))
     const info = await transport.sendMail({
       from,
       to: normalizedTo,
       replyTo: replyToAddress,
       subject,
-      text: standaloneNewsletter ? text : normalizeOutboundEmailText(text, html),
-      html: standaloneNewsletter ? html : normalizeOutboundEmailHtml(html, { text }),
+      ...content,
       attachments: standaloneNewsletter ? [] : [
         {
           filename: 'vortex-athletics-gymnastics-logo.png',

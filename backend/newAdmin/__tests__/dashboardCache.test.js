@@ -71,7 +71,8 @@ test('dashboard routes authorize cache hits, scope snapshots by facility and hon
   const pool = { connect: async () => {
     reads++
     return { release() {}, query: async sql => ({ rows: sql.includes('AS timezone')
-      ? [{ timezone: 'America/New_York', today: '2026-11-27' }] : [] }) }
+      ? [{ timezone: 'America/New_York', today: '2026-11-27' }]
+      : sql.includes("to_regclass('account_enrollment_current')") ? [{ shared: false }] : [] }) }
   } }
   registerNewAdminRoutes(app, pool, { jwtSecret: 'test-only' })
   async function get(facilityId, { allowed = true, refresh } = {}) {

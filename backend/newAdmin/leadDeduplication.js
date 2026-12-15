@@ -23,12 +23,13 @@ export const originalLeadContactMatchSql = (original, contact) => `(
         AND ${normalizedEmail('conflicting_contact')}=${normalizedEmail(original)}
         AND ${normalizedName('conflicting_contact')}=${normalizedName(original)})))`
 
-// Keep every submission as evidence, but count matching email OR phone contacts
-// once. Connected components also cover a changed email followed by a changed
-// phone. Archive state and facility boundaries remain separate directories.
+// Preserve the pre-pipeline phone grouping on legacy installations. After
+// migration 898 a shared phone is only a review hint, including when editing
+// old records. Competing member links never propagate across a shared address.
 export function leadDirectoryCtes(facility = '$1') {
   return `RECURSIVE lead_base AS MATERIALIZED (
     SELECT source.*, ${contactId('source')} AS dedup_contact_id,
+      NULLIF(to_jsonb(source)->>'merged_into_registration_id','')::bigint AS dedup_merge_target_id,
       source.inquiry_source='free_trial' AND NOT EXISTS (SELECT 1 FROM account_invite original_invite
         WHERE original_invite.registration_id=source.id AND original_invite.facility_id=source.facility_id
           AND original_invite.invite_type='lead_registration') AS generated_trial
@@ -44,27 +45,42 @@ export function leadDirectoryCtes(facility = '$1') {
           AND sibling.dedup_contact_id=payer.id AND COALESCE(sibling.archived,FALSE)=COALESCE(trial.archived,FALSE)) END,
       trial.id) AS canonical_id
     FROM lead_base trial LEFT JOIN member payer ON payer.id=trial.dedup_contact_id AND payer.facility_id=trial.facility_id
+  ), lead_email_owners AS MATERIALIZED (
+    SELECT ${normalizedEmail('source')} AS email,min(source.dedup_contact_id) AS member_id FROM lead_base source
+    WHERE ${normalizedEmail('source')} IS NOT NULL GROUP BY ${normalizedEmail('source')}
+    HAVING count(DISTINCT source.dedup_contact_id)=1
   ), lead_contact_keys AS MATERIALIZED (
-    SELECT source.id,COALESCE(source.archived,FALSE) AS archived,contact.key
+    SELECT source.id,COALESCE(source.archived,FALSE) AS archived,contact.key,
+      COALESCE(source.dedup_contact_id,email_owner.member_id) AS owner_member_id
     FROM lead_base source CROSS JOIN LATERAL (VALUES
       ('email:'||${normalizedEmail('source')}),('phone:'||${normalizedPhone('source')})) contact(key)
+    LEFT JOIN lead_email_owners email_owner ON email_owner.email=${normalizedEmail('source')}
     WHERE contact.key IS NOT NULL
+  ), lead_conflicting_contacts AS MATERIALIZED (
+    SELECT archived,key FROM lead_contact_keys
+    GROUP BY archived,key HAVING count(DISTINCT owner_member_id)>1
   ), lead_contact_neighbors AS (
-    SELECT id,lag(id) OVER (PARTITION BY archived,key ORDER BY id) AS neighbor FROM lead_contact_keys
+    SELECT contact.id,lag(contact.id) OVER (PARTITION BY contact.archived,contact.key ORDER BY contact.id) AS neighbor FROM lead_contact_keys contact
+    WHERE (contact.key NOT LIKE 'phone:%' OR to_regclass('lead_pipeline_event') IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM lead_conflicting_contacts conflict WHERE conflict.archived=contact.archived AND conflict.key=contact.key)
   ), lead_edges AS MATERIALIZED (
     SELECT id,neighbor FROM lead_contact_neighbors WHERE neighbor IS NOT NULL
     UNION SELECT neighbor,id FROM lead_contact_neighbors WHERE neighbor IS NOT NULL
     UNION SELECT id,canonical_id FROM lead_trial_assignments WHERE id<>canonical_id
     UNION SELECT canonical_id,id FROM lead_trial_assignments WHERE id<>canonical_id
+    UNION SELECT source.id,source.dedup_merge_target_id FROM lead_base source
+      JOIN lead_base target ON target.id=source.dedup_merge_target_id
+    UNION SELECT source.dedup_merge_target_id,source.id FROM lead_base source
+      JOIN lead_base target ON target.id=source.dedup_merge_target_id
   ), lead_reachable(id,root) AS (
-    SELECT id,id FROM lead_base
+    SELECT id::bigint,id::bigint FROM lead_base
     UNION
     SELECT edge.neighbor,reachable.root FROM lead_reachable reachable JOIN lead_edges edge ON edge.id=reachable.id
   ), lead_components AS MATERIALIZED (
     SELECT id,min(root) AS root FROM lead_reachable GROUP BY id
   ), lead_assignments AS MATERIALIZED (
     SELECT source.id,first_value(source.id) OVER (PARTITION BY component.root
-      ORDER BY source.generated_trial IS TRUE,source.created_at NULLS LAST,source.id) AS canonical_id
+      ORDER BY source.dedup_merge_target_id IS NOT NULL,source.generated_trial IS TRUE,source.created_at NULLS LAST,source.id) AS canonical_id
     FROM lead_base source JOIN lead_components component ON component.id=source.id
   ), lead_group_summary AS MATERIALIZED (
     SELECT links.canonical_id,array_agg(source.id ORDER BY source.created_at NULLS LAST,source.id)::bigint[] AS related_registration_ids,
@@ -93,6 +109,7 @@ export function leadDirectoryCtes(facility = '$1') {
     FROM lead_assignments links JOIN lead_base source ON source.id=links.id
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(source.campers)='array' THEN source.campers ELSE '[]'::jsonb END)
       WITH ORDINALITY child(value,ordinality)
+    WHERE source.dedup_merge_target_id IS NULL
   ), lead_resolved_children AS (
     SELECT child.*,COALESCE(child.member_id,(SELECT CASE WHEN count(DISTINCT linked.member_id)=1 THEN min(linked.member_id) END
       FROM lead_child_rows linked WHERE linked.canonical_id=child.canonical_id AND linked.member_id IS NOT NULL

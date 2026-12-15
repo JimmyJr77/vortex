@@ -17,7 +17,7 @@ const ageFilter = value => {
   return Number(value)
 }
 
-export function leadFilters(query, facilityId, statuses) {
+export function leadFilters(query, facilityId, statuses, outcomes = null) {
   const values = [facilityId]
   const bind = value => { values.push(value); return `$${values.length}` }
   const archived = booleanFilter(query.archived, 'archived') === true
@@ -50,24 +50,37 @@ export function leadFilters(query, facilityId, statuses) {
   }
   const status = String(query.status || '')
   if (status && !statuses.includes(status)) throw inputError('Invalid lead status.')
-  const convertedMember = "COALESCE(r.converted_member_id,CASE WHEN r.inquiry_source IS DISTINCT FROM 'free_trial' THEN r.member_id END)"
-  const isConverted = `(${convertedMember} IS NOT NULL OR COALESCE(r.lead_status,'new')='converted')`
-  if (status) clauses.push(`(CASE WHEN ${convertedMember} IS NOT NULL THEN 'converted' ELSE COALESCE(r.lead_status,'new') END)=${bind(status)}`)
-  const converted = booleanFilter(query.converted, 'converted')
-  const includeMembers = booleanFilter(query.includeMembers, 'include members') === true || Boolean(participation)
-  if (!includeMembers && converted == null && status !== 'converted') clauses.push(`NOT ${isConverted}`)
-  if (converted != null) clauses.push(`${isConverted}=${bind(converted)}`)
-  if (!includeMembers && converted !== true && status !== 'converted') {
-    // Check activity for the matched contact or explicitly linked athletes.
-    // Portal accounts and enrollment alone do not make a person active.
-    // Free trial drop-ins remain prospects without a membership or paid drop-in.
-    clauses.push(`NOT EXISTS (
-      SELECT 1 FROM member lead_member
-      WHERE lead_member.facility_id=r.facility_id
-        AND (lead_member.id=inquiry_contact.member_id OR lead_member.id=r.member_id OR lead_member.id=r.dedup_trial_contact_member_id
-          OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.campers)='array' THEN r.campers ELSE '[]'::jsonb END) child
-            WHERE child->>'memberId'=lead_member.id::text))
-        AND ${memberIsActiveSql('lead_member.id', 'r.facility_id', today)})`)
+  if (outcomes) {
+    const converted = booleanFilter(query.converted, 'converted')
+    const includeMembers = booleanFilter(query.includeMembers, 'include members') === true || Boolean(participation)
+    const current = `r.related_registration_ids && ${bind(outcomes.converted)}::bigint[]`
+    const lost = `r.related_registration_ids && ${bind(outcomes.lost)}::bigint[]`
+    // Use both parameters even with no stage filter. Conversion and lost
+    // history come from the same household snapshot as the family queues.
+    clauses.push(`CASE WHEN ${current} THEN 'converted' WHEN ${lost} THEN 'closed'
+      WHEN r.lead_status='converted' THEN 'qualified' ELSE COALESCE(NULLIF(r.lead_status,'closed'),'new') END = ANY(${bind(status ? [status] : statuses)}::text[])`)
+    if (converted!=null) clauses.push(`(${current})=${bind(converted)}`)
+    else if (!includeMembers && status!=='converted') clauses.push(`NOT (${current})`)
+  } else {
+    const convertedMember = "COALESCE(r.converted_member_id,CASE WHEN r.inquiry_source IS DISTINCT FROM 'free_trial' THEN r.member_id END)"
+    const isConverted = `(${convertedMember} IS NOT NULL OR COALESCE(r.lead_status,'new')='converted')`
+    if (status) clauses.push(`(CASE WHEN ${convertedMember} IS NOT NULL THEN 'converted' ELSE COALESCE(r.lead_status,'new') END)=${bind(status)}`)
+    const converted = booleanFilter(query.converted, 'converted')
+    const includeMembers = booleanFilter(query.includeMembers, 'include members') === true || Boolean(participation)
+    if (!includeMembers && converted == null && status !== 'converted') clauses.push(`NOT ${isConverted}`)
+    if (converted != null) clauses.push(`${isConverted}=${bind(converted)}`)
+    if (!includeMembers && converted !== true && status !== 'converted') {
+      // Check activity for the matched contact or explicitly linked athletes.
+      // Portal accounts and enrollment alone do not make a person active.
+      // Free trial drop-ins remain prospects without a membership or paid drop-in.
+      clauses.push(`NOT EXISTS (
+        SELECT 1 FROM member lead_member
+        WHERE lead_member.facility_id=r.facility_id
+          AND (lead_member.id=inquiry_contact.member_id OR lead_member.id=r.member_id OR lead_member.id=r.dedup_trial_contact_member_id
+            OR EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.campers)='array' THEN r.campers ELSE '[]'::jsonb END) child
+              WHERE child->>'memberId'=lead_member.id::text))
+          AND ${memberIsActiveSql('lead_member.id', 'r.facility_id', today)})`)
+    }
   }
   for (const [key, expression] of [['contacted', 'COALESCE(r.contacted,FALSE)'], ['followUp', 'COALESCE(r.follow_up,FALSE)']]) {
     const value = booleanFilter(query[key], key)

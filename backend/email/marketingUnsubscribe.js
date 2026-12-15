@@ -5,16 +5,18 @@
  * address is AES-GCM encrypted inside the token. Unsubscribing adds a `marketing`-scope
  * suppression only; it never disables account-security/transactional mail.
  *
- * This is scaffolding for a future marketing stream — no marketing email is sent today.
+ * A GET is a confirmation page only. Mailbox scanners must never opt out a family.
  */
 
 import crypto from 'crypto'
 import { addSuppression } from './emailDeliveryStore.js'
 import { normalizeEmail, isValidEmail } from './emailAddress.js'
-import { publicAppUrl } from './publicAppUrl.js'
+import { escapeHtml } from './emailHtml.js'
+
+const developmentSecret = crypto.randomBytes(32).toString('hex')
 
 function key() {
-  const secret = process.env.JWT_SECRET || 'dev-insecure-jwt-secret'
+  const secret = process.env.JWT_SECRET || developmentSecret
   return crypto.createHash('sha256').update(`unsub:${secret}`).digest()
 }
 
@@ -39,7 +41,7 @@ export function readUnsubscribeToken(token) {
     decipher.setAuthTag(tag)
     const out = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8')
     const obj = JSON.parse(out)
-    if (!obj?.e || !isValidEmail(obj.e)) return null
+    if (!obj?.e || !isValidEmail(obj.e) || obj.s !== 'marketing') return null
     return { email: obj.e, scope: obj.s || 'marketing' }
   } catch {
     return null
@@ -47,7 +49,18 @@ export function readUnsubscribeToken(token) {
 }
 
 export function unsubscribeUrl(email, scope = 'marketing') {
-  return `${publicAppUrl()}/email/unsubscribe/${makeUnsubscribeToken(email, scope)}`
+  const origin = new URL(process.env.CRM_FOLLOW_UP_API_ORIGIN || 'https://vortex-backend-qybl.onrender.com')
+  if (origin.protocol !== 'https:') throw new Error('Email preferences require an HTTPS API origin.')
+  return `${origin.origin}/email/unsubscribe/${makeUnsubscribeToken(email, scope)}`
+}
+
+export function addPreferenceFooter({ text, html }, url) {
+  const label = 'Unsubscribe from optional Vortex emails'
+  const footer = `<p style="font:13px/1.5 Arial,sans-serif"><a href="${escapeHtml(url)}">${label}</a>. Account and service notices continue.</p>`
+  const marker = '<!-- vortex-email-footer:end -->'
+  const result = html.includes(marker) ? html.replace(marker, marker + footer)
+    : /<\/body>/i.test(html) ? html.replace(/<\/body>/i, footer + '</body>') : html + footer
+  return { text: `${text}\n\n${label}: ${url}\nAccount and service notices continue.`, html: result }
 }
 
 /**
@@ -57,13 +70,13 @@ export function unsubscribeUrl(email, scope = 'marketing') {
 export async function applyUnsubscribe(token) {
   const decoded = readUnsubscribeToken(token)
   if (!decoded) return { ok: false, reason: 'invalid_token' }
-  await addSuppression(decoded.email, {
+  const result = await addSuppression(decoded.email.toLowerCase(), {
     scope: 'marketing',
     reason: 'unsubscribe',
     source: 'one_click',
     detail: null,
   })
-  return { ok: true }
+  return result.ok || result.skipped ? { ok: true } : { ok: false, reason: 'unavailable' }
 }
 
 /**
@@ -71,23 +84,21 @@ export async function applyUnsubscribe(token) {
  * POST performs the unsubscribe directly (no login, no second confirmation).
  */
 export function registerEmailUnsubscribeRoutes(app) {
+  app.use('/email/unsubscribe/:token', (req,res,next) => {
+    res.set({ 'Cache-Control':'private, no-store', 'Referrer-Policy':'same-origin', 'X-Robots-Tag':'noindex, nofollow' })
+    next()
+  })
   // RFC 8058 one-click POST target.
   app.post('/email/unsubscribe/:token', async (req, res) => {
     const result = await applyUnsubscribe(req.params.token)
-    // Always 200 for a syntactically handled request; idempotent.
-    res.status(200).send(result.ok ? 'You have been unsubscribed.' : 'Unsubscribe link is invalid.')
+    if (result.reason === 'unavailable') return res.status(503).send('Temporarily unavailable. Please try again.')
+    res.status(result.ok ? 200 : 400).send(result.ok ? 'You have been unsubscribed from optional Vortex emails. Account and service notices continue.' : 'Unsubscribe link is invalid.')
   })
 
-  // Human-facing confirmation (GET) — also performs unsubscribe for accessibility.
-  app.get('/email/unsubscribe/:token', async (req, res) => {
-    const result = await applyUnsubscribe(req.params.token)
-    res
-      .status(result.ok ? 200 : 400)
-      .type('html')
-      .send(
-        result.ok
-          ? '<p>You have been unsubscribed from Vortex Athletics marketing emails. Account and security emails are unaffected.</p>'
-          : '<p>This unsubscribe link is invalid or expired.</p>',
-      )
+  app.get('/email/unsubscribe/:token', (req, res) => {
+    if (!readUnsubscribeToken(req.params.token)) return res.status(400).send('Unsubscribe link is invalid.')
+    res.type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Vortex email preferences</title><main><h1>Vortex email preferences</h1>
+      <p>Account and service notices will continue.</p><form method="post"><button type="submit">Unsubscribe from optional Vortex emails</button></form></main></html>`)
   })
 }
