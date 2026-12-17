@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ChevronRight, CircleAlert, Ellipsis } from 'lucide-react'
 import { allowed, request, useRead, useSearch, type Access, type Page } from './api'
+import { followUpTemplateLabels, type FollowUpVariant } from './CRMCommunication'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, Pager, primary } from './shared'
 import { archivedFamily, contactTarget, pipelinePath, pipelineDate, recruitmentClosed, type PipelineList, type PipelineRow } from './leadPipelineTypes'
 
@@ -12,7 +13,16 @@ const titles = {
 }
 export type WriteAction = keyof typeof titles
 export type LeadAction = WriteAction | 'menu' | 'history' | 'lifecycle' | 'inquiry' | 'family' | 'member' | 'email' | 'preferences' | 'trial' | 'invite'
+  | 'email_inquiry' | 'email_trial'
 export type SelectAction = (row: PipelineRow, action: LeadAction) => void
+
+function openForFollowUp(row: PipelineRow) {
+  return !row.lostReason && row.segment !== 'lost' && !recruitmentClosed(row)
+}
+
+export function canReviewFollowUp(row: PipelineRow, access: Access) {
+  return openForFollowUp(row) && !row.review && allowed(access, 'members.edit') && allowed(access, 'marketing.manage')
+}
 
 export function ActionTrigger({ row, onSelect }: { row: PipelineRow; onSelect: SelectAction }) {
   return <button type="button" className={button} aria-haspopup="dialog" aria-label={'Actions for ' + row.name}
@@ -25,7 +35,7 @@ export function ActionMenu({ row, access, today, onSelect, onClose }: {
   const editable = allowed(access, 'members.edit') && !archivedFamily(row)
   const canSchedule = allowed(access, 'scheduling.manage')
   const target = contactTarget(row)
-  const open = !row.lostReason && row.segment !== 'lost' && !recruitmentClosed(row)
+  const open = openForFollowUp(row)
   const hasAccount = Boolean(row.familyId || row.memberId)
   const item = (action: LeadAction, label?: string) => <button type="button" className={button + ' w-full !justify-between text-left'}
     onClick={() => onSelect(row, action)}>{label ?? titles[action as WriteAction]}<ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" /></button>
@@ -51,6 +61,10 @@ export function ActionMenu({ row, access, today, onSelect, onClose }: {
       {(editable || target) && <section className="space-y-2">
         <h3 className="font-semibold">Communication</h3>
         {target && editable && !row.review && allowed(access, 'marketing.manage') && item('email', row.needsReply ? 'Reply to family' : 'Team email')}
+        {target && canReviewFollowUp(row, access) && <>
+          {item('email_inquiry', `${followUpTemplateLabels.inquiry} email`)}
+          {item('email_trial', `${followUpTemplateLabels.trial} email`)}
+        </>}
         {target && item('preferences', 'Email preferences')}
         {editable && <>{item('note')}{item('call')}{item('text')}{item('visit')}{item('attempt')}</>}
       </section>}
@@ -100,13 +114,14 @@ function FamilyPicker({ value, onChange }: { value: FamilyMatch | null; onChange
   </div>
 }
 
-export function ActionForm({ row, action, options, onClose, onSaved, onRefresh }: {
-  row: PipelineRow; action: WriteAction; options: PipelineList; onClose: () => void
+export function ActionForm({ row, action, options, reminderTemplate, onClose, onSaved, onRefresh }: {
+  row: PipelineRow; action: WriteAction; options: PipelineList; reminderTemplate?: FollowUpVariant; onClose: () => void
   onSaved: (result: PipelineRow) => void; onRefresh: () => void
 }) {
   const [owner, setOwner] = useState(row.ownerId == null ? '' : String(row.ownerId))
   const [stage, setStage] = useState(options.stages.includes(row.stage) ? row.stage : '')
-  const [nextAction, setNextAction] = useState(action === 'schedule' ? row.nextAction || '' : '')
+  const [nextAction, setNextAction] = useState(reminderTemplate ? `Review ${followUpTemplateLabels[reminderTemplate].toLowerCase()} email`
+    : action === 'schedule' ? row.nextAction || '' : '')
   const [dueOn, setDueOn] = useState(action === 'schedule' && row.dueOn && row.dueOn >= options.today ? row.dueOn : options.today)
   const [reason, setReason] = useState('')
   const [family, setFamily] = useState<FamilyMatch | null>(null)
@@ -143,9 +158,10 @@ export function ActionForm({ row, action, options, onClose, onSaved, onRefresh }
       setError(caught instanceof Error ? caught.message : 'Unable to save this action.')
     } finally { setBusy(false) }
   }
-  return <Dialog title={titles[action] + ' · ' + row.name} onClose={reset}>
+  return <Dialog title={`${reminderTemplate ? 'Schedule staff reminder' : titles[action]} · ${row.name}`} onClose={reset}>
     <form onSubmit={submit} className="max-w-2xl space-y-4">
       <ErrorNotice message={error} />
+      {reminderTemplate && <p className="text-sm text-slate-600">This sets the family’s next action in Action Center. Sending the email requires a separate review.</p>}
       {action === 'complete' && <p><strong>{row.nextAction}</strong>{row.dueOn && ' · Due ' + pipelineDate(row.dueOn)}</p>}
       {action === 'link' && <FamilyPicker value={family} onChange={setFamily} />}
       {action === 'note' && <p className="text-sm text-slate-600">Internal notes stay on the timeline and leave the last contact date unchanged.</p>}
@@ -179,7 +195,7 @@ export function ActionForm({ row, action, options, onClose, onSaved, onRefresh }
       <div className="flex flex-wrap gap-2">
         {stale ? <button type="button" className={primary} onClick={onRefresh}>Refresh family</button>
           : <button type="submit" className={primary} disabled={busy || (needsNote && !note.trim()) || (action === 'link' && !family) || (action === 'schedule' && !nextAction.trim())}>
-            {busy ? 'Saving…' : action === 'lost' ? 'Mark lost' : action === 'link' ? 'Confirm family link' : 'Save action'}
+            {busy ? 'Saving…' : reminderTemplate ? 'Save reminder' : action === 'lost' ? 'Mark lost' : action === 'link' ? 'Confirm family link' : 'Save action'}
           </button>}
         <button type="button" className={button} onClick={reset} disabled={busy}>Cancel</button>
       </div>

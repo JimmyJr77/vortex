@@ -5,11 +5,11 @@ import { allowed, useRead } from './api'
 import { button, Dialog, Empty, ErrorNotice, Loading, primary, Status } from './shared'
 import { LeadNotesDialog } from './Leads'
 import { CRMLifecycleTimeline, type LifecycleHistory } from './CRMLifecycleTimeline'
-import CRMCommunication from './CRMCommunication'
+import CRMCommunication, { CRMFollowUpDialog } from './CRMCommunication'
 import ConvertLead from './ConvertLead'
 import TrialLead from './TrialLead'
 import LeadTrialBooking from './LeadTrialBooking'
-import { ActionForm, ActionMenu, ActionTrigger, type LeadAction, type SelectAction } from './LeadPipelineActions'
+import { ActionForm, ActionMenu, ActionTrigger, canReviewFollowUp, type LeadAction, type SelectAction } from './LeadPipelineActions'
 import { archivedFamily, contactTarget, elapsedDays, pipelineDate, pipelinePath, recruitmentClosed, type PipelineDetail, type PipelineList, type PipelineProps, type PipelineRow } from './leadPipelineTypes'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 
@@ -96,6 +96,7 @@ function LeadHistory({ data, access, onSelect }: { data: PipelineDetail; access:
 export function PipelineDialog(props: DialogProps) {
   const { row, action, options, access, onClose, onSaved, onSelect, onRefresh, revision, onOpenMember } = props
   const [retry, setRetry] = useState(0)
+  const [scheduleReminder, setScheduleReminder] = useState(false)
   const [changedLead, setChangedLead] = useState<PipelineDetail['lead']>(null)
   const target = contactTarget(row)
   const canEdit = allowed(access, 'members.edit') && !archivedFamily(row)
@@ -107,6 +108,7 @@ export function PipelineDialog(props: DialogProps) {
   const detail = useRead<PipelineDetail>(!loadedHistory && ['history', 'inquiry', 'trial', 'invite'].includes(action) ? path : null, retry)
   const history = useRead<LifecycleHistory>(crm && action === 'lifecycle' ? crm : null, revision + retry)
   const reload = () => setRetry(n => n + 1)
+  const unavailable = () => <Dialog title={row.name} onClose={onClose}><Empty>This action is unavailable. Refresh the family and try again.</Empty></Dialog>
   const body = loadedHistory ?? detail.data
   const lead = changedLead ?? body?.lead
   if (action === 'menu') return <ActionMenu row={row} access={access} today={options.today} onSelect={onSelect} onClose={onClose} />
@@ -122,6 +124,14 @@ export function PipelineDialog(props: DialogProps) {
   if (action === 'email' && target && canMail && !row.review) return <Dialog title={'Team email · ' + row.name} onClose={onClose}>
     <LeadMailbox access={access} target={target} revision={revision} compose={!row.needsReply} onChanged={onRefresh} />
   </Dialog>
+  if (action === 'email_inquiry' || action === 'email_trial') {
+    if (!target || !canReviewFollowUp(row, access)) return unavailable()
+    const template = action === 'email_inquiry' ? 'inquiry' : 'trial'
+    if (scheduleReminder && !row.needsReply) return <ActionForm row={row} options={options} action="schedule" reminderTemplate={template}
+      onClose={() => setScheduleReminder(false)} onSaved={onSaved} onRefresh={() => { onClose(); onRefresh() }} />
+    return <CRMFollowUpDialog targets={[target]} template={template} onClose={onClose} onSent={onRefresh}
+      onScheduleReminder={!row.needsReply ? () => setScheduleReminder(true) : undefined} />
+  }
   if (action === 'inquiry' && lead) return <LeadNotesDialog lead={lead} revision={revision} canManage={canEdit && !lead.archived}
     canManageEmail={canMail && !row.review} canMarkAttendance={canAttend} onClose={onClose}
     onSaved={saved => { setChangedLead(saved); onRefresh() }} />
@@ -142,7 +152,7 @@ export function PipelineDialog(props: DialogProps) {
     </>}
   </Dialog>
   if (!canEdit || action === 'member' || action === 'family' || action === 'email' || action === 'lifecycle' || action === 'preferences') {
-    return <Dialog title={row.name} onClose={onClose}><Empty>This action is unavailable. Refresh the family and try again.</Empty></Dialog>
+    return unavailable()
   }
   return <ActionForm row={row} options={options} action={action} onClose={onClose} onSaved={onSaved}
     onRefresh={() => { onClose(); onRefresh() }} />

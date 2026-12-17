@@ -20,10 +20,12 @@ function record(overrides: Partial<PipelineRow> = {}): PipelineRow {
   }
 }
 const fullAccess = ['members.view', 'members.edit', 'scheduling.manage', 'marketing.manage', 'billing.view']
-async function open(page: Page, permissions = fullAccess) {
+async function open(page: Page, permissions = fullAccess, overrides: Partial<PipelineRow> = {}) {
   const writes: Array<Record<string,string>> = []
+  const emailReviews: unknown[] = []
+  const emailSends: unknown[] = []
   const requests: URLSearchParams[] = []
-  const active = record()
+  const active = record(overrides)
   const former = record({ key: 'family:9', familyId: 9, memberId: null, leadId: null, name: 'Morgan Family',
     segment: 'former', stage: 'Former family', firstActiveOn: '2024-01-01', activeDays: 125, daysSinceActive: 925, lastActiveOn: '2024-05-04', needsReply: false })
   const archived = record({ ...former, key: 'family:67', familyId: 67, name: 'Archived Family', flags: ['Archived account'], stage: 'Archived' })
@@ -44,6 +46,20 @@ async function open(page: Page, permissions = fullAccess) {
     const pathname = decodeURIComponent(url.pathname)
     const json = (data: unknown) => route.fulfill({ json: { success: true, data } })
     if (pathname === '/api/admin/access/me') return json({ permissions, isMasterAdmin: false, roles: ['ADMIN'], user: { id: 1 } })
+    if (pathname === '/api/admin/new-admin/crm/follow-up/review') {
+      const review = route.request().postDataJSON()
+      emailReviews.push(review)
+      const isTrial = review.variant === 'trial'
+      return json({reviewId: isTrial ? 'trial-review' : null, variant: review.variant,
+        subject: isTrial ? 'Thanks for trying Vortex' : 'Thanks for your interest in Vortex',
+        html: '<h1>Vortex newsletter</h1>', sendingEnabled: false,
+        recipients: [{kind:'family',id:4,name:active.name,email:active.email,eligible:isTrial,
+          reason:isTrial ? null : 'This contact is past the inquiry stage.'}]})
+    }
+    if (pathname === '/api/admin/new-admin/crm/follow-up/send') {
+      emailSends.push(route.request().postDataJSON())
+      return json({ recipients: [] })
+    }
     if (pathname.startsWith('/api/admin/new-admin/crm')) {
       const person = { id:4, kind:'family', name:'Rivera Family', familyId:4, leadStatus:null, status:'active',
         enrolled:false, archived:false, memberCount:3, childCount:2, updatedAt:'2026-11-10' }
@@ -85,7 +101,7 @@ async function open(page: Page, permissions = fullAccess) {
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name:'Leads', exact:true }).click()
   await expect(page.getByRole('button', { name: 'Rivera Family', exact:true })).toBeVisible()
-  return {writes, requests}
+  return {writes, requests, emailReviews, emailSends}
 }
 
 test('household queues expose a single shared record, aging, open actions and confirmed enrollment safeguards', async ({ page }) => {
@@ -111,6 +127,8 @@ test('household queues expose a single shared record, aging, open actions and co
   for (const type of ['Archived', 'Paused', 'Returning']) {
     await button('Actions for ' + type + ' Family').click()
     await expect(button('Schedule follow-up')).toHaveCount(0)
+    await expect(button('Post-inquiry follow-up email')).toHaveCount(0)
+    await expect(button('Post-trial follow-up email')).toHaveCount(0)
     await expect(button('Mark lost')).toHaveCount(0)
     await expect(button('Add internal note')).toHaveCount(type === 'Archived' ? 0 : 1)
     await page.keyboard.press('Escape')
@@ -129,6 +147,40 @@ test('household queues expose a single shared record, aging, open actions and co
   await expect(button('Send enrollment invitation')).toHaveCount(0)
   await expect(button('Book free trial')).toBeVisible()
   expect(writes).toEqual([])
+})
+
+test('Actions opens each branded follow-up directly and schedules a staff reminder with sending disabled', async ({ page }) => {
+  const { writes, emailReviews, emailSends } = await open(page, fullAccess, {preference:'opted_in'})
+  const dialog = page.getByRole('dialog')
+  const openTemplate = async (name: string) => {
+    await page.getByRole('button', {name:'Actions for Rivera Family', exact:true}).click()
+    await dialog.getByRole('button', {name, exact:true}).click()
+    await expect(page.getByRole('dialog', {name, exact:true})).toBeVisible()
+    await expect(dialog.getByRole('combobox', {name:'Email template'})).toHaveCount(0)
+    await dialog.getByRole('button', {name:'Review recipients'}).click()
+  }
+
+  await openTemplate('Post-inquiry follow-up email')
+  await expect(dialog).toContainText('This contact is past the inquiry stage.')
+  await page.keyboard.press('Escape')
+  await openTemplate('Post-trial follow-up email')
+  await expect(dialog).toContainText('Thanks for trying Vortex')
+  await dialog.getByRole('button', {name:'Preview email'}).click()
+  await expect(dialog.frameLocator('iframe').getByRole('heading', {name:'Vortex newsletter'})).toBeVisible()
+  await expect(dialog.getByRole('button', {name:'Send to 1 recipient'})).toBeDisabled()
+  await expect(dialog).toContainText('Follow-up sending is disabled.')
+  expect(emailReviews).toEqual([
+    {variant:'inquiry',targets:[{kind:'family',id:4}]},
+    {variant:'trial',targets:[{kind:'family',id:4}]},
+  ])
+
+  await dialog.getByRole('button', {name:'Schedule staff reminder'}).click()
+  await expect(dialog.getByLabel('Next action')).toHaveValue('Review post-trial follow-up email')
+  await dialog.getByLabel('Due date').fill('2026-11-24')
+  await dialog.getByRole('button', {name:'Save reminder'}).click()
+  await expect(page.getByRole('listitem').getByText('Review post-trial follow-up email')).toBeVisible()
+  expect(writes).toEqual([{action:'schedule',version:'revision-1',nextAction:'Review post-trial follow-up email',dueOn:'2026-11-24'}])
+  expect(emailSends).toEqual([])
 })
 
 test('staff schedule, assign, record activity, lose and reopen a family with versioned actions', async ({ page }) => {
@@ -187,6 +239,8 @@ test('unresolved bookings require a family match and an explanation before linki
   await button('Needs review').click()
   await button('Actions for Casey Unknown').click()
   await expect(button('Team email')).toHaveCount(0)
+  await expect(button('Post-inquiry follow-up email')).toHaveCount(0)
+  await expect(button('Post-trial follow-up email')).toHaveCount(0)
   await button('Link to existing family').click()
   await expect(button('Confirm family link')).toBeDisabled()
   await page.getByLabel('Find family').fill('Rivera')
@@ -206,6 +260,8 @@ test('analytics separates direct conversions and respects billing permissions on
   await expect(button('Inbox')).toHaveCount(0)
   await button('Actions for Rivera Family').click()
   await expect(button('Add internal note')).toHaveCount(0)
+  await expect(button('Post-inquiry follow-up email')).toHaveCount(0)
+  await expect(button('Post-trial follow-up email')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await button('Analytics').click()
   await expect(page.getByText('25%',{exact:true})).toBeVisible()

@@ -10,12 +10,15 @@ const crmPath = '/api/admin/new-admin/crm'
 export const CRM_FOLLOW_UP_LIMIT = 10
 export type CRMCommunicationTarget = { kind: 'lead' | 'member' | 'family'; id: number }
 
-type Variant = 'inquiry' | 'trial'
+export type FollowUpVariant = 'inquiry' | 'trial'
+export const followUpTemplateLabels: Record<FollowUpVariant, string> = {
+  inquiry: 'Post-inquiry follow-up', trial: 'Post-trial follow-up',
+}
 type DeliveryStatus = 'queued' | 'sending' | 'sent' | 'accepted' | 'deferred' | 'failed' | 'skipped' | 'uncertain' | 'bounced' | 'complaint' | 'suppressed'
 type ReviewRecipient = CRMCommunicationTarget & { name: string; email: string | null; eligible: boolean; reason?: string | null }
 type Review = {
   reviewId: string | null
-  variant: Variant
+  variant: FollowUpVariant
   subject: string
   html: string
   recipients: ReviewRecipient[]
@@ -25,7 +28,7 @@ type Review = {
 type SendResult = { recipients: Array<CRMCommunicationTarget & { email: string | null; status: DeliveryStatus; error?: string | null }> }
 type HistoryItem = {
   id: number | string
-  variant: Variant | null
+  variant: FollowUpVariant | null
   subject: string
   email: string | null
   status: DeliveryStatus
@@ -42,7 +45,7 @@ type Communications = EmailPreferences & {
   outcomes?: FollowUpOutcome[]; outcomeTimeZone?: string
 }
 
-const variants: Record<Variant, string> = { inquiry: 'Post-inquiry', trial: 'Post-trial' }
+const variants: Record<FollowUpVariant, string> = { inquiry: 'Post-inquiry', trial: 'Post-trial' }
 const deliveries: Record<DeliveryStatus, string> = {
   queued: 'Queued', sending: 'Sending', sent: 'Sent', accepted: 'Accepted by mail service', deferred: 'Deferred',
   failed: 'Failed', skipped: 'Skipped', uncertain: 'Send status uncertain', bounced: 'Bounced', complaint: 'Reported as spam', suppressed: 'Suppressed',
@@ -58,8 +61,11 @@ function SendStatus({ status }: { status: DeliveryStatus }) {
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tone}`}>{deliveries[status] ?? status}</span>
 }
 
-function FollowUpComposer({ targets, onSent }: { targets: CRMCommunicationTarget[]; onSent?: () => void }) {
-  const [variant, setVariant] = useState<Variant>('inquiry')
+function FollowUpComposer({ targets, template, onSent, onScheduleReminder }: {
+  targets: CRMCommunicationTarget[]; template?: FollowUpVariant; onSent?: () => void; onScheduleReminder?: () => void
+}) {
+  const [selectedVariant, setSelectedVariant] = useState<FollowUpVariant>('inquiry')
+  const variant = template ?? selectedVariant
   const [review, setReview] = useState<Review | null>(null)
   const [result, setResult] = useState<SendResult | null>(null)
   const [busy, setBusy] = useState<'review' | 'send' | null>(null)
@@ -105,18 +111,18 @@ function FollowUpComposer({ targets, onSent }: { targets: CRMCommunicationTarget
 
   return <div className="space-y-4 text-sm">
     <form className="flex flex-wrap items-end gap-3" onSubmit={prepare}>
-      <label className="min-w-48 font-medium text-slate-800">Email template
+      {!template && <label className="min-w-48 font-medium text-slate-800">Email template
         <select className={input} value={variant} disabled={busy !== null} onChange={event => {
-          setVariant(event.target.value as Variant)
+          setSelectedVariant(event.target.value as FollowUpVariant)
           setReview(null)
           setResult(null)
           setProblem(null)
           setPreview(false)
         }}>
-          <option value="inquiry">Post-inquiry follow-up</option>
-          <option value="trial">Post-trial follow-up</option>
+          <option value="inquiry">{followUpTemplateLabels.inquiry}</option>
+          <option value="trial">{followUpTemplateLabels.trial}</option>
         </select>
-      </label>
+      </label>}
       <button type="submit" className={button} disabled={busy !== null || targets.length === 0 || targets.length > CRM_FOLLOW_UP_LIMIT}>
         {busy === 'review' ? 'Reviewing…' : 'Review recipients'}
       </button>
@@ -151,12 +157,17 @@ function FollowUpComposer({ targets, onSent }: { targets: CRMCommunicationTarget
         {review.sendingEnabled && !eligible.length && <p className="text-slate-600">No recipients are eligible for this follow-up.</p>}
       </div>}
     </div>}
+    {onScheduleReminder && <button type="button" className={button} disabled={busy !== null} onClick={onScheduleReminder}>Schedule staff reminder</button>}
   </div>
 }
 
-export function CRMFollowUpDialog({ targets, onClose, onSent }: { targets: CRMCommunicationTarget[]; onClose: () => void; onSent?: () => void }) {
-  return <Dialog title="Review follow-up email" onClose={onClose}>
-    <FollowUpComposer key={targets.map(targetKey).join(',')} targets={targets} onSent={onSent} />
+export function CRMFollowUpDialog({ targets, template, onClose, onSent, onScheduleReminder }: {
+  targets: CRMCommunicationTarget[]; template?: FollowUpVariant; onClose: () => void;
+  onSent?: () => void; onScheduleReminder?: () => void
+}) {
+  return <Dialog title={template ? `${followUpTemplateLabels[template]} email` : 'Review follow-up email'} onClose={onClose}>
+    <FollowUpComposer key={[template, ...targets.map(targetKey)].join(',')} targets={targets} template={template}
+      onSent={onSent} onScheduleReminder={onScheduleReminder} />
   </Dialog>
 }
 
