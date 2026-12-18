@@ -3,7 +3,7 @@ import { ChevronRight, CircleAlert, Ellipsis } from 'lucide-react'
 import { allowed, request, useRead, useSearch, type Access, type Page } from './api'
 import { followUpTemplateLabels, type FollowUpVariant } from './CRMCommunication'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, Pager, primary } from './shared'
-import { archivedFamily, contactTarget, pipelinePath, pipelineDate, recruitmentClosed, type PipelineList, type PipelineRow } from './leadPipelineTypes'
+import { archivedFamily, contactTarget, pipelinePath, pipelineDate, recruitmentClosed, type PipelineActionOptions, type PipelineRow } from './leadPipelineTypes'
 
 const titles = {
   note: 'Add internal note', call: 'Log phone call', text: 'Log text message', visit: 'Log visit',
@@ -115,7 +115,7 @@ function FamilyPicker({ value, onChange }: { value: FamilyMatch | null; onChange
 }
 
 export function ActionForm({ row, action, options, reminderTemplate, onClose, onSaved, onRefresh }: {
-  row: PipelineRow; action: WriteAction; options: PipelineList; reminderTemplate?: FollowUpVariant; onClose: () => void
+  row: PipelineRow; action: WriteAction; options: PipelineActionOptions; reminderTemplate?: FollowUpVariant; onClose: () => void
   onSaved: (result: PipelineRow) => void; onRefresh: () => void
 }) {
   const [owner, setOwner] = useState(row.ownerId == null ? '' : String(row.ownerId))

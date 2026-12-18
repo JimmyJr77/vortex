@@ -9,7 +9,7 @@ export const queueNames = {
   converted: 'Converted', lost: 'Lost', review: 'Needs review', all: 'All families',
 }
 export type Queue = keyof typeof queueNames
-export type PipelineView = Queue | 'inquiries' | 'inbox' | 'templates' | 'analytics'
+export type PipelineView = Queue | 'inquiries' | 'inbox' | 'templates' | 'analytics' | 'sales'
 export interface PipelineRow {
   key: string
   familyId: number | null
@@ -87,6 +87,7 @@ export interface PipelineList extends Page<PipelineRow> {
   reasons: string[]
   analytics: PipelineMetrics
 }
+export type PipelineActionOptions = Pick<PipelineList, 'today' | 'owners' | 'stages' | 'reasons'>
 export interface PipelineProps {
   initialKey?: string | null
   access: Access

@@ -1,0 +1,36 @@
+{
+  "host": "https://email-assets.vortexathletics.com",
+  "bucket": "vortex-email-assets",
+  "assets": [
+    {
+      "local": "vortex-info-packet.pdf",
+      "url": "https://email-assets.vortexathletics.com/email/follow-up-2026-12-14/vortex-info-packet-207ad69453c646c3.pdf",
+      "contentType": "application/pdf",
+      "bytes": 7347448,
+      "sha256": "207ad69453c646c30c3a8b6974664a4c77204e6908366e4ceae42f0f315e6f16",
+      "status": 200,
+      "contentDisposition": "attachment; filename=\"vortex-info-packet.pdf\"",
+      "verifiedAt": "2026-12-14T20:36:02.762Z"
+    },
+    {
+      "local": "assets/vortex-logo.png",
+      "url": "https://email-assets.vortexathletics.com/email/follow-up-2026-12-14/vortex-logo-4628d8653761ba76.png",
+      "contentType": "image/png",
+      "bytes": 176657,
+      "sha256": "4628d8653761ba7642c390e840bba32683493997e7ae7e07f3a63251eed73aa9",
+      "status": 200,
+      "contentDisposition": "inline",
+      "verifiedAt": "2026-12-14T20:36:02.985Z"
+    },
+    {
+      "local": "assets/enrollment-qr.png",
+      "url": "https://email-assets.vortexathletics.com/email/follow-up-2026-12-14/enrollment-qr-26c2a748a409f8af.png",
+      "contentType": "image/png",
+      "bytes": 8692,
+      "sha256": "26c2a748a409f8af3134417ee39cfe6df6ff9f07c64792d37cf2bc89baeeefcf",
+      "status": 200,
+      "contentDisposition": "inline",
+      "verifiedAt": "2026-12-14T20:36:03.353Z"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Archive, ChartColumn, FileText, Inbox, Plus, Search, X } from 'lucide-react'
+import { Archive, ChartColumn, Columns3, FileText, Inbox, Plus, Search, X } from 'lucide-react'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 import { allowed, useRead, useSearch } from './api'
@@ -16,6 +16,7 @@ import './LeadPipeline.css'
 const InquiryRecords = lazyWithRetry(() => import('./Leads'))
 const LeadMailbox = lazyWithRetry(() => import('./LeadMailbox'))
 const LeadAnalytics = lazyWithRetry(() => import('./LeadPipelineAnalytics'))
+const LeadSalesBoard = lazyWithRetry(() => import('./LeadSalesBoard'))
 
 const explanations: Record<Queue, string> = {
   actions: 'Replies, follow-ups, and outstanding tasks for the team.',
@@ -132,6 +133,7 @@ export default function LeadPipeline(props: PipelineProps) {
           <button type="button" className={button} aria-pressed={view === 'templates'} onClick={() => switchTo('templates')}><FileText className="h-4 w-4" />Email templates</button>
         </>}
         <button type="button" className={button} aria-pressed={view === 'analytics'} onClick={() => switchTo('analytics')}><ChartColumn className="h-4 w-4" />Analytics</button>
+        <button type="button" className={button} aria-pressed={view === 'sales'} onClick={() => switchTo('sales')}><Columns3 className="h-4 w-4" />Pipeline</button>
         <button type="button" className={button} aria-pressed={view === 'inquiries'} onClick={() => switchTo('inquiries')}><Archive className="h-4 w-4" />Inquiry records</button>
         {canEdit && view !== 'inquiries' && <button type="button" className={primary} onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Add lead</button>}
       </div>
@@ -145,6 +147,7 @@ export default function LeadPipeline(props: PipelineProps) {
     {notice && <div role="status" className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-4 py-2 text-sm text-emerald-900">
       {notice}<button type="button" className="p-2" aria-label="Dismiss message" onClick={() => setNotice('')}><X className="h-4 w-4" /></button>
     </div>}
+    {view === 'sales' && <LeadSalesBoard {...props} revision={revision + refreshKey} onChanged={refresh} />}
     {view === 'inquiries' && <InquiryRecords access={access} revision={revision + refreshKey} onOpenMember={onOpenMember} />}
     {canMail && (view === 'inbox' || view === 'templates') && <LeadMailbox key={view} access={access} revision={revision} view={view} onChanged={refresh} />}
     {queue && <>
@@ -185,7 +188,7 @@ export default function LeadPipeline(props: PipelineProps) {
     {data && view === 'analytics' && <LeadAnalytics metrics={data.analytics} showRevenue={allowed(access, 'billing.view')} />}
     {adding && <Dialog title="Add lead" onClose={() => setAdding(false)}>
       <LeadFields lead={null} onCancel={() => setAdding(false)} onSaved={() => {
-        setAdding(false); switchTo('all'); updateFilters(initialFilters); setNotice('Inquiry saved. Matching submissions share one family record.'); refresh()
+        setAdding(false); if (view !== 'sales') switchTo('all'); updateFilters(initialFilters); setNotice('Inquiry saved. Matching submissions share one family record.'); refresh()
       }} />
     </Dialog>}
     {activeDialog && <PipelineDialog key={activeDialog.row.key + '-' + activeDialog.action} {...props}

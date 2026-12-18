@@ -1,0 +1,232 @@
+{
+  "checkedAt": "2026-12-14T20:23:47.840Z",
+  "cases": [
+    {
+      "version": "inquiry",
+      "width": 880,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 5945,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    },
+    {
+      "version": "inquiry",
+      "width": 390,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 7257,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    },
+    {
+      "version": "inquiry",
+      "width": 320,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 8309,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    },
+    {
+      "version": "trial",
+      "width": 880,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 5969,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/enroll",
+        "mailto:team@vortexathletics.com",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    },
+    {
+      "version": "trial",
+      "width": 390,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 7283,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/enroll",
+        "mailto:team@vortexathletics.com",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    },
+    {
+      "version": "trial",
+      "width": 320,
+      "overflow": false,
+      "images": [
+        {
+          "src": "assets/vortex-logo.png",
+          "loaded": true
+        },
+        {
+          "src": "assets/enrollment-qr.png",
+          "loaded": true
+        }
+      ],
+      "scheduleRows": 5,
+      "discountRows": 7,
+      "flyerHref": "vortex-info-packet.pdf",
+      "hasJanuary": false,
+      "hasAge7": true,
+      "height": 8402,
+      "links": [
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/enroll",
+        "mailto:team@vortexathletics.com",
+        "https://vortexathletics.com/enroll",
+        "vortex-info-packet.pdf",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/enroll",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/",
+        "https://vortexathletics.com/#open-free-trial-from-navigation",
+        "tel:+14434224794",
+        "mailto:team@vortexathletics.com",
+        "https://www.google.com/maps/search/?api=1&query=4961+Tesla+Dr+Suite+E+Bowie+MD+20715",
+        "https://vortexathletics.com/"
+      ]
+    }
+  ],
+  "previewControls": "Passed",
+  "flyerFileExists": true
+}

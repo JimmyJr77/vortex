@@ -1,4 +1,5 @@
 import { registerLeadPipelineRoutes, pipelineInquiries } from './leadPipeline.js'
+import { registerLeadSalesBoardRoutes } from './leadSalesBoard.js'
 import { registerLeadMailboxRoutes } from './leadMailbox.js'
 import { loadEnrollmentOrder, saveEnrollmentOrder } from '../programs/enrollmentOrder.js'
 import { saveClassSetupDropIns } from '../programs/classSetupDropIns.js'
@@ -72,6 +73,7 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   const allow=permission=>permissionMiddleware(pool,permission)
   const facility=req=>req.canonicalAccess.facilityId
   registerLeadPipelineRoutes(app,pool,{allow})
+  registerLeadSalesBoardRoutes(app,pool,{allow})
   registerLeadMailboxRoutes(app,pool,{allow})
   app.get(`${base}/enroll-order`,allow('classes.manage'),handler(req=>loadEnrollmentOrder(pool,facility(req))))
   app.put(`${base}/enroll-order`,allow('classes.manage'),handler(req=>saveEnrollmentOrder(pool,facility(req),req.body)))
