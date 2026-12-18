@@ -58,6 +58,11 @@
 .sales-card:focus-within { border-color: #8aa296; }
 .sales-card[aria-busy="true"] { opacity: .6; }
 .sales-card header { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.sales-card-heading, .sales-follow-up { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.sales-indicator { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
+.sales-indicator[data-indicator="follow-up"] { background: #be2836; }
+.sales-indicator[data-indicator="unread"] { background: #178044; }
+.sales-indicator[data-indicator="seen"] { background: #2467c0; }
 .sales-card-title { font-weight: 720; text-align: left; text-decoration: underline; text-decoration-color: #c9d7cf; text-underline-offset: .18em; }
 .sales-card-title:hover { color: #812d25; text-decoration-color: currentColor; }
 .sales-card-grip { color: #6b7a70; flex-shrink: 0; cursor: grab; }
@@ -92,6 +97,8 @@
 .sales-setting-options input { margin-right: 7px; accent-color: #a3372b; }
 .sales-stage-settings { max-height: 45vh; overflow: auto; }
 .sales-stage-settings li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #e5ebe7; font-size: .875rem; }
+.sales-stage-settings label { display: flex; align-items: center; gap: 7px; }
+.sales-stage-settings input { accent-color: #a3372b; }
 .sales-stage-settings li div { display: flex; gap: 4px; }
 .sales-stage-settings button { padding: 5px 7px; }
 .sales-texts { max-width: 44rem; margin: 0 auto; }

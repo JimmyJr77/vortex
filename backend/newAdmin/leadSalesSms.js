@@ -5,6 +5,7 @@ import { inputError } from './common.js'
 const origin = 'https://services.leadconnectorhq.com'
 const providerId = /^[a-zA-Z0-9_-]{1,120}$/
 const requestIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
+const smsTypes = ['TYPE_SMS', 'TYPE_SMS_REVIEW_REQUEST', 'TYPE_SMS_NO_SHOW_REQUEST', 'TYPE_CAMPAIGN_SMS']
 
 export function kinConnection(facilityId, env = process.env) {
   const token = env.LEAD_KIN_PRIVATE_TOKEN?.trim()
@@ -61,6 +62,46 @@ function textBlocked(contact) {
   return contact.dnd === true || Boolean(channel && channel !== 'inactive')
 }
 
+export async function listKinTextReplies(facilityId) {
+  const connection = kinConnection(facilityId)
+  if (!connection) return []
+  const params = new URLSearchParams({
+    locationId: connection.locationId, lastMessageDirection: 'inbound', lastMessageType: 'TYPE_SMS',
+    status: 'all', sortBy: 'last_message_date', sort: 'desc', limit: '100',
+  })
+  const replies = new Map()
+  for (;;) {
+    const { conversations, total } = await kinRequest(connection, '/conversations/search?' + params)
+    if (!Array.isArray(conversations)) throw inputError('KIN did not return the pending text conversations.', 424)
+    for (const thread of conversations) {
+      const phone = getPhoneDigits(thread.phone)
+      const messageAt = Number(thread.lastMessageDate)
+      if (thread.locationId===connection.locationId && thread.type==='TYPE_PHONE' && !thread.deleted
+        && thread.lastMessageType==='TYPE_SMS' && thread.lastMessageDirection==='inbound' && phone
+        && providerId.test(thread.id || '') && providerId.test(thread.contactId || '')
+        && Number.isSafeInteger(messageAt) && messageAt>0 && Number.isFinite(Number(thread.unreadCount))) {
+        replies.set(thread.id,{conversationId:thread.id,contactId:thread.contactId,phone,messageAt,unread:Number(thread.unreadCount)>0})
+      }
+    }
+    if (conversations.length<100 || replies.size>=total) break
+    const sort = conversations.at(-1).sort
+    if (sort?.length!==1 || !Number.isFinite(sort[0]) || params.get('startAfterDate')===String(sort[0])) break
+    params.set('startAfterDate',String(sort[0]))
+  }
+  return [...replies.values()]
+}
+
+export async function markKinTextSeen(db, facilityId, key, {conversationId,messageAt}) {
+  if (typeof conversationId !== 'string' || !providerId.test(conversationId)
+    || !Number.isSafeInteger(messageAt) || messageAt <= 0 || messageAt > Date.now()) {
+    throw inputError('Choose a valid text message.')
+  }
+  await db.query(`INSERT INTO lead_sales_text_seen(facility_id,subject_key,conversation_id,message_at_ms) VALUES($1,$2,$3,$4)
+    ON CONFLICT(facility_id,subject_key,conversation_id) DO UPDATE
+    SET message_at_ms=greatest(lead_sales_text_seen.message_at_ms,EXCLUDED.message_at_ms)`,[facilityId,key,conversationId,messageAt])
+  return {seen:true}
+}
+
 export async function loadKinTextThread(facilityId, target, before) {
   const connection = requireConnection(facilityId)
   if (before && (typeof before !== 'string' || !providerId.test(before))) throw inputError('Invalid message cursor.')
@@ -73,17 +114,19 @@ export async function loadKinTextThread(facilityId, target, before) {
   const base = { phone: target.phone, contactId: contact.id, contactName: contact.contactName
     || [contact.firstName, contact.lastName].filter(Boolean).join(' ') || target.name, blocked: textBlocked(contact) }
   if (!thread) return { ...base, items: [], next: null, unread: 0 }
-  const query = new URLSearchParams({ type: 'TYPE_SMS,TYPE_SMS_REVIEW_REQUEST,TYPE_SMS_NO_SHOW_REQUEST,TYPE_CAMPAIGN_SMS', limit: '30' })
+  const query = new URLSearchParams({ type: smsTypes.join(','), limit: '30' })
   if (before) query.set('lastMessageId', before)
   const { messages } = await kinRequest(connection, '/conversations/' + thread.id + '/messages?' + query)
-  return {
-    ...base, unread: Number(thread.unreadCount) || 0,
-    items: (messages?.messages || []).filter(item => item.contactId === contact.id && item.locationId === connection.locationId
-      && item.conversationId === thread.id).map(item => ({
-      id: item.id, body: item.body || '', date: item.dateAdded, direction: item.direction, status: item.status,
-    })),
-    next: messages?.nextPage ? messages.lastMessageId : null,
-  }
+  const items = (messages?.messages || []).filter(item => item.contactId === contact.id && item.locationId === connection.locationId
+    && item.conversationId === thread.id).map(item => ({
+    id: item.id, body: item.body || '', date: item.dateAdded, direction: item.direction, status: item.status,
+  }))
+  const messageAt = Number(thread.lastMessageDate)
+  const seenThrough = !before && thread.lastMessageDirection==='inbound' && thread.lastMessageType==='TYPE_SMS'
+    && items.some(item=>item.direction==='inbound' && Date.parse(item.date)===messageAt)
+    ? {conversationId:thread.id,messageAt} : null
+  return { ...base, items, seenThrough, unread: Number(thread.unreadCount) || 0,
+    next: messages?.nextPage ? messages.lastMessageId : null }
 }
 
 export async function sendKinText(db, access, target, body) {

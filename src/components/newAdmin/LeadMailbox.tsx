@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Check, MailPlus, RefreshCw, Reply } from 'lucide-react'
 import { allowed, request, useRead, useSearch, type Access } from './api'
 import { button, Empty, ErrorNotice, input, Loading, Pager, primary, Status } from './shared'
@@ -83,7 +83,8 @@ function Messages({ data, canTriage, onAction, busy, onReply, revision, onChange
       <p className="break-all text-slate-600">{thread.contactEmail}</p>
       <div className="flex flex-wrap gap-2">
         {linked && <button className={primary} type="button" onClick={onReply} disabled={busy || !contacts.length}><Reply className="h-4 w-4" aria-hidden="true" />Reply</button>}
-        <button className={button} type="button" disabled={busy} onClick={()=>onAction({unread:!thread.unread})}>{thread.unread ? 'Mark read' : 'Mark unread'}</button>
+        <button className={button} type="button" disabled={busy} onClick={()=>onAction(thread.unread
+          ? {unread:false,seenThrough:thread.updatedAt} : {unread:true})}>{thread.unread ? 'Mark read' : 'Mark unread'}</button>
         {linked && <button className={button} type="button" disabled={busy} onClick={()=>onAction({needsReply:!thread.needsReply})}>
           {thread.needsReply ? <><Check className="h-4 w-4" aria-hidden="true" />Mark answered</> : 'Flag for reply'}
         </button>}
@@ -123,12 +124,23 @@ function Inbox({ revision, target, compose = false, onChanged, canManageConnecti
   const [notice, setNotice] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const openedThread = useRef<number | null>(null)
   const search = useSearch(query)
   const list = useRead<ThreadPage>(threadUrl(folder, target, page, search), revision + version)
   const detail = useRead<Conversation>(selected ? `${mailbox}/threads/${selected}` : null, revision + version)
   const data = list.data
   const refresh = useCallback(() => setVersion(v=>v+1), [])
-  const changed = () => { refresh(); onChanged?.() }
+  const changed = useCallback(() => { refresh(); onChanged?.() }, [refresh,onChanged])
+  const opened = detail.data?.thread
+  useEffect(() => {
+    if (!data || writing || !opened || opened.id!==selected || opened.reviewStatus!=='linked' || openedThread.current===opened.id) return
+    openedThread.current=opened.id
+    if (!opened.unread) return
+    const action: ThreadAction = {unread:false,seenThrough:opened.updatedAt}
+    void request(`${mailbox}/threads/${opened.id}`,{method:'PATCH',body:JSON.stringify(action)})
+      .then(changed)
+      .catch(error=>setProblem(error instanceof Error ? error.message : 'The conversation could not be marked as read.'))
+  }, [data,writing,opened,selected,changed])
   function navigate(next: Folder) {
     setFolder(next); setSelected(null); setPage(1); setQuery(''); setProblem(null); setNotice('')
   }
@@ -206,7 +218,9 @@ function Inbox({ revision, target, compose = false, onChanged, canManageConnecti
       {data.rows?.length ? <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <ul aria-label="Conversations" className="divide-y divide-slate-100">
           {data.rows.map(thread=><li key={thread.id}>
-            <button type="button" className="block w-full p-4 text-left hover:bg-slate-50" disabled={busy} onClick={()=>{setSelected(thread.id); setProblem(null); setNotice('')}}>
+            <button type="button" className="block w-full p-4 text-left hover:bg-slate-50" disabled={busy} onClick={()=>{
+              openedThread.current=null; setSelected(thread.id); setProblem(null); setNotice('')
+            }}>
               <span className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <span className="break-all font-semibold">{thread.contactEmail}</span>
                 <time dateTime={thread.updatedAt} className="text-xs text-slate-600">{formatMailTime(thread.updatedAt)}</time>

@@ -1,14 +1,14 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, ChevronLeft, ChevronRight, Columns3, List, Search, Settings2, SlidersHorizontal } from 'lucide-react'
 import { allowed, request, useRead, useSearch } from './api'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './shared'
 import { archivedFamily, contactTarget, pipelineDate, type PipelineProps } from './leadPipelineTypes'
 import { PipelineDialog } from './LeadPipelineDetail'
 import type { LeadAction } from './LeadPipelineActions'
-import { LeadCard, LeadCardDialog, type CardAction, type OpenCard } from './LeadSalesCard'
+import { LeadCard, LeadCardDialog, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
 import LeadSalesSettings from './LeadSalesSettings'
 import LeadSalesTexts from './LeadSalesTexts'
-import { cardPath, jsonBody, salesPath, salesSorts, salesStatuses, type SalesBoard, type SalesCard, type SalesColumn, type SalesPreferences } from './leadSalesTypes'
+import { cardPath, jsonBody, salesPath, salesSorts, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesColumn, type SalesPreferences } from './leadSalesTypes'
 import './LeadSalesBoard.css'
 
 const initialFilters = { status: 'open', stage: '', owner: '', source: '', tag: '' }
@@ -34,24 +34,38 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
   const [page, setPage] = useState(1)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [pollRevision, setPollRevision] = useState(0)
   const rail = useRef<HTMLDivElement | null>(null)
   const scrollLeft = useRef(0)
   const params = new URLSearchParams({ ...filters, search, page: String(page) })
   if (settings) { params.set('display', settings.display); params.set('sort', settings.sort) }
   for (const [stage, limit] of Object.entries(limits)) params.set('limit_' + stage, String(limit))
-  const data = useRead<SalesBoard>(salesPath + '?' + params, revision)
+  const data = useRead<SalesBoard>(salesPath + '?' + params, revision + pollRevision, true)
   const board = data.data
   const preferences = settings ?? board?.settings
   const sorted = preferences?.stageOrder.map(id => board?.columns.find(column => column.id === id))
     .filter((item): item is SalesColumn => Boolean(item)) ?? []
+  const visibleColumns = sorted.filter(column => !preferences?.hiddenStages?.includes(column.id))
+  const displayedColumns = visibleColumns.filter(column => !filters.stage || filters.stage === column.id)
   const firstCard = board?.table[0] ?? sorted.find(column => column.cards.length)?.cards[0]
   const isList = preferences?.display === 'list'
+  const total = isList ? board?.total ?? 0 : displayedColumns.reduce((sum, column) => sum + column.total, 0)
   const filterCount = Object.entries(filters).filter(([key, value]) => key === 'status' ? value !== 'all' : !!value).length
   const canEdit = allowed(access, 'members.edit')
   const canMail = canEdit && allowed(access, 'marketing.manage')
+  const textReplies = useRead<Record<string, ReplyState>>(canMail && board?.smsConnected && board.settings.hiddenStages ? salesPath + '/text-replies' : null,
+    revision + pollRevision,true)
+  const interacting = Boolean(modal || selected || activity || dragging || moving)
   const open: OpenCard = (card, action) => setSelected({ card, action })
   const close = () => { setSelected(null); setActivity(null) }
   useLayoutEffect(() => { if (rail.current) rail.current.scrollLeft = scrollLeft.current }, [board])
+  useEffect(() => {
+    if (interacting) return
+    const poll = () => { if (document.visibilityState === 'visible') setPollRevision(value => value + 1) }
+    const interval = window.setInterval(poll, 60_000)
+    document.addEventListener('visibilitychange', poll)
+    return () => { window.clearInterval(interval); document.removeEventListener('visibilitychange', poll) }
+  }, [interacting])
 
   function updateFilters(next: typeof initialFilters) {
     setFilters(next)
@@ -64,7 +78,11 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
     setSavingSettings(true)
     try {
       const saved = await request<SalesPreferences>(salesPath + '/settings', jsonBody('PUT', next))
+      if (!saved.hiddenStages && next.hiddenStages.length) throw new Error('Column visibility is temporarily unavailable. Try again shortly.')
       setSettings(saved)
+      if (saved.display === 'board' && saved.hiddenStages?.includes(filters.stage)) {
+        updateFilters({ ...filters, stage: '' })
+      }
     } finally { setSavingSettings(false) }
   }
 
@@ -82,7 +100,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
     setNotice('')
     try {
       await saveSalesCard(card, {
-        stage: column.id, status: column.id.startsWith('lost_') ? 'lost' : 'open', lostReason: card.lostReason,
+        stage: column.id, status: column.id === 'lost' ? 'lost' : 'open', lostReason: card.lostReason,
       })
       setNotice(card.title + ' moved to ' + column.label + '.')
       onChanged()
@@ -102,8 +120,8 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
   function clearDrag() { setDragging(null); setOver(null) }
   return <section className="sales-workspace" aria-label="Sales pipeline">
     <div className="sales-top">
-      <div><h3>Sales Pipeline</h3>{board && <p>{board.total.toLocaleString()} {board.total === 1 ? 'opportunity' : 'opportunities'}</p>}</div>
-      <button type="button" className={button} disabled={!preferences || !board} onClick={() => setModal('settings')}><Settings2 size={16} />Pipeline settings</button>
+      <div><h3>Sales Pipeline</h3>{board && <p>{total.toLocaleString()} {total === 1 ? 'opportunity' : 'opportunities'}</p>}</div>
+      <button type="button" className={button} disabled={!preferences || !board || savingSettings} onClick={() => setModal('settings')}><Settings2 size={16} />Pipeline settings</button>
     </div>
     <div className="sales-toolbar">
       <label className="sales-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search opportunities</span>
@@ -134,13 +152,17 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
     </div>
     <ErrorNotice message={data.error} onRetry={onChanged} />
     <ErrorNotice message={error} />
+    {textReplies.error && <ErrorNotice message="Text reply indicators are temporarily unavailable." />}
     {notice && <p role="status" className="sales-notice">{notice}</p>}
-    {data.loading && <Loading label="Loading the sales pipeline…" />}
+    {data.loading && !board && <Loading label="Loading the sales pipeline…" />}
     {board && preferences && (isList ? <div className="sales-list">
       {board.table.length ? <>
         <table><thead><tr><th>Opportunity name</th><th>Stage</th><th>Status</th><th>Source</th><th>Owner</th><th>Next appointment</th></tr></thead>
           <tbody>{board.table.map(card => <tr key={card.row.key}>
-            <td><button className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button></td>
+            <td><div className="sales-card-heading"><button className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
+              <SalesIndicators card={card} textReply={textReplies.data?.[card.row.key]} /></div>
+              {card.startDate && <div>Start date · {pipelineDate(card.startDate)}</div>}
+            </td>
             <td>{sorted.find(column => column.id === card.stage)?.label}</td><td>{salesStatuses[card.status]}</td>
             <td>{card.source}</td><td>{card.row.ownerName || 'Unassigned'}</td>
             <td>{card.appointment ? <button className="sales-card-title" onClick={() => open(card, 'appointment')}>{pipelineDate(card.appointment.day)}</button> : '—'}</td>
@@ -152,17 +174,15 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
           <button type="button" className={button} disabled={page >= board.totalPages} onClick={() => setPage(n => n + 1)}>Next</button>
         </div>
       </> : <Empty>No opportunities match these filters.</Empty>}
-    </div> : <div className="sales-board-shell">
+    </div> : !visibleColumns.length ? <Empty>Show columns in Pipeline settings to use the board.</Empty> : <div className="sales-board-shell">
       <div className="sales-board-nav" role="group" aria-label="Scroll stages">
         <button type="button" className={button} aria-label="Scroll stages left" onClick={() => rail.current?.scrollBy({ left: -540, behavior: 'smooth' })}><ChevronLeft size={18} /></button>
         <button type="button" className={button} aria-label="Scroll stages right" onClick={() => rail.current?.scrollBy({ left: 540, behavior: 'smooth' })}><ChevronRight size={18} /></button>
       </div>
       <div ref={rail} className="sales-board" tabIndex={0} aria-label="Pipeline stages" data-color={preferences.color}
         onScroll={e => { scrollLeft.current = e.currentTarget.scrollLeft }}>
-        {sorted.map((column, index) => {
+        {displayedColumns.map((column, index) => {
           const collapsed = preferences.collapsed.includes(column.id)
-          const filteredOut = !!filters.stage && filters.stage !== column.id
-          if (filteredOut) return null
           return <section key={column.id} className="sales-column" data-stage={column.id} data-collapsed={collapsed}
             data-drop={over === column.id} data-tone={index % 5} aria-label={column.label}
             onDragOver={e => {
@@ -184,7 +204,8 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
             </button>
             {!collapsed && <div className="sales-lane-cards">
               {column.cards.map(card => <LeadCard key={card.row.key} card={card} settings={preferences} open={open} draggable={canEdit && card.movable}
-                disabled={moving === card.row.key} startDrag={() => setDragging(card)} endDrag={clearDrag} />)}
+                disabled={moving === card.row.key} startDrag={() => setDragging(card)} endDrag={clearDrag}
+                textReply={textReplies.data?.[card.row.key]} />)}
               {column.total === 0 && <p className="sales-lane-empty">No opportunities</p>}
               {column.cards.length < Math.min(column.total, 500) && <button type="button" className={button}
                 onClick={() => setLimits(previous => ({ ...previous, [column.id]: column.cards.length + boardPageSize }))}>Show more</button>}
@@ -203,7 +224,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
             <option value="all">All statuses</option>{Object.entries(salesStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
           <label>Stage<select className={input} value={draft.stage} onChange={e => setDraft({ ...draft, stage: e.target.value })}>
-            <option value="">All stages</option>{sorted.map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
+            <option value="">All stages</option>{(isList ? sorted : visibleColumns).map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
           </select></label>
           <label>Owner<select className={input} value={draft.owner} onChange={e => setDraft({ ...draft, owner: e.target.value })}>
             <option value="">All owners</option><option value="me">My opportunities</option><option value="unassigned">Unassigned</option>
@@ -226,7 +247,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
     {modal === 'settings' && board && preferences && <LeadSalesSettings settings={preferences} columns={sorted} preview={firstCard}
       save={setPreferences} close={() => setModal(null)} />}
     {selected && board && (selected.action === 'texts'
-      ? <LeadSalesTexts card={selected.card} connected={board.smsConnected} close={close}
+      ? <LeadSalesTexts card={selected.card} connected={board.smsConnected} close={close} onChanged={onChanged}
         mayText={canMail && !!selected.card.row.phone && !selected.card.row.review && !archivedFamily(selected.card.row)}
         openEmail={canMail && contactTarget(selected.card.row) && !selected.card.row.review && !archivedFamily(selected.card.row)
           ? () => openAction(selected.card, 'email') : undefined} />

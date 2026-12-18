@@ -16,13 +16,14 @@ const mean = values=>values.length?Math.round(10*values.reduce((a,b)=>a+b,0)/val
 
 function followUp({today,segment,stage,trial,review,needsReply,closed,lostReason,lastContactOn,lastActiveOn,
   entryOn,inboundOn,attempts,action,day,returnInterest,noShow}) {
-  const task=(nextAction,dueOn)=>({nextAction,dueOn})
+  const task=(nextAction,dueOn,scheduledFollowUp=false)=>({nextAction,dueOn,scheduledFollowUp})
   if(segment==='archived') return task(null,null)
-  if(needsReply) return task('Reply to the family',inboundOn || today)
-  if(closed || lostReason)return task(null,null)
   const recent=last([inboundOn,entryOn,lastContactOn,lastActiveOn,trial?.day<=today?trial.day:null])
   const freshAction=action && day(action.created_at)>=recent
-  if(freshAction && action.action==='schedule')return task(action.next_action,action.due_on)
+  const scheduled=!closed && !lostReason && freshAction && action.action==='schedule'
+  if(needsReply) return task('Reply to the family',inboundOn || today,Boolean(scheduled))
+  if(closed || lostReason)return task(null,null)
+  if(scheduled)return task(action.next_action,action.due_on,true)
   if(freshAction && action.action==='complete') {
     const completed=day(action.created_at)
     if(segment==='former' && !returnInterest) {
@@ -135,7 +136,7 @@ export function buildLeadPipeline(data) {
     const assignment=actions.findLast(a=>a.action==='assign' || (a.action==='schedule' && a.owner_id))
     const ownerId=owners.has(assignment?.owner_id)?assignment.owner_id:null
     const taskAction=activeActions.findLast(a=>['schedule','complete'].includes(a.action))
-    const {nextAction,dueOn}=followUp({today,segment,stage,trial,review,needsReply,closed,lostReason,lastContactOn,
+    const {nextAction,dueOn,scheduledFollowUp}=followUp({today,segment,stage,trial,review,needsReply,closed,lostReason,lastContactOn,
       lastActiveOn:coverage.lastActiveOn,entryOn,inboundOn,attempts:contacts.length,action:taskAction,day,
       returnInterest:returnInterest || activeActions.some(a=>a.action==='reopen'),noShow})
     const flags=[review && 'Needs review',needsReply && 'Needs reply',dueOn && dueOn<today && 'Overdue',
@@ -159,7 +160,7 @@ export function buildLeadPipeline(data) {
     row.version=createHash('sha256').update(JSON.stringify([row,actions.at(-1)?.id,leads.map(r=>r.updated_at),trial?.status,mail.at(-1)?.id])).digest('hex').slice(0,24)
     const ages=unique(members.filter(m=>m.dob && ageOn(m.dob,today)<18).map(m=>ageOn(m.dob,firstContactOn)).concat(
       leads.flatMap(r=>[...(r.child_ages||[]),r.athlete_age]))).filter(age=>age>=0 && age<=120)
-    entries.push({row,group,coverage,trial,firstInterest,firstResponse,direct,programs,ages,closed,
+    entries.push({row,group,coverage,trial,firstInterest,firstResponse,direct,programs,ages,closed,scheduledFollowUp,
       counted:segment!=='archived' && (segment!=='review' || coverage.past || !!firstInterest || !!members.length)})
   }
   return {data,entries,sourceKeys,byKey:new Map(entries.map(e=>[e.row.key,e])),day}

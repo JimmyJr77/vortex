@@ -71,11 +71,16 @@ export async function readConversation(db,actor,threadId) {
 
 export async function updateConversation(pool,actor,threadId,input) {
   const {facilityId,userId}=actor
-  const {action,unread,needsReply}=input
+  const {action,unread,needsReply,seenThrough}=input
   if ((unread!=null && typeof unread!=='boolean') || (needsReply!=null && typeof needsReply!=='boolean')
+    || (seenThrough!=null && (unread!==false || action!=null || needsReply!=null
+      || typeof seenThrough!=='string' || !Number.isFinite(Date.parse(seenThrough))))
     || (action!=null && !['link','create_lead','ignore'].includes(action))) throw inputError('Invalid conversation action.')
   return inTransaction(pool,async db=>{
     const thread=await getThread(db,actor,threadId,true)
+    if (seenThrough!=null && (!thread.unread || new Date(thread.updated_at).getTime()>Date.parse(seenThrough))) {
+      return {thread:threadDto(thread)}
+    }
     let link=thread
     let status=thread.review_status
     if (action) {

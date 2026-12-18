@@ -27,7 +27,7 @@ export async function openGmail(options,db) {
       historyId:profile.historyId,
       list:async pageToken=>(await gmail.users.threads.list({userId:'me',labelIds:[options.label],maxResults:100,pageToken})).data,
       history:async (startHistoryId,pageToken)=>(await gmail.users.history.list({userId:'me',startHistoryId,
-        historyTypes:['messageAdded','labelAdded'],maxResults:200,pageToken})).data,
+        historyTypes:['messageAdded','labelAdded','labelRemoved'],maxResults:200,pageToken})).data,
       sent:async ids=>(await gmail.users.messages.list({userId:'me',maxResults:100,
         q:`in:sent {${ids.map(value=>'rfc822msgid:'+value.slice(1,-1)).join(' ')}}`})).data.messages || [],
       thread:async id=>(await gmail.users.threads.get({userId:'me',id,format:'full'})).data,
@@ -98,6 +98,7 @@ export async function parseGmailMessage(mail,options,provider) {
   const body=clean(plain.join('\n') || htmlText(html.join('\n')) || mail.snippet)
   const subject=clean(header('subject')).replace(/[\r\n]+/g,' ').slice(0,998) || '(No subject)'
   return {providerId:mail.id,providerThreadId:mail.threadId,rfcId:rfcId(header('message-id')),contact,from,to,outgoing,date,subject,
+    unread:!outgoing && mail.labelIds?.includes('UNREAD')===true,
     body:body.slice(0,150000)+(body.length>150000?'\n[Read the full message in the team mailbox.]':'')
       +(skipped?`\n[${skipped} unsupported or oversized attachment(s) available in the original mailbox.]`:''),files}
 }
@@ -121,13 +122,13 @@ async function importMessage(db,facilityId,item,known) {
   const match=known ? null : await matchContact(db,facilityId,item.contact)
   const thread=(await db.query(`INSERT INTO lead_mail_thread(facility_id,provider_thread_id,contact_email,subject,
       family_id,member_id,registration_id,review_status,unread,needs_reply,updated_at)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
     ON CONFLICT(facility_id,provider_thread_id,contact_email) DO UPDATE SET
       unread=CASE WHEN excluded.updated_at>=lead_mail_thread.updated_at THEN excluded.unread ELSE lead_mail_thread.unread END,
       needs_reply=CASE WHEN excluded.updated_at>=lead_mail_thread.updated_at THEN excluded.needs_reply ELSE lead_mail_thread.needs_reply END,
       updated_at=greatest(excluded.updated_at,lead_mail_thread.updated_at)
     RETURNING id,review_status`,[facilityId,item.providerThreadId,item.contact,item.subject,match?.family_id,match?.member_id,
-      match?.registration_id,match?'linked':'review',!item.outgoing,item.date])).rows[0]
+      match?.registration_id,match?'linked':'review',item.unread,!item.outgoing,item.date])).rows[0]
   const saved=(await db.query(`INSERT INTO lead_mail_message
     (facility_id,thread_id,provider_message_id,rfc_message_id,from_email,to_email,subject,body,direction,status,occurred_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,[facilityId,thread.id,item.providerId,item.rfcId,
@@ -137,7 +138,7 @@ async function importMessage(db,facilityId,item,known) {
 }
 
 async function changes(provider,options,history,known) {
-  const ids=new Set()
+  const ids=new Set(), read=new Set()
   let pageToken,cursor=provider.historyId
   if (history) {
     try {
@@ -148,11 +149,17 @@ async function changes(provider,options,history,known) {
             const m=entry.message
             if (known.has(m.threadId) || m.labelIds?.includes(options.label) || entry.labelIds?.includes(options.label)) ids.add(m.threadId)
           }
+          for (const {message,labelIds} of change.labelsRemoved || []) {
+            if (known.has(message.threadId) && labelIds?.includes('UNREAD')) {
+              ids.add(message.threadId)
+              read.add(message.id)
+            }
+          }
         }
         pageToken=page.nextPageToken
         cursor=page.historyId || cursor
       } while (pageToken)
-      return {ids,cursor}
+      return {ids,cursor,read}
     } catch (error) {
       if (Number(error.code ?? error.response?.status)!==404) throw error
       pageToken=undefined
@@ -165,7 +172,7 @@ async function changes(provider,options,history,known) {
     for (const t of page.threads || []) ids.add(t.id)
     pageToken=page.nextPageToken
   } while (pageToken)
-  return {ids,cursor}
+  return {ids,cursor,read}
 }
 
 // Recover an interrupted portal send even when Gmail accepted it before the
@@ -208,7 +215,7 @@ export async function syncLeadMailbox(pool,facilityId,{options,connect=openGmail
     const threads=(await db.query(`SELECT provider_thread_id,contact_email,review_status FROM lead_mail_thread
       WHERE facility_id=$1 AND provider_thread_id IS NOT NULL`,[facilityId])).rows
     const known=new Map(threads.map(t=>[t.provider_thread_id,t]))
-    const {ids,cursor}=await changes(provider,options,prior.history_id,known)
+    const {ids,cursor,read}=await changes(provider,options,prior.history_id,known)
     const sent=await sentReferences(db,facilityId,provider,prior.synced_at)
     for (const key of sent.keys()) ids.add(key)
     let imported=0
@@ -235,6 +242,12 @@ export async function syncLeadMailbox(pool,facilityId,{options,connect=openGmail
         address ||= parsed.contact
         if (await transactionOnClient(db,tx=>importMessage(tx,facilityId,parsed,tracked))) imported++
       }
+      const readIds=(thread.messages || []).filter(m=>read.has(m.id) && !m.labelIds?.includes('UNREAD')).map(m=>m.id)
+      if (readIds.length) await db.query(`UPDATE lead_mail_thread t SET unread=false
+        WHERE t.facility_id=$1 AND t.provider_thread_id=$2 AND t.needs_reply AND t.unread
+        AND (SELECT m.provider_message_id FROM lead_mail_message m
+          WHERE m.facility_id=t.facility_id AND m.thread_id=t.id AND m.status IN ('sent','received')
+          ORDER BY m.occurred_at DESC,m.id DESC LIMIT 1)=ANY($3::text[])`,[facilityId,threadId,readIds])
     }
     await db.query(`UPDATE lead_mail_sync SET synced_at=now(),history_id=$2,error=NULL WHERE facility_id=$1`,[facilityId,cursor])
     return {imported}
