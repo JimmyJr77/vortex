@@ -73,6 +73,7 @@ export const DEPLOY_APPLICATION_MIGRATION_FILES = Object.freeze([
   '898_family_lead_pipeline.sql',
   '899_lead_mailbox.sql',
   '900_lead_mail_oauth.sql',
+  '901_lead_sales_board.sql',
   '840_staff_legal_signatures.sql',
 ])
 export const DEPLOY_RELEASE_MIGRATION_FILES = Object.freeze([

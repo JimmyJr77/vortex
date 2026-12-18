@@ -1,0 +1,9 @@
+{
+  "source": "vortex_follow_up",
+  "medium": "email",
+  "campaigns": {
+    "inquiry": "post_inquiry_follow_up",
+    "trial": "post_trial_follow_up"
+  },
+  "scope": "Campaign attribution for consented website activity; no per-recipient tracking or email sending is enabled."
+}

@@ -1,0 +1,8 @@
+Edited with the built-in image_gen tool.
+
+Use case: precise-object-edit
+Asset type: Vortex tri-fold brochure back panel background.
+Edit target: The supplied tall narrow back-panel artwork.
+Primary request: Give the design on the TOP side a little more volume and visual weight.
+Change ONLY the decorative artwork within the upper 20 percent of the image. Enlarge and layer the existing upper corner diagonal accents so they form a fuller, more substantial angular header. Add broader distressed neutral grey and charcoal wedges from the upper left, a stronger crimson-red layered slash from the upper right, and a few crisp thin white diagonal accents. Let the top design extend approximately twice as far down as the current thin corner accents, with balanced asymmetry and a dark open center. Keep the same sharp athletic graphic style, subtle gritty texture and black/red/white/neutral-grey palette. This is a moderate increase, still leaving generous blank contact space.
+Invariants: Keep the exact tall portrait aspect ratio and full-bleed composition. Preserve everything below the top 20 percent: the large blank near-black contact area, the existing white QR-code square with its exact size and position, and all bottom edge artwork. Do not add text, logos, contact details, icons, an actual QR code, watermark, borders, crop marks or fold lines. Output the flat revised background only.

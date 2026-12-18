@@ -1,0 +1,7 @@
+Edited with the built-in image_gen tool.
+
+Use case: precise-object-edit
+Edit target: supplied Vortex tri-fold back panel background.
+Primary request: Fill in the entire TOP EDGE with a continuous graphic band, like the existing BOTTOM EDGE. The user wants the top filled across its full width, including the top center.
+Change only the upper 17 percent of the supplied artwork. Replace the separated corner shards and their black central gap with one connected edge-to-edge layered band, modeled directly on the bottom edge treatment: a substantial textured crimson red strip touching the top boundary across the ENTIRE width, layered with slanted black and graphite bands, a textured silver-grey wedge and thin white diagonal separator lines. Think of the bottom edge design rotated 180 degrees and adapted as a matching top border. All along the very top edge, from left through CENTER to right, there must be visible red/grey design. No large black gap splitting the top into corners. Its diagonal lower boundary should taper into the black contact area, approximately 10 to 16 percent down. Use the same restrained grunge texture, crisp cuts, black/red/white/neutral grey palette and athletic style as the bottom.
+Preserve all artwork below the top 17 percent as closely as possible, including the blank black contact-information field, exact white QR square size and position, and bottom band. Preserve the tall narrow portrait aspect ratio. Background only, no text, letters, numbers, logos, icons, actual QR code, watermarks, crop marks or mockup.

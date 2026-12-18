@@ -10,7 +10,7 @@ import ConvertLead from './ConvertLead'
 import TrialLead from './TrialLead'
 import LeadTrialBooking from './LeadTrialBooking'
 import { ActionForm, ActionMenu, ActionTrigger, canReviewFollowUp, type LeadAction, type SelectAction } from './LeadPipelineActions'
-import { archivedFamily, contactTarget, elapsedDays, pipelineDate, pipelinePath, recruitmentClosed, type PipelineDetail, type PipelineList, type PipelineProps, type PipelineRow } from './leadPipelineTypes'
+import { archivedFamily, contactTarget, elapsedDays, pipelineDate, pipelinePath, recruitmentClosed, type PipelineActionOptions, type PipelineDetail, type PipelineProps, type PipelineRow } from './leadPipelineTypes'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
 
 const LeadMailbox = lazyWithRetry(() => import('./LeadMailbox'))
@@ -18,7 +18,7 @@ const LeadMailbox = lazyWithRetry(() => import('./LeadMailbox'))
 interface DialogProps extends PipelineProps {
   action: LeadAction
   row: PipelineRow
-  options: PipelineList
+  options: PipelineActionOptions
   onSelect: SelectAction
   onSaved: (result: PipelineRow) => void
   onRefresh: () => void
