@@ -7,7 +7,7 @@ export const salesFields = {
   children: 'Athletes', closeDate: 'Expected close date',
 }
 export const salesActions = {
-  call: 'Call', conversations: 'Unread conversations', tags: 'Tags', notes: 'Notes', tasks: 'Tasks',
+  call: 'Call', conversations: 'Conversations', tags: 'Tags', notes: 'Notes', tasks: 'Tasks',
   appointment: 'Next confirmed appointment',
 }
 export const salesSorts = {
@@ -16,9 +16,10 @@ export const salesSorts = {
   activity_desc: 'Last contacted · Newest first', appointment_asc: 'Next confirmed appointment',
 }
 export const salesStatuses = {
-  open: 'Open', won: 'Won', lost: 'Lost', abandoned: 'Abandoned', archived: 'Archived',
+  open: 'Open', won: 'Won', lost: 'Lost', abandoned: 'Abandoned',
 } as const
 export type SalesStatus = keyof typeof salesStatuses
+export type ReplyState = 'unread' | 'seen'
 
 export interface SalesPreferences {
   layout: 'default' | 'compact' | 'unlabeled'
@@ -27,6 +28,7 @@ export interface SalesPreferences {
   color: 'none' | 'dot' | 'tint'
   stageOrder: string[]
   collapsed: string[]
+  hiddenStages: string[]
   sort: keyof typeof salesSorts
   display: 'board' | 'list'
 }
@@ -38,6 +40,7 @@ export interface SalesCard {
   businessName: string
   source: string
   closeDate: string
+  startDate: string | null
   tags: string[]
   stage: string
   autoStage: string
@@ -46,7 +49,9 @@ export interface SalesCard {
   manual: boolean
   lostReason: string
   notes: number
-  unread: number
+  followUp: boolean
+  followUpFlag: boolean
+  emailReply: ReplyState | null
   appointment: { id: number; day: string; program: string; time: string | null } | null
   createdAt: string | null
   version: string

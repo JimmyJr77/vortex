@@ -14,6 +14,7 @@ const firstThread = {id:21,contactEmail:email,subject:message.subject,updatedAt:
 async function mockMailbox(page: Page, options: {disconnected?: boolean; canManage?: boolean; triage?: boolean; unknownConsent?: boolean; retry?: boolean
   admin?: boolean; clientReady?: boolean; badDestination?: boolean; environment?: boolean} = {}) {
   const calls: Array<{path:string;body:Record<string,unknown>}> = []
+  const reads: Array<{path:string;body:Record<string,unknown>}> = []
   const canManage = options.canManage !== false
   const thread = {...firstThread,reviewStatus:options.triage ? 'review' : 'linked'}
   const templates = [baseTemplate]
@@ -36,7 +37,10 @@ async function mockMailbox(page: Page, options: {disconnected?: boolean; canMana
     const recipients = [{...contact,preference:pref,eligible:pref==='opted_in' || (pref==='unknown' && endpoint.endsWith('/threads/21')),reason:pref==='opted_out'?'This address has opted out.':null}]
     const body = req.postData() ? req.postDataJSON() : {}
     let data: unknown = []
-    if (req.method()!=='GET' && endpoint.startsWith(path)) calls.push({path:endpoint,body})
+    if (req.method()!=='GET' && endpoint.startsWith(path)) {
+      const history = req.method()==='PATCH' && body.seenThrough ? reads : calls
+      history.push({path:endpoint,body})
+    }
     if (endpoint==='/api/admin/access/me') data = {isMasterAdmin:false,permissions:['members.view','members.edit',...(canManage ? ['marketing.manage'] : []),
       ...(options.admin ? ['admin_access.manage'] : [])]}
     if (endpoint===path+'/connection') data=connection
@@ -88,7 +92,7 @@ async function mockMailbox(page: Page, options: {disconnected?: boolean; canMana
   await page.getByRole('button',{name:'Open Leads',exact:true}).click()
   const tools = page.getByRole('group',{name:'Lead tools'})
   if (canManage) await tools.getByRole('button',{name:'Inbox',exact:true}).click()
-  return {calls,tools,mail:page.getByRole('region',{name:'Team mailbox'}),connection,settings}
+  return {calls,reads,tools,mail:page.getByRole('region',{name:'Team mailbox'}),connection,settings}
 }
 
 test('a mailbox administrator connects the team account in an isolated Google tab, then explicitly confirms disconnect', async ({page,context})=>{
@@ -150,9 +154,11 @@ test('the inbox rejects a non-Google authorization destination', async ({page,co
 })
 
 test('team conversation supports safe attachment transfer, an explicit review and one threaded reply', async ({page})=>{
-  const {mail,calls} = await mockMailbox(page)
+  const {mail,calls,reads} = await mockMailbox(page)
   await mail.getByRole('button',{name:/Help enrolling/}).click()
   await expect(mail.getByText(/<img src=x/)).toBeVisible()
+  await expect(mail.getByRole('button',{name:'Mark unread'})).toBeVisible()
+  expect(reads).toEqual([{path:path+'/threads/21',body:{unread:false,seenThrough:time}}])
   await expect(mail.locator('img')).toHaveCount(0)
   const download = page.waitForEvent('download')
   await mail.getByRole('button',{name:/availability.txt/}).click()

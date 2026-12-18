@@ -5,10 +5,21 @@ import { allowed, useRead, type Access } from './api'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './shared'
 import { archivedFamily, contactTarget, pipelineDate, pipelinePath, recruitmentClosed, type PipelineDetail } from './leadPipelineTypes'
 import type { LeadAction } from './LeadPipelineActions'
-import { salesFields, salesStatuses, type SalesBoard, type SalesCard, type SalesPreferences } from './leadSalesTypes'
+import { salesFields, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesPreferences } from './leadSalesTypes'
 
 export type CardAction = 'details' | 'texts' | 'tags' | 'notes' | 'tasks' | 'appointment'
 export type OpenCard = (card: SalesCard, action: CardAction) => void
+
+export function SalesIndicators({ card, textReply }: { card: SalesCard; textReply?: ReplyState }) {
+  const unread = card.emailReply==='unread' || textReply==='unread'
+  const reply = unread ? 'Unread message awaiting reply' : 'Seen message awaiting reply'
+  return <>
+    {card.followUp && <span className="sales-indicator" data-indicator="follow-up" role="img"
+      aria-label="Follow-up flagged" title="Follow-up flagged" />}
+    {(card.emailReply || textReply) && <span className="sales-indicator" data-indicator={unread ? 'unread' : 'seen'}
+      role="img" aria-label={reply} title={reply} />}
+  </>
+}
 
 function appointmentLabel(appointment: NonNullable<SalesCard['appointment']>) {
   const date = pipelineDate(appointment.day)
@@ -19,13 +30,15 @@ function appointmentLabel(appointment: NonNullable<SalesCard['appointment']>) {
 
 export function CardFields({ card, settings }: { card: SalesCard; settings: SalesPreferences }) {
   const { row } = card
+  const smartTags = row.flags.filter(flag => !(card.followUp && flag==='Follow-up requested') && !(card.emailReply && flag==='Needs reply'))
   const fields: Record<keyof typeof salesFields, ReactNode> = {
-    smartTags: row.flags.length ? <div className="sales-smart-tags">{row.flags.map(flag => <span key={flag}>{flag}</span>)}</div> : null,
+    smartTags: smartTags.length ? <div className="sales-smart-tags">{smartTags.map(flag => <span key={flag}>{flag}</span>)}</div> : null,
     owner: row.ownerName, business: card.businessName, source: card.source, lostReason: card.lostReason,
     contact: card.primaryContact, email: row.email, phone: formatPhoneForDisplay(row.phone) || row.phone,
     children: row.children.join(', '), closeDate: card.closeDate && pipelineDate(card.closeDate),
   }
   return <dl className="sales-card-fields">
+    {card.startDate && <div><dt>Start date</dt><dd>{pipelineDate(card.startDate)}</dd></div>}
     {settings.fields.map(key => fields[key] && <div key={key}>
       <dt className={key === 'smartTags' || settings.layout === 'unlabeled' ? 'sr-only' : ''}>{salesFields[key]}</dt>
       <dd>{fields[key]}</dd>
@@ -33,9 +46,9 @@ export function CardFields({ card, settings }: { card: SalesCard; settings: Sale
   </dl>
 }
 
-export function LeadCard({ card, settings, open, draggable, disabled, startDrag, endDrag }: {
+export function LeadCard({ card, settings, open, draggable, disabled, startDrag, endDrag, textReply }: {
   card: SalesCard; settings: SalesPreferences; open: OpenCard; draggable: boolean; disabled: boolean;
-  startDrag: () => void; endDrag: () => void;
+  startDrag: () => void; endDrag: () => void; textReply?: ReplyState;
 }) {
   const { row } = card
   const quickButton = (action: CardAction, label: string, icon: ReactNode, count = 0) =>
@@ -50,14 +63,17 @@ export function LeadCard({ card, settings, open, draggable, disabled, startDrag,
       startDrag()
     }} onDragEnd={endDrag}>
     <header>
-      <button type="button" className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
+      <div className="sales-card-heading">
+        <button type="button" className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
+        <SalesIndicators card={card} textReply={textReply} />
+      </div>
       {draggable && <GripVertical size={17} className="sales-card-grip" aria-hidden="true" />}
     </header>
     <CardFields card={card} settings={settings} />
     {settings.actions.length > 0 && <div className="sales-card-actions">
       {settings.actions.map(key => {
         if (key === 'call') return row.phone && !row.review && !archivedFamily(row) && <a key={key} href={'tel:' + row.phone.replace(/[^+\d]/g, '')} title="Call" aria-label="Call"><Phone size={15} /></a>
-        if (key === 'conversations') return <div key={key}>{quickButton('texts', 'Conversations', <MessageSquare size={15} />, card.unread)}</div>
+        if (key === 'conversations') return <div key={key}>{quickButton('texts', 'Conversations', <MessageSquare size={15} />)}</div>
         if (key === 'tags') return <div key={key}>{quickButton('tags', 'Tags', <Tags size={15} />, card.tags.length)}</div>
         if (key === 'notes') return <div key={key}>{quickButton('notes', 'Notes', <NotebookPen size={15} />, card.notes)}</div>
         if (key === 'tasks') return <div key={key}>{quickButton('tasks', 'Tasks', <ClipboardCheck size={15} />, row.nextAction ? 1 : 0)}</div>
@@ -76,7 +92,7 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
   onClose: () => void; onSave: SaveCard; onAction: OpenAction; onNavigate: (action: CardAction) => void;
 }) {
   const { row } = card
-  const canEdit = allowed(access, 'members.edit') && card.status !== 'archived'
+  const canEdit = allowed(access, 'members.edit')
   const mayManageTasks = canEdit && !recruitmentClosed(row) && !row.lostReason && !row.needsReply
   const [stage, setStage] = useState(card.stage)
   const [status, setStatus] = useState(card.status)
@@ -84,6 +100,7 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
   const [business, setBusiness] = useState(card.businessName)
   const [source, setSource] = useState(card.source)
   const [closeDate, setCloseDate] = useState(card.closeDate)
+  const [followUpFlag, setFollowUpFlag] = useState(card.followUpFlag ?? false)
   const [tags, setTags] = useState(card.tags.join(', '))
   const [reason, setReason] = useState(card.lostReason)
   const [busy, setBusy] = useState(false)
@@ -102,13 +119,14 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
   }
   function changeStage(next: string) {
     setStage(next)
-    setStatus(next.startsWith('lost_') ? 'lost' : status === 'lost' ? 'open' : status)
+    setStatus(next === 'lost' ? 'lost' : status === 'lost' ? 'open' : status)
   }
   function submit(event: FormEvent) {
     event.preventDefault()
     const stageChanged = card.movable && (stage !== card.stage || status !== card.status || reason !== card.lostReason)
     const patch = mode === 'tags' ? { tags: tags.split(',').map(tag => tag.trim()).filter(Boolean) }
-      : { title, businessName: business, source, closeDate, ...(stageChanged && { stage, status, lostReason: reason }) }
+      : { title, businessName: business, source, closeDate,
+          ...(followUpFlag !== (card.followUpFlag ?? false) && { followUp: followUpFlag }), ...(stageChanged && { stage, status, lostReason: reason }) }
     void save(patch)
   }
   return <Dialog title={mode === 'details' ? card.title : ({
@@ -152,17 +170,19 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
           <label>Stage<select className={input} value={stage} disabled={!card.movable} onChange={e => changeStage(e.target.value)}>
             {board.columns.filter(column => column.manual || column.id === card.stage).map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
           </select></label>
-          <label>Status<select className={input} value={status} disabled={!card.movable || stage.startsWith('lost_')}
+          <label>Status<select className={input} value={status} disabled={!card.movable || stage === 'lost'}
             onChange={e => {
-              if (e.target.value === 'lost') setStage(card.autoStage === 'lost_qualified' ? 'lost_qualified' : 'lost_no_sale')
+              if (e.target.value === 'lost') setStage('lost')
               setStatus(e.target.value as SalesCard['status'])
             }}>
-            {Object.entries(salesStatuses).filter(([key]) => key !== 'archived' || status === key)
-              .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            {Object.entries(salesStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select></label>
           <label>Business name<input className={input} value={business} maxLength={200} onChange={e => setBusiness(e.target.value)} /></label>
           <label>Source<input className={input} value={source} maxLength={160} onChange={e => setSource(e.target.value)} /></label>
           <label>Expected close date<input className={input} type="date" value={closeDate} onChange={e => setCloseDate(e.target.value)} /></label>
+          {card.movable && <label className="sales-follow-up"><input type="checkbox" checked={followUpFlag}
+            onChange={e => setFollowUpFlag(e.target.checked)} />Flag for follow-up</label>}
+          {card.startDate && <p>Start date · {pipelineDate(card.startDate)}</p>}
           {status === 'lost' && <label>Lost reason<input className={input} value={reason} maxLength={200} onChange={e => setReason(e.target.value)} /></label>}
         </fieldset>
         <div className="flex flex-wrap items-center gap-2">

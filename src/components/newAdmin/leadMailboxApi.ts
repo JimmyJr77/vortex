@@ -30,7 +30,7 @@ export type Message = {
 }
 export type Conversation = { thread: Thread; messages: Message[]; recipients: Recipient[] }
 export type Delivery = { threadId: number; messageId: number; status: Message['status'] }
-export type ThreadAction = { unread?: boolean; needsReply?: boolean; action?: 'link' | 'ignore' | 'create_lead'; target?: Target; firstName?: string; lastName?: string; adultConfirmed?: boolean }
+export type ThreadAction = { unread?: boolean; needsReply?: boolean; seenThrough?: string; action?: 'link' | 'ignore' | 'create_lead'; target?: Target; firstName?: string; lastName?: string; adultConfirmed?: boolean }
 export const targetRef = ({kind, id}: Target) => ({kind, id})
 export const labelKey = ({kind, id}: Target) => `${kind}:${id}`
 export const sameEmail = (a?: string | null, b?: string | null) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase()

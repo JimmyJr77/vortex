@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { MessageSquare, Send } from 'lucide-react'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { request, useRead } from './api'
@@ -19,12 +19,12 @@ interface TextThread {
   phone: string
   blocked: boolean
   items: TextMessage[]
-  unread: number
+  seenThrough?: {conversationId: string; messageAt: number} | null
   next: string | null
 }
 
-export default function LeadSalesTexts({ card, connected, mayText, openEmail, close }: {
-  card: SalesCard; connected: boolean; mayText: boolean; openEmail?: () => void; close: () => void;
+export default function LeadSalesTexts({ card, connected, mayText, openEmail, close, onChanged }: {
+  card: SalesCard; connected: boolean; mayText: boolean; openEmail?: () => void; close: () => void; onChanged: () => void;
 }) {
   const [revision, refresh] = useState(0)
   const [message, setMessage] = useState('')
@@ -35,13 +35,23 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const sendRequest = useRef<string | null>(null)
+  const markedSeen = useRef('')
   const inFlight = useRef(false)
   const path = cardPath(card) + '/texts'
   const thread = useRead<TextThread>(connected && mayText ? path : null, revision)
   const current = thread.data
+  const seenThrough = current?.seenThrough
   const before = cursor === undefined ? current?.next : cursor
   const texts = [...new Map([...(current?.items || []), ...older].map(item => [item.id, item])).values()]
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
+  useEffect(() => {
+    if (!seenThrough) return
+    const marker = seenThrough.conversationId + ':' + seenThrough.messageAt
+    if (markedSeen.current===marker) return
+    markedSeen.current=marker
+    void request(path,jsonBody('PATCH',seenThrough)).then(onChanged)
+      .catch(issue=>setError(issue instanceof Error ? issue.message : 'Unable to mark the text as seen.'))
+  }, [seenThrough,path,onChanged])
 
   async function loadOlder() {
     if (!before || loadingOlder) return
@@ -72,6 +82,7 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
       sendRequest.current = null
       setNotice(receipt.status === 'failed' ? 'KIN reported that the text failed.' : 'Text submitted to KIN.')
       refresh(value => value + 1)
+      if (receipt.status !== 'failed') onChanged()
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Unable to submit this text.') }
     finally { inFlight.current = false; setSending(false) }
   }
@@ -89,7 +100,6 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
           <MessageSquare size={18} aria-hidden="true" /><strong>{current.contactName}</strong>
           <span>{formatPhoneForDisplay(current.phone) || current.phone}</span>
-          {current.unread > 0 && <span>· {current.unread} unread in KIN</span>}
         </div>
         {before && <button type="button" className={button} disabled={loadingOlder} onClick={() => void loadOlder()}>Load older texts</button>}
         {texts.length > 0 ? <ol className="sales-text-history">

@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
 import {buildLeadPipeline,inView,pipelineAnalytics} from '../leadPipelineModel.js'
 import {familyTrendEvents} from '../leadConversionTrend.js'
+import {projectSalesCard,salesPreferences} from '../leadSalesBoard.js'
 
 const email='parent@example.org'
 const inquiry={id:1,first_name:'Staff',last_name:'Example',email,created_at:'2026-01-01T12:00:00Z',source:'Web'}
 const member={id:11,name:'Staff Example',families:[1],is_active:true,login:true,email,phone:'5555555555',dob:null}
+const qualifiedLead={members:[{...member,login:false}],leads:[{...inquiry,lead_status:'qualified'}]}
 const current={id:41,family_id:1,member_id:13,kind:'enrolled',status:'confirmed',start:'2026-03-02',created_at:'2026-02-26T16:00:00Z'}
 const old={...current,id:42,historical:true,status:'historical',start:'2013-12-04',cancel_on:'2014-01-01'}
 const trial={id:51,member_id:12,email,trial:true,status:'confirmed',day:'2026-02-01',created_at:'2026-01-24T16:00:00Z'}
@@ -22,6 +25,80 @@ function row(extra){
   assert.equal(entries.length,1)
   return entries[0].row
 }
+
+test('the sales pipeline combines stages and shows the actual start date for new students',()=>{
+  const project=extra=>{
+    const {entries:[entry],data}=model(extra)
+    return projectSalesCard(entry,null,data.today)
+  }
+  assert.equal(project(qualifiedLead).stage,'new')
+  assert.equal(project({bookings:[{...trial,status:'attended'}]}).stage,'pending')
+  for(const lead_status of ['new','qualified']){
+    const card=project({actions:[lost],leads:[{...inquiry,lead_status}]})
+    assert.equal(card.stage,'lost')
+    assert.equal(card.status,'lost')
+    assert.equal(card.lostReason,'Price')
+  }
+  const future=project({enrollments:[old,{...current,start:'2026-03-29'},{
+    ...current,id:43,start:'2026-03-23',
+  }]})
+  assert.equal(future.stage,'student')
+  assert.equal(future.status,'won')
+  assert.equal(future.startDate,'2026-03-23')
+  const returned=project({enrollments:[old,current]})
+  assert.equal(returned.stage,'student')
+  assert.equal(returned.startDate,current.start)
+  assert.equal(project({enrollments:[{...current,status:'paused',pause_on:'2026-03-12'}]}),null)
+  assert.equal(project({families:[{id:1,name:'Family',payer_id:11,archived:true}],enrollments:[current]}),null)
+})
+
+test('saved sales placements and settings survive the stage changes',()=>{
+  const {entries:[entry],data}=model(qualifiedLead)
+  const basis=createHash('sha256').update(JSON.stringify([
+    'hot',entry.firstInterest.created_at,null,null,entry.coverage.lastConfirmedAt,entry.row.lostReason,
+  ])).digest('hex').slice(0,32)
+  for(const [stage,status,expected] of [
+    ['hot','open','new'],['follow_up','open','new'],['showed','open','pending'],
+    ['lost_no_sale','lost','lost'],['lost_qualified','lost','lost'],
+  ]){
+    const details={stage,status,basis,lostReason:'Price'}
+    const card=projectSalesCard(entry,{details},data.today)
+    assert.equal(card.stage,expected)
+    assert.equal(card.status,status)
+    assert.ok(card.manual)
+    assert.equal(card.followUp,stage==='follow_up')
+    if(status==='lost')assert.equal(card.lostReason,'Price')
+  }
+  const stale=projectSalesCard(entry,{details:{stage:'showed',status:'open',basis:'stale'}},data.today)
+  assert.equal(stale.stage,'new')
+  assert.equal(stale.manual,false)
+  assert.deepEqual(salesPreferences().hiddenStages,[])
+  const settings=salesPreferences({
+    stageOrder:['lost_qualified','hot','lost_no_sale','follow_up','archived'],
+    collapsed:['lost_no_sale','future','showed'],hiddenStages:['hot','follow_up','paused','student'],
+  })
+  assert.deepEqual(settings.stageOrder.slice(0,2),['lost','new'])
+  assert.equal(settings.stageOrder.length,10)
+  assert.deepEqual(settings.collapsed,['lost','pending'])
+  assert.deepEqual(settings.hiddenStages,['student'])
+})
+
+test('a follow-up flag stays with the card and only unanswered incoming mail sets the reply indicator',()=>{
+  const project=extra=>{
+    const {entries:[entry],data}=model(extra)
+    return projectSalesCard(entry,null,data.today)
+  }
+  const incoming={id:22,thread_id:10,family_id:1,direction:'incoming',occurred_at:'2026-02-04T10:00:00Z',needs_reply:true,unread:true}
+  const unanswered={mail:[incoming],leads:[{...inquiry,follow_up:true}]}
+  assert.equal(project(unanswered).emailReply,'unread')
+  assert.equal(project(unanswered).followUp,true)
+  assert.equal(project({mail:[{...incoming,unread:false}]}).emailReply,'seen')
+  assert.equal(project({mail:[{...incoming,needs_reply:false}]}).emailReply,null)
+  assert.equal(project({mail:[{...incoming,direction:'outgoing'}]}).emailReply,null)
+  const schedule=action(7,'schedule','2026-02-04',{next_action:'Call tomorrow',due_on:'2026-02-05'})
+  assert.equal(project({mail:[incoming],actions:[schedule]}).followUp,true)
+  assert.equal(project({actions:[schedule,action(8,'complete','2026-02-05')]}).followUp,false)
+})
 
 test('one family across siblings, multiple guardians, repeat inquiries and aggregate conversion reporting',()=>{
   const members=[...model().data.members,{...member,id:14,name:'Another Example',email:'another@example.org',guardian:true}]

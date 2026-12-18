@@ -1,38 +1,46 @@
 export const salesStages = [
-  ['new', 'New Leads'], ['hot', 'Hot Leads'], ['follow_up', 'Follow-Up'],
+  ['new', 'New Leads'],
   ['booked', 'Appointment Booked'], ['needs_update', 'Needs Update'],
-  ['missed', 'No Showed/Cancelled'], ['showed', 'Appointment Showed'],
+  ['missed', 'No Showed/Cancelled'],
   ['pending', 'Pending Sign-Up'], ['student', 'New Student'],
-  ['nurture', 'Cold Lead | Lead Nurturing'], ['lost_qualified', 'Lost | Qualified'], ['lost_no_sale', 'Lost | No Sale'],
-  ['waitlisted', 'Waitlisted'], ['future', 'Confirmed Future Start'], ['paused', 'Paused'],
-  ['reactivated', 'Reactivated'], ['former', 'Former Families'], ['archived', 'Archived'],
-].map(([id, label]) => ({ id, label, manual: !['student', 'future', 'paused', 'reactivated', 'archived'].includes(id) }))
+  ['nurture', 'Cold Lead | Lead Nurturing'], ['lost', 'Lost'],
+  ['waitlisted', 'Waitlisted'], ['former', 'Former Families'],
+].map(([id, label]) => ({ id, label, manual: id !== 'student' }))
+
+const replacedStages = new Map([
+  ['showed', 'pending'], ['lost_qualified', 'lost'], ['lost_no_sale', 'lost'],
+])
+export const normalizeSalesStage = id => replacedStages.get(id) ?? id
 
 const lifecycleStages = {
-  'New': 'new', 'Contact attempted': 'follow_up', 'Connected': 'follow_up', 'Qualified': 'hot',
-  'Trial offered': 'follow_up', 'Trial scheduled': 'booked', 'Attendance pending': 'needs_update',
-  'Trial no-show': 'missed', 'Trial cancelled': 'missed', 'Trial attended': 'showed',
+  'New': 'new', 'Contact attempted': 'new', 'Connected': 'new', 'Qualified': 'new',
+  'Trial offered': 'new', 'Trial scheduled': 'booked', 'Attendance pending': 'needs_update',
+  'Trial no-show': 'missed', 'Trial cancelled': 'missed', 'Trial attended': 'pending',
   'Enrollment pending': 'pending', 'Signup assistance': 'pending', 'Waitlisted': 'waitlisted',
-  'Confirmed future start': 'future', 'Enrolled': 'student', 'Reactivated': 'reactivated',
-  'Paused': 'paused', 'Former family': 'former', 'Returning interest': 'hot', 'Archived': 'archived',
+  'Confirmed future start': 'student', 'Enrolled': 'student', 'Reactivated': 'student',
+  'Former family': 'former', 'Returning interest': 'former',
 }
 
 export const salesStatuses = ['open', 'won', 'lost', 'abandoned']
 export function statusForStage(stage) {
-  if (['student', 'reactivated', 'future'].includes(stage)) return 'won'
-  if (stage.startsWith('lost_')) return 'lost'
-  if (stage === 'archived') return 'archived'
+  if (stage === 'student') return 'won'
+  if (stage === 'lost') return 'lost'
   return 'open'
 }
 
-export function automaticSalesStage({ row, group, trial }) {
-  if (row.stage === 'Archived' || row.segment === 'archived' || row.flags.includes('Archived account')) return 'archived'
-  if (row.lostReason) {
-    const qualified = trial?.status === 'attended' ||
-      group.leads.some(lead => lead.lead_status === 'qualified') ||
-      group.actions.some(action => action.action === 'stage' && ['Qualified', 'Enrollment pending'].includes(action.stage))
-    return qualified ? 'lost_qualified' : 'lost_no_sale'
-  }
-  if (row.review && !['converted', 'former'].includes(row.segment)) return 'needs_update'
+export function automaticSalesStage({ row }) {
+  if (['Archived', 'Paused'].includes(row.stage) || row.segment === 'archived' || row.flags.includes('Archived account')) return null
+  if (row.lostReason) return 'lost'
+  if (row.review && row.stage !== 'Trial attended' && !['converted', 'former'].includes(row.segment)) return 'needs_update'
   return lifecycleStages[row.stage] || 'needs_update'
+}
+
+// Existing manual placements are keyed to the automatic stage that was in use
+// when they were saved. Match its old ID only for the equivalent lifecycle state.
+export function legacySalesBasisStages(row, stage) {
+  if (['new', 'former'].includes(stage) && ['Qualified', 'Returning interest'].includes(row.stage)) return ['hot']
+  if (stage === 'new' && ['Contact attempted', 'Connected', 'Trial offered'].includes(row.stage)) return ['follow_up']
+  if (stage === 'pending' && row.stage === 'Trial attended') return ['showed']
+  if (stage === 'lost') return ['lost_qualified', 'lost_no_sale']
+  return []
 }

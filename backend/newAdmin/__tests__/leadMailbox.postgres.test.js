@@ -17,7 +17,7 @@ const actor={facilityId:1,userId:4,canTriage:true}
 const options={configured:true,sendingEnabled:true,address:'team@example.test',label:'Label_123'}
 const contact='guardian@example.test'
 function inbound(threadId,from,id=threadId) {
-  return {threadId,id,internalDate:String(Date.now()-60000),labelIds:[options.label],payload:{
+  return {threadId,id,internalDate:String(Date.now()-60000),labelIds:[options.label,'UNREAD'],payload:{
     headers:[{name:'From',value:from},{name:'To',value:options.address},{name:'Subject',value:'Class opening'},
       {name:'Message-ID',value:`<${id}@example.test>`}],
     parts:[{mimeType:'text/plain',body:{data:Buffer.from('Tell me more').toString('base64url')}},
@@ -78,6 +78,17 @@ test('team mailbox sync, review, family scope, replay safety, recipient checks a
   const inbox=page.rows.find(item=>item.contactEmail===contact)
   assert.ok(inbox.needsReply)
   const thread=await readConversation(db,actor,inbox.id)
+  assert.equal(thread.thread.unread,true)
+  const priorMessage=new Date(new Date(inbox.updatedAt).getTime()-1).toISOString()
+  assert.equal((await updateConversation(db,actor,inbox.id,{unread:false,seenThrough:priorMessage})).thread.unread,true)
+  const viewed=await updateConversation(db,actor,inbox.id,{unread:false,seenThrough:new Date(inbox.updatedAt).toISOString()})
+  assert.equal(viewed.thread.unread,false)
+  assert.equal(viewed.thread.needsReply,true)
+  await updateConversation(db,actor,inbox.id,{unread:true})
+  saved.a.labelIds=[options.label]
+  history=[{labelsRemoved:[{message:{id:'a',threadId:'a'},labelIds:['UNREAD']}]}]
+  assert.equal((await syncLeadMailbox(db,1,setup)).imported,0)
+  assert.equal((await readConversation(db,actor,inbox.id)).thread.unread,false)
   assert.equal(thread.messages[0].attachments[0].name,'Question.txt')
   assert.equal(thread.recipients[0].preference,'unknown')
   assert.ok(thread.recipients[0].eligible)

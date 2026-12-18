@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 import { getPhoneDigits } from '../phoneNumbers.js'
 import { handler, id, inputError, pagination } from './common.js'
+import { first } from './leadCoverage.js'
 import { buildLeadPipeline, reasons, stages } from './leadPipelineModel.js'
 import { readLeadSources } from './leadPipelineSource.js'
-import { automaticSalesStage, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
-import { kinConnection, loadKinTextThread, sendKinText } from './leadSalesSms.js'
+import { automaticSalesStage, legacySalesBasisStages, normalizeSalesStage, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
+import { kinConnection, listKinTextReplies, loadKinTextThread, markKinTextSeen, sendKinText } from './leadSalesSms.js'
 
 const base = '/api/admin/new-admin/sales-pipeline'
 const stageIds = salesStages.map(stage => stage.id)
@@ -25,15 +26,19 @@ function choices(values, options, fallback) {
   return Array.isArray(values) ? [...new Set(values.filter(value => options.includes(value)))] : fallback
 }
 
+function stageChoices(values) {
+  return choices(Array.isArray(values) ? values.map(normalizeSalesStage) : values, stageIds, [])
+}
+
 export function salesPreferences(value = {}) {
-  const order = choices(value.stageOrder, stageIds, [])
   return {
     layout: choice(value.layout, layouts, 'default'),
     fields: choices(value.fields, boardFields, defaultFields).slice(0, 7),
     actions: choices(value.actions, boardActions, boardActions),
     color: choice(value.color, colorModes, 'none'),
-    stageOrder: [...new Set([...order, ...stageIds])],
-    collapsed: choices(value.collapsed, stageIds, []),
+    stageOrder: [...new Set([...stageChoices(value.stageOrder), ...stageIds])],
+    collapsed: stageChoices(value.collapsed),
+    hiddenStages: stageChoices(value.hiddenStages),
     sort: choice(value.sort, sortOptions, 'created_desc'),
     display: choice(value.display, ['board', 'list'], 'board'),
   }
@@ -51,36 +56,47 @@ async function loadBoard(db, facilityId) {
   return buildLeadPipeline(await readLeadSources(db, facilityId))
 }
 
-function projectCard(entry, saved) {
+export function projectSalesCard(entry, saved, today) {
   const { row, group, trial, firstInterest, closed, coverage } = entry
   const autoStage = automaticSalesStage(entry)
-  const movable = !closed && autoStage !== 'archived'
+  if (!autoStage) return null
   const createdAt = firstInterest?.created_at || group.family?.created_at || group.members[0]?.created_at
     || group.enrollments[0]?.created_at || row.firstContactOn
-  const basis = digest([autoStage, firstInterest?.created_at, trial?.id, trial?.status, coverage.lastConfirmedAt, row.lostReason])
+  const stageBasis = stage => digest([stage, firstInterest?.created_at, trial?.id, trial?.status, coverage.lastConfirmedAt, row.lostReason])
+  const basis = stageBasis(autoStage)
   const details = saved?.details || {}
-  const manual = movable && details.basis === basis
-  const boardStage = manual && details.stage ? details.stage : autoStage
-  const boardStatus = manual && details.status ? details.status : statusForStage(boardStage)
+  let savedStage = normalizeSalesStage(details.stage)
+  if (details.stage === 'hot') savedStage = 'new'
+  if (details.stage === 'follow_up') savedStage = autoStage === 'lost' ? 'new' : autoStage
+  const manual = !closed && salesStages.some(stage => stage.id === savedStage && stage.manual) &&
+    (details.basis === basis || legacySalesBasisStages(row, autoStage).some(stage => details.basis === stageBasis(stage)))
+  const boardStage = manual ? savedStage : autoStage
+  const boardStatus = manual && boardStage !== 'lost' ? details.status || 'open' : statusForStage(boardStage)
+  let startDate = null
+  if (boardStage === 'student') {
+    startDate = coverage.current
+      ? coverage.intervals.find(interval => !interval.end || interval.end > today)?.start ?? null
+      : first(coverage.history.filter(enrollment => enrollment.start > today).map(enrollment => enrollment.start))
+  }
+  const followUpFlag = details.followUp ?? (details.stage === 'follow_up')
+  const followUp = !closed && (followUpFlag || entry.scheduledFollowUp || row.flags.includes('Follow-up requested'))
+  const awaitingReply = group.mail.filter(item => item.direction === 'incoming' && item.needs_reply)
+  const emailReply = awaitingReply.some(item => item.unread) ? 'unread' : awaitingReply.length ? 'seen' : null
   const nextAppointment = group.bookings.filter(booking => booking.trial && booking.status === 'confirmed'
-    && booking.day >= entry.today && (booking.id !== trial?.id || row.stage !== 'Trial no-show'))
+    && booking.day >= today && (booking.id !== trial?.id || row.stage !== 'Trial no-show'))
     .sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id)[0]
   return {
     row, title: details.title || row.name, businessName: details.businessName || '',
-    source: details.source || row.source, tags: details.tags || [], closeDate: details.closeDate || '',
+    source: details.source || row.source, tags: details.tags || [], closeDate: details.closeDate || '', startDate,
     primaryContact: group.members.find(member => member.id === row.memberId)?.name || displayName(group.leads[0])
       || displayName(group.bookings[0]) || row.name,
-    stage: boardStage, autoStage, status: boardStatus, movable, manual: Boolean(manual && details.stage),
+    stage: boardStage, autoStage, status: boardStatus, movable: !closed, manual,
     lostReason: boardStatus === 'lost' ? details.lostReason || row.lostReason || '' : '',
     notes: group.actions.filter(action => action.action === 'note').length,
-    unread: new Set(group.mail.filter(item => item.needs_reply).map(item => item.thread_id)).size,
+    followUp, followUpFlag, emailReply,
     appointment: nextAppointment ? { id: nextAppointment.id, day: nextAppointment.day, program: nextAppointment.program, time: null } : null,
     createdAt, basis, version: digest([row.version, saved?.updated_at]),
   }
-}
-
-function project(snapshot, entry, saved) {
-  return projectCard({ ...entry, today: snapshot.data.today }, saved)
 }
 
 function resolveCard(snapshot, key) {
@@ -155,10 +171,10 @@ async function listBoard(db, access, query) {
   const facilityId = access.facilityId
   const [snapshot, settings] = await Promise.all([loadBoard(db, facilityId), preferences(db, access)])
   const saved = await placements(db, facilityId, snapshot)
-  const all = snapshot.entries.map(entry => project(snapshot, entry, saved.get(entry.row.key)))
+  const all = snapshot.entries.map(entry => projectSalesCard(entry, saved.get(entry.row.key), snapshot.data.today)).filter(Boolean)
   const search = String(query.search || '').trim().toLowerCase().slice(0, 200).split(/\s+/).filter(Boolean)
   const owner = query.owner === 'me' ? actor(access) : query.owner === 'unassigned' ? null : query.owner ? id(query.owner) : undefined
-  const status = choice(query.status, [...salesStatuses, 'all', 'archived'], 'open')
+  const status = choice(query.status, [...salesStatuses, 'all'], 'open')
   const sort = choice(query.sort, sortOptions, settings.sort)
   const filtered = all.filter(card => {
     const { row } = card
@@ -203,11 +219,16 @@ async function updateCard(pool, access, key, body) {
     const snapshot = await loadBoard(db, facilityId)
     const entry = resolveCard(snapshot, key)
     const saved = (await placements(db, facilityId, snapshot)).get(key)
-    const card = project(snapshot, entry, saved)
+    const card = projectSalesCard(entry, saved, snapshot.data.today)
+    if (!card) throw inputError('This record is outside the sales pipeline.', 409)
     if (body.version !== card.version) throw inputError('This card changed. Refresh the board before saving.', 409)
-    if (card.status === 'archived') throw inputError('Restore the archived record first.', 409)
 
     const details = { ...saved?.details }
+    if (details.stage === 'follow_up' && !Object.hasOwn(details, 'followUp')) details.followUp = true
+    if (Object.hasOwn(body, 'followUp')) {
+      if (typeof body.followUp !== 'boolean' || !card.movable) throw inputError('Choose a valid follow-up flag.')
+      details.followUp = body.followUp
+    }
     if (Object.hasOwn(body, 'stage')) {
       if (!card.movable) throw inputError('This stage is set by the family’s enrollment.', 409)
       if (body.stage === '') {
@@ -215,8 +236,8 @@ async function updateCard(pool, access, key, body) {
       } else {
         if (!salesStages.some(stage => stage.id === body.stage && stage.manual)) throw inputError('Choose a board stage.')
         if (!salesStatuses.includes(body.status)) throw inputError('Choose an opportunity status.')
-        if (body.status === 'lost' && !body.stage.startsWith('lost_')) throw inputError('Choose one of the Lost stages.')
-        if (body.stage.startsWith('lost_') && body.status !== 'lost') throw inputError('Use Lost status for this stage.')
+        if (body.status === 'lost' && body.stage !== 'lost') throw inputError('Choose the Lost stage.')
+        if (body.stage === 'lost' && body.status !== 'lost') throw inputError('Use Lost status for this stage.')
         details.stage = body.stage
         details.status = body.status
         details.basis = card.basis
@@ -241,7 +262,7 @@ async function updateCard(pool, access, key, body) {
       SET details=EXCLUDED.details, updated_at=clock_timestamp(), updated_by=EXCLUDED.updated_by
       RETURNING details,updated_at`, [facilityId, key, JSON.stringify(details), actor(access)])
     await db.query('COMMIT')
-    return project(snapshot, entry, record)
+    return projectSalesCard(entry, record, snapshot.data.today)
   } catch (error) {
     await db.query('ROLLBACK')
     throw error
@@ -260,6 +281,38 @@ async function textTarget(db, facilityId, key) {
   return { ...row, phone: '+1' + phone }
 }
 
+async function listTextReplies(db, facilityId) {
+  if (!kinConnection(facilityId)) return {}
+  const [snapshot, replies, {rows: seen}] = await Promise.all([
+    loadBoard(db,facilityId), listKinTextReplies(facilityId),
+    db.query('SELECT subject_key,conversation_id,message_at_ms FROM lead_sales_text_seen WHERE facility_id=$1',[facilityId]),
+  ])
+  const byPhone = new Map()
+  for (const {row} of snapshot.entries) {
+    const phone = getPhoneDigits(row.phone)
+    if (phone) byPhone.set(phone,byPhone.has(phone) ? null : row)
+  }
+  const contactIds = new Map()
+  for (const reply of replies) {
+    if (!contactIds.has(reply.phone)) contactIds.set(reply.phone,new Set())
+    contactIds.get(reply.phone).add(reply.contactId)
+  }
+  const seenByConversation = new Map()
+  for (const record of seen) {
+    const key = (snapshot.sourceKeys.get(record.subject_key) || record.subject_key) + ':' + record.conversation_id
+    seenByConversation.set(key,Math.max(seenByConversation.get(key) || 0,Number(record.message_at_ms)))
+  }
+  const result = {}
+  for (const reply of replies) {
+    const row = byPhone.get(reply.phone)
+    if (!row || row.review || contactIds.get(reply.phone).size!==1 || !automaticSalesStage({row})) continue
+    const seenAt = seenByConversation.get(row.key + ':' + reply.conversationId) ?? 0
+    const read = !reply.unread || seenAt >= reply.messageAt
+    if (result[row.key]!=='unread') result[row.key] = read ? 'seen' : 'unread'
+  }
+  return result
+}
+
 export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
   app.use(base, allow('members.view'), (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() })
   app.get(base, handler(req => listBoard(pool, req.canonicalAccess, req.query)))
@@ -273,9 +326,16 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
   }))
   app.patch(base + '/cards/:key', allow('members.edit'), handler(req =>
     updateCard(pool, req.canonicalAccess, req.params.key, req.body || {})))
+  app.get(base + '/text-replies', allow(['members.edit', 'marketing.manage']), handler(req =>
+    listTextReplies(pool, req.canonicalAccess.facilityId)))
   app.get(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const facilityId = req.canonicalAccess.facilityId
     return loadKinTextThread(facilityId, await textTarget(pool, facilityId, req.params.key), req.query.before)
+  }))
+  app.patch(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
+    const facilityId = req.canonicalAccess.facilityId
+    const target = await textTarget(pool, facilityId, req.params.key)
+    return markKinTextSeen(pool, facilityId, target.key, req.body || {})
   }))
   app.post(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const access = req.canonicalAccess

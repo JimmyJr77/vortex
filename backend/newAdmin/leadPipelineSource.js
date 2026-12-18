@@ -93,7 +93,7 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
   if (schema.journal) sets.actions = `SELECT id,subject_key,action,actor_name,occurred_on::text,created_at,owner_id,
     next_action,due_on::text,stage,reason,link_family_id,booking_id FROM lead_pipeline_event WHERE facility_id=$1 ORDER BY id`
   if (schema.mail && includeMail) sets.mail = `SELECT m.id,t.id AS thread_id,t.family_id,t.registration_id,t.member_id,
-    m.direction,m.occurred_at,m.actor_name,t.needs_reply FROM lead_mail_thread t
+    m.direction,m.occurred_at,m.actor_name,t.needs_reply,t.unread FROM lead_mail_thread t
     JOIN lead_mail_message m ON m.thread_id=t.id AND m.facility_id=t.facility_id
     WHERE t.facility_id=$1 AND t.review_status='linked' AND m.status IN ('sent','received')`
   if (financial) sets.revenue = `SELECT family_id,sum(cents) AS cents FROM (

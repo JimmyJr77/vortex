@@ -51,19 +51,22 @@ function read<T>(path: string, revision: number) {
   } }
 }
 
-export function useRead<T>(path: string | null, revision = 0) {
+export function useRead<T>(path: string | null, revision = 0, retainData = false) {
   const [state, setState] = useState<{ path: string | null; data: T | null; error: string | null; loading: boolean }>({ path: null, data: null, error: null, loading: false })
   useEffect(() => {
     if (!path) return
     let active = true
-    setState({ path, data: null, error: null, loading: true })
+    setState(previous => ({ path, data: retainData && previous.path===path ? previous.data : null, error: null, loading: true }))
     const pending = read<T>(path, revision)
     void pending.task.then(
       data => { if (active) setState({ path, data, error: null, loading: false }) },
-      error => { if (active) setState({ path, data: null, error: error instanceof Error ? error.message : 'Unable to load data.', loading: false }) },
+      error => { if (active) setState(previous => ({
+        path, data: retainData && previous.path===path ? previous.data : null,
+        error: error instanceof Error ? error.message : 'Unable to load data.', loading: false,
+      })) },
     )
     return () => { active = false; pending.release() }
-  }, [path, revision])
+  }, [path, revision, retainData])
   return state.path === path ? state : { path, data: null, error: null, loading: Boolean(path) }
 }
 
