@@ -170,6 +170,7 @@ test('release deploy includes application content migrations without broadening 
     '900_lead_mail_oauth.sql',
     '901_lead_sales_board.sql',
     '902_lead_sales_text_seen.sql',
+    '903_lead_kin_sync.sql',
     '840_staff_legal_signatures.sql',
   ])
   assert.deepEqual(DEPLOY_RELEASE_MIGRATION_FILES, [
