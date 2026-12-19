@@ -101,7 +101,7 @@ function noteBody(message) {
   return '<p>' + formatted.slice(0, 64850) + '<br>[Read the full message in the team mailbox.]</p>'
 }
 
-async function mirrorEmail(db, facilityId, connection, team, request) {
+async function mirrorEmail(db, facilityId, connection, team, noteUserId, request) {
   if (!validAddress(team)) return 0
   const { rows } = await db.query(`SELECT m.id,m.direction,m.occurred_at,m.from_email,m.to_email,m.subject,m.body,
       k.contact_id, t.contact_email FROM lead_kin_contact k
@@ -135,11 +135,11 @@ async function mirrorEmail(db, facilityId, connection, team, request) {
     if (!reserved.rowCount) continue
     try {
       const params = new URLSearchParams({ locationId: connection.locationId })
-      const { note } = await request(connection, '/notes?' + params, {
-        title: message.direction === 'incoming' ? 'Vortex email received' : 'Vortex email sent',
+      const { note } = await request(connection, '/notes/?' + params, {
+        userId: noteUserId,
         body: noteBody(message),
         relations: [{ objectKey: 'contact', recordId: contact.id }],
-      }, { version: '2023-02-21' })
+      }, { version: 'v3' })
       if (!validKinId(note?.id)) throw new Error('Missing KIN note ID.')
       await db.query(`UPDATE lead_kin_mail_note SET provider_note_id=$3 WHERE facility_id=$1 AND message_id=$2`,
         [facilityId, message.id, note.id])
@@ -150,7 +150,8 @@ async function mirrorEmail(db, facilityId, connection, team, request) {
           [facilityId, message.id])
         throw error
       }
-      console.warn('[lead-kin] KIN email note not confirmed, check the contact before trying again')
+      const providerStatus = error.providerStatus ?? 'unconfirmed'
+      console.warn('[lead-kin] KIN email note not confirmed, check the contact before trying again', { providerStatus })
       break
     }
   }
@@ -178,7 +179,13 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
       results[action]++
     }
     if (env.LEAD_KIN_MIRROR_EMAIL === 'true') {
-      results.notes = await mirrorEmail(db, facilityId, connection, addressKey(env.LEAD_MAIL_ADDRESS || 'team@vortexathletics.com'), request)
+      const noteUserId = env.LEAD_KIN_NOTE_USER_ID?.trim()
+      if (validKinId(noteUserId)) {
+        const team = addressKey(env.LEAD_MAIL_ADDRESS || 'team@vortexathletics.com')
+        results.notes = await mirrorEmail(db, facilityId, connection, team, noteUserId, request)
+      } else {
+        console.warn('[lead-kin] Set LEAD_KIN_NOTE_USER_ID to an existing KIN user in this location to copy email notes')
+      }
     }
     return results
   } finally {

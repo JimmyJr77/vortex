@@ -46,3 +46,8 @@ After verifying the sender and audience, enable staff-reviewed sends. On the con
 - Unsupported or oversized attachments stay in Gmail with a notice in the portal. Supported file types are PDF, JPEG, PNG and UTF-8 plain text. The limit is three files totaling 4 MiB per message, including approved template files. The server checks signatures and names and forces download. File checks do not constitute an antivirus scan. Multi-recipient messages, drafts, trash and spam stay outside the portal.
 - A sent status means the mail provider accepted the request. Review ambiguous results in Gmail Sent before sending a new message. Retry the same reviewed request using its original request ID. A new ID creates a separate send attempt.
 - Disable sending immediately with `LEAD_MAIL_SEND_ENABLED=false`. Disable periodic sync separately. For a portal connection use **Disconnect Gmail** to remove the encrypted credential, cancel pending authorizations and request Google revocation. If revocation fails, remove app access in the [team Google account](https://myaccount.google.com/connections). For an environment-managed connection revoke the Google grant and remove the refresh token in Render. Existing records and consent history remain available.
+
+
+## Copy team email to matched KIN contacts
+
+Set `LEAD_KIN_MIRROR_EMAIL=true` and `LEAD_KIN_NOTE_USER_ID` to an existing KIN user in the configured location. KIN attributes automated notes to this user. The private integration needs `notes.write`, `contacts.readonly`, and `opportunities.readonly`. The email copy is attached only after the Vortex inquiry and the existing KIN contact match the same address. Lead records flow from KIN to Vortex.
