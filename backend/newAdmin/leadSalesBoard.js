@@ -8,6 +8,8 @@ import { readLeadSources } from './leadPipelineSource.js'
 import { automaticSalesStage, legacySalesBasisStages, normalizeSalesStage, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
 import { kinConnection, listKinTextReplies, loadKinTextThread, markKinTextSeen, sendKinText } from './leadSalesSms.js'
 
+import { startKinLeadSync } from './leadKinSync.js'
+
 const base = '/api/admin/new-admin/sales-pipeline'
 const stageIds = salesStages.map(stage => stage.id)
 const boardFields = ['smartTags', 'owner', 'business', 'source', 'lostReason', 'contact', 'email', 'phone', 'children', 'closeDate']
@@ -94,6 +96,8 @@ export function projectSalesCard(entry, saved, today) {
     lostReason: boardStatus === 'lost' ? details.lostReason || row.lostReason || '' : '',
     notes: group.actions.filter(action => action.action === 'note').length,
     followUp, followUpFlag, emailReply,
+    kinOrigin: group.leads.some(lead => lead.kin_imported) ? 'imported'
+      : group.leads.some(lead => lead.kin_linked) ? 'linked' : null,
     appointment: nextAppointment ? { id: nextAppointment.id, day: nextAppointment.day, program: nextAppointment.program, time: null } : null,
     createdAt, basis, version: digest([row.version, saved?.updated_at]),
   }
@@ -314,6 +318,7 @@ async function listTextReplies(db, facilityId) {
 }
 
 export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
+  startKinLeadSync(pool)
   app.use(base, allow('members.view'), (_req, res, next) => { res.set('Cache-Control', 'private, no-store'); next() })
   app.get(base, handler(req => listBoard(pool, req.canonicalAccess, req.query)))
   app.put(base + '/settings', handler(async req => {

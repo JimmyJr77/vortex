@@ -4,6 +4,7 @@ import { inputError } from './common.js'
 
 const origin = 'https://services.leadconnectorhq.com'
 const providerId = /^[a-zA-Z0-9_-]{1,120}$/
+export const validKinId = value => typeof value === 'string' && providerId.test(value)
 const requestIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
 const smsTypes = ['TYPE_SMS', 'TYPE_SMS_REVIEW_REQUEST', 'TYPE_SMS_NO_SHOW_REQUEST', 'TYPE_CAMPAIGN_SMS']
 
@@ -15,11 +16,11 @@ export function kinConnection(facilityId, env = process.env) {
   return { token, locationId }
 }
 
-async function kinRequest(connection, path, body) {
+export async function kinRequest(connection, path, body, { version = 'v3' } = {}) {
   const response = await fetch(origin + path, {
     method: body ? 'POST' : 'GET',
     headers: {
-      Authorization: 'Bearer ' + connection.token, Version: 'v3', Accept: 'application/json',
+      Authorization: 'Bearer ' + connection.token, Version: version, Accept: 'application/json',
       ...(body && { 'Content-Type': 'application/json' }),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -30,7 +31,7 @@ async function kinRequest(connection, path, body) {
     const message = [401, 403].includes(response.status)
       ? 'KIN did not authorize this request. Check the location and Private Integration scopes.'
       : 'KIN did not confirm this request. Check the KIN conversation before trying a send again.'
-    throw inputError(message, 424)
+    throw Object.assign(inputError(message, 424), { providerStatus: response.status })
   }
   return response.json().catch(() => { throw inputError('KIN returned an unreadable response.', 424) })
 }

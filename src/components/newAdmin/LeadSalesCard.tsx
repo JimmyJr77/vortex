@@ -10,6 +10,11 @@ import { salesFields, salesStatuses, type ReplyState, type SalesBoard, type Sale
 export type CardAction = 'details' | 'texts' | 'tags' | 'notes' | 'tasks' | 'appointment'
 export type OpenCard = (card: SalesCard, action: CardAction) => void
 
+export function KinOrigin({ origin }: { origin: SalesCard['kinOrigin'] }) {
+  if (!origin) return null
+  return <span className="sales-kin-source">{origin === 'imported' ? 'From KIN' : 'Linked to KIN'}</span>
+}
+
 export function SalesIndicators({ card, textReply }: { card: SalesCard; textReply?: ReplyState }) {
   const unread = card.emailReply==='unread' || textReply==='unread'
   const reply = unread ? 'Unread message awaiting reply' : 'Seen message awaiting reply'
@@ -66,6 +71,7 @@ export function LeadCard({ card, settings, open, draggable, disabled, startDrag,
       <div className="sales-card-heading">
         <button type="button" className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
         <SalesIndicators card={card} textReply={textReply} />
+        <KinOrigin origin={card.kinOrigin} />
       </div>
       {draggable && <GripVertical size={17} className="sales-card-grip" aria-hidden="true" />}
     </header>
