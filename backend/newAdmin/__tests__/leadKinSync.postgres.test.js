@@ -32,7 +32,7 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       const env = {
         LEAD_KIN_FACILITY_ID: String(facilityId), LEAD_KIN_LOCATION_ID: locationId,
         LEAD_KIN_PIPELINE_ID: pipelineId, LEAD_KIN_PRIVATE_TOKEN: 'fixture',
-        LEAD_KIN_MIRROR_EMAIL: 'true', LEAD_MAIL_ADDRESS: 'team@example.test',
+        LEAD_KIN_MIRROR_EMAIL: 'true', LEAD_KIN_NOTE_USER_ID: 'fixture-author', LEAD_MAIL_ADDRESS: 'team@example.test',
       }
       const contacts = Object.fromEntries(['new', 'existing', 'ambiguous'].map(name => [name, {
         id: name, locationId, firstName: 'Fixture', lastName: name, email: name + '-' + unique + '@example.test',
@@ -60,8 +60,10 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
             opportunity('closed', { status: 'lost' }),
           ] }
         }
-        if (path === '/notes?locationId=' + locationId) {
-          assert.equal(headers.version, '2023-02-21')
+        if (path === '/notes/?locationId=' + locationId) {
+          assert.equal(headers.version, 'v3')
+          assert.deepEqual(Object.keys(body).sort(), ['body', 'relations', 'userId'])
+          assert.equal(body.userId, env.LEAD_KIN_NOTE_USER_ID)
           notes.push(body)
           return { note: { id: 'fixture-note' } }
         }
