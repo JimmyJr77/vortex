@@ -52,6 +52,7 @@ export interface SalesCard {
   followUp: boolean
   followUpFlag: boolean
   emailReply: ReplyState | null
+  kinOrigin?: 'imported' | 'linked' | null
   appointment: { id: number; day: string; program: string; time: string | null } | null
   createdAt: string | null
   version: string

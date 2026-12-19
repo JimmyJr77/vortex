@@ -59,6 +59,7 @@
 .sales-card[aria-busy="true"] { opacity: .6; }
 .sales-card header { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
 .sales-card-heading, .sales-follow-up { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.sales-kin-source { font-size: 11px; font-weight: 600; color: #345574; }
 .sales-indicator { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
 .sales-indicator[data-indicator="follow-up"] { background: #be2836; }
 .sales-indicator[data-indicator="unread"] { background: #178044; }

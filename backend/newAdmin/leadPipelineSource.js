@@ -7,7 +7,7 @@ import { currentHouseholdLinkSql } from './householdStatus.js'
 export async function readLeadSources(db, facilityId, { now = new Date(), financial = false, includeMail = true } = {}) {
   const facility = id(facilityId, 'facility')
   const { rows: [schema] } = await db.query(`SELECT to_regclass('lead_pipeline_event') IS NOT NULL AS journal,
-    to_regclass('lead_mail_thread') IS NOT NULL AS mail`)
+    to_regclass('lead_mail_thread') IS NOT NULL AS mail, to_regclass('lead_kin_contact') IS NOT NULL AS kin`)
   const sets = {
     families: `SELECT f.id,f.family_name AS name,f.archived,f.created_at,
       (SELECT b.payer_member_id FROM family_billing_account b WHERE b.family_id=f.id AND b.is_active ORDER BY b.id DESC LIMIT 1) AS payer_id
@@ -29,7 +29,11 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
       r.created_at AT TIME ZONE 'UTC' AS created_at,r.updated_at AT TIME ZONE 'UTC' AS updated_at,
       r.newsletter_consent_at,r.newsletter_consent_email,r.submitter_role,r.class_types,r.interests_array,r.interest,
       COALESCE(NULLIF(a.source,''),NULLIF(r.utm_source,''),NULLIF(r.inquiry_source,''),'Website') AS source,
+      ${schema.kin ? 'coalesce(kin.imported,false)' : 'false'} AS kin_imported,
+      ${schema.kin ? 'coalesce(kin.linked,false)' : 'false'} AS kin_linked,
       r.submitted_by_name FROM registrations r LEFT JOIN business_acquisition a ON a.record_kind='inquiry' AND a.record_id=r.id
+      ${schema.kin ? `LEFT JOIN LATERAL (SELECT bool_or(k.imported) AS imported,count(*)>0 AS linked
+        FROM lead_kin_contact k WHERE k.facility_id=r.facility_id AND k.registration_id=r.id) kin ON true` : ''}
       WHERE r.facility_id=$1 ORDER BY r.id`,
     invites: `SELECT id,registration_id,created_at,used_at,expires_at,pending_payload->>'purpose' AS purpose,
       delivery_status FROM account_invite WHERE facility_id=$1 AND invite_type='lead_registration' AND registration_id IS NOT NULL`,
