@@ -368,7 +368,7 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
   app.put(base + '/settings', handler(async req => {
     const access = req.canonicalAccess
     const settings = salesPreferences(req.body || {})
-    await mirrorKinStageOrder(access, settings.stageOrder)
+    await mirrorKinStageOrder(access, settings)
     await pool.query(`INSERT INTO lead_sales_board_preferences(facility_id,user_id,preferences)
       VALUES ($1,$2,$3) ON CONFLICT(facility_id,user_id) DO UPDATE SET preferences=EXCLUDED.preferences`,
     [access.facilityId, actor(access), JSON.stringify(settings)])

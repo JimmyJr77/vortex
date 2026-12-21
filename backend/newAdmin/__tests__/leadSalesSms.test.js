@@ -117,17 +117,17 @@ test('KIN layout sync reorders existing stage IDs and refuses to remove stages',
       return { pipelines: [{ id: 'sales', locationId: 'kin', stages }] }
     }
     assert.equal(connection.token, 'layout')
-    assert.equal(url, '/opportunities/pipelines/sales?locationId=kin')
+    assert.equal(url, '/opportunities/pipelines/sales')
     assert.equal(options.method, 'PUT')
     assert.deepEqual(body.stages.map(x => x.id), order)
     assert.equal(body.stages.every(x => x.showInFunnel), true)
     writes++
   }
-  await mirrorKinStageOrder({ facilityId: 2, userId: 4 }, order, env, request)
+  await mirrorKinStageOrder({ facilityId: 2, userId: 4 }, { stageOrder: order, hiddenStages: [] }, env, request)
   assert.equal(writes, 0)
-  await mirrorKinStageOrder({ facilityId: 2, userId: 3 }, order, env, request)
+  await mirrorKinStageOrder({ facilityId: 2, userId: 3 }, { stageOrder: order, hiddenStages: [] }, env, request)
   assert.equal(writes, 1)
   stages.push({ id: 'extra', name: 'Unmapped stage', position: stages.length })
-  await assert.rejects(mirrorKinStageOrder({ facilityId: 2, userId: 3 }, order, env, request), { statusCode: 409 })
+  await assert.rejects(mirrorKinStageOrder({ facilityId: 2, userId: 3 }, { stageOrder: order, hiddenStages: [] }, env, request), { statusCode: 409 })
   assert.equal(writes, 1)
 })
