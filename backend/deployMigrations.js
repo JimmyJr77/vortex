@@ -76,6 +76,7 @@ export const DEPLOY_APPLICATION_MIGRATION_FILES = Object.freeze([
   '901_lead_sales_board.sql',
   '902_lead_sales_text_seen.sql',
   '903_lead_kin_sync.sql',
+  '904_lead_twilio.sql',
   '840_staff_legal_signatures.sql',
 ])
 export const DEPLOY_RELEASE_MIGRATION_FILES = Object.freeze([

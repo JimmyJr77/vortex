@@ -65,14 +65,14 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
         return respond({ seen: true })
       }
       if (route.request().method() === 'POST') {
-        expect(payload()).toMatchObject({ contactId: 'contact-1', phone, message: 'Thanks for your interest!' })
+        expect(payload()).toMatchObject({ phone, consentConfirmed: true, message: 'Thanks for your interest!' })
         expect(payload().requestId).toMatch(/^[\da-f-]{36}$/)
         messages.push(payload().message)
         textReply = null
         return respond({ messageId: 'message-1', status: 'pending' })
       }
-      return respond({ contactId: 'contact-1', contactName: 'Test Taylor', phone, blocked: false, next: null,
-        seenThrough: textReply ? seenThrough : null, items: [inbound, ...messages.map(body => ({
+      return respond({ contactId: 'contact-1', contactName: 'Test Taylor', phone, blocked: false, sendingEnabled: true, next: null,
+        seenMarkers: textReply ? [seenThrough] : [], items: [inbound, ...messages.map(body => ({
           id: 'message-1', body, direction: 'outbound', date: '2026-11-12T14:00:00Z', status: 'sent',
         }))] })
     }
@@ -121,6 +121,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   await expect(texts.getByText(inbound.body)).toBeVisible()
   await expect(first.getByRole('img', { name: 'Seen message awaiting reply', includeHidden: true })).toHaveCSS('background-color', 'rgb(36, 103, 192)')
   await texts.getByLabel('Text message').fill('Thanks for your interest!')
+  await texts.getByRole('checkbox', { name: 'This contact agreed to receive texts from Vortex.' }).check()
   await texts.getByRole('button', { name: 'Send text' }).click()
   await expect(texts.getByText('Thanks for your interest!')).toBeVisible()
   expect(messages).toHaveLength(1)

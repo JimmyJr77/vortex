@@ -3,6 +3,7 @@ import { transactionOnClient } from './leadMailboxContent.js'
 import { addressKey, validAddress } from './leadMailboxContacts.js'
 import { lockRecipient } from './crmFollowUp.js'
 import { createLead } from './leads.js'
+import { acceptedTwilioStatuses } from './leadSalesTwilio.js'
 import { kinConnection, kinRequest, validKinId } from './leadSalesSms.js'
 
 const contactKey = (contact, connection) => contact?.locationId === connection.locationId && validKinId(contact.id)
@@ -158,6 +159,47 @@ async function mirrorEmail(db, facilityId, connection, team, noteUserId, request
   return saved
 }
 
+async function mirrorTwilio(db, facilityId, connection, userId, request) {
+  const { rows } = await db.query(`SELECT t.request_id,t.provider_sid,t.phone,t.body,t.created_at,t.kin_contact_id
+    FROM lead_sales_twilio_request t
+    JOIN lead_kin_contact k ON k.facility_id=t.facility_id AND k.location_id=t.kin_location_id
+      AND k.contact_id=t.kin_contact_id AND k.registration_id=t.kin_registration_id
+    JOIN registrations r ON r.id=k.registration_id AND r.facility_id=k.facility_id
+    WHERE t.facility_id=$1 AND k.location_id=$2 AND t.provider_sid IS NOT NULL AND t.status=ANY($3::text[])
+      AND t.created_at>=k.linked_at AND t.note_attempted_at IS NULL
+      AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL
+    ORDER BY t.created_at LIMIT 50`, [facilityId, connection.locationId, acceptedTwilioStatuses])
+  for (const item of rows) {
+    if (!validKinId(item.kin_contact_id)) continue
+    const contact = await getContact(connection, item.kin_contact_id, request)
+    const phone = getPhoneDigits(item.phone)
+    const eligible = phone && contactKey(contact, connection) && contact.id === item.kin_contact_id
+      && getPhoneDigits(contact.phone) === phone
+    const sent = await db.query(`UPDATE lead_sales_twilio_request SET note_attempted_at=clock_timestamp()
+      WHERE facility_id=$1 AND request_id=$2 AND note_attempted_at IS NULL`, [facilityId, item.request_id])
+    if (!sent.rowCount || !eligible) continue
+    const params = new URLSearchParams({ locationId: connection.locationId })
+    try {
+      const { note } = await request(connection, '/notes/?' + params, {
+        userId,
+        body: 'Vortex text submitted via Twilio · ' + new Date(item.created_at).toISOString()
+          + '\nReference: ' + item.provider_sid + '\n\n' + item.body.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]),
+        relations: [{ objectKey: 'contact', recordId: contact.id }],
+      })
+      if (!validKinId(note?.id)) throw new Error('Missing KIN note ID')
+      await db.query('UPDATE lead_sales_twilio_request SET kin_note_id=$3 WHERE facility_id=$1 AND request_id=$2',
+        [facilityId, item.request_id, note.id])
+    } catch (error) {
+      if ([401, 403, 429].includes(error.providerStatus)) {
+        await db.query('UPDATE lead_sales_twilio_request SET note_attempted_at=NULL WHERE facility_id=$1 AND request_id=$2',
+          [facilityId, item.request_id])
+      }
+      console.warn('[lead-kin] Twilio note unconfirmed', { providerStatus: error.providerStatus ?? 'unconfirmed' })
+      break
+    }
+  }
+}
+
 export async function syncKinLeads(pool, facilityId, { env = process.env, request = kinRequest } = {}) {
   const connection = kinConnection(facilityId, env)
   const pipelineId = env.LEAD_KIN_PIPELINE_ID?.trim()
@@ -186,6 +228,9 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
       } else {
         console.warn('[lead-kin] Set LEAD_KIN_NOTE_USER_ID to an existing KIN user in this location to copy email notes')
       }
+    }
+    if (env.LEAD_KIN_MIRROR_TWILIO === 'true' && validKinId(env.LEAD_KIN_NOTE_USER_ID?.trim())) {
+      await mirrorTwilio(db, facilityId, connection, env.LEAD_KIN_NOTE_USER_ID.trim(), request)
     }
     return results
   } finally {

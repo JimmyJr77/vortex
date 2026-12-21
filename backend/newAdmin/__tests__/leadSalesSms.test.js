@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { kinConnection, listKinTextReplies, loadKinTextThread, sendKinText } from '../leadSalesSms.js'
+import { kinConnection, listKinTextReplies, loadKinTextThread } from '../leadSalesSms.js'
 
-test('KIN texts bind to the facility, exact recipient and an idempotent send request', async t => {
+import { sendTwilioText } from '../leadSalesTwilio.js'
+import { mirrorKinStageOrder } from '../leadKinLayout.js'
+import { salesStages } from '../leadSalesStages.js'
+
+test('KIN text history only reads the exact linked recipient and facility', async t => {
   const env = { LEAD_KIN_FACILITY_ID: '2', LEAD_KIN_LOCATION_ID: 'location-2', LEAD_KIN_PRIVATE_TOKEN: 'test-token' }
   const original = Object.entries(env).map(([key]) => [key, process.env[key]])
   Object.assign(process.env, env)
@@ -13,24 +17,17 @@ test('KIN texts bind to the facility, exact recipient and an idempotent send req
       else process.env[key] = value
     }
   })
-  const target = { key: 'lead:7', name: 'Fictional parent', phone: '+12025550123' }
+  const target = { key: 'lead:7', name: 'Fictional parent', phone: '+12025550123', kinLink: { contact_id: 'contact-7', location_id: 'location-2' } }
   const access = { facilityId: 2, userId: 3 }
   const contact = { id: 'contact-7', locationId: 'location-2', phone: target.phone, dnd: false }
   const incomingDate = '2026-11-12T13:00:00.000Z'
   const incomingThread = { ...contact, id: 'thread-1', contactId: contact.id, type: 'TYPE_PHONE', unreadCount: 1,
     lastMessageDirection: 'inbound', lastMessageType: 'TYPE_SMS', lastMessageDate: Date.parse(incomingDate) }
-  let sends = 0
-  let duplicateContact = false
   t.mock.method(globalThis, 'fetch', async (input, options) => {
     const url = new URL(input)
     assert.equal(url.origin, 'https://services.leadconnectorhq.com')
+    assert.equal(options.method, 'GET')
     assert.equal(options.headers.Version, 'v3')
-    if (url.pathname === '/contacts/search') {
-      const payload = JSON.parse(options.body)
-      assert.equal(payload.locationId, 'location-2')
-      assert.equal(payload.filters[0].value, target.phone)
-      return Response.json({ contacts: duplicateContact ? [contact, { ...contact, id: 'other' }] : [contact] })
-    }
     if (url.pathname === '/contacts/contact-7') return Response.json({ contact })
     if (url.pathname === '/conversations/search') {
       if (url.searchParams.has('lastMessageDirection')) {
@@ -52,23 +49,8 @@ test('KIN texts bind to the facility, exact recipient and an idempotent send req
         direction: 'inbound', dateAdded: incomingDate },
       { id: 'different-contact', locationId: contact.locationId, contactId: 'other', conversationId: 'thread-1', body: 'Wrong thread' },
     ] } })
-    assert.equal(url.pathname, '/conversations/messages')
-    const payload = JSON.parse(options.body)
-    assert.deepEqual(payload, { type: 'SMS', contactId: contact.id, message: 'Thanks!', autoMarkAsRead: false })
-    sends++
-    return Response.json({ messageId: 'sent-1' }, { status: 201 })
+    assert.fail('Unexpected KIN endpoint: ' + url.pathname)
   })
-  const reservations = new Map()
-  const db = { query: async (sql, [, key, third, , hash]) => {
-    if (sql.includes('INSERT INTO')) {
-      if (reservations.has(key)) return { rowCount: 0 }
-      reservations.set(key, { request_hash: hash, result: null })
-      return { rowCount: 1 }
-    }
-    const reservation = reservations.get(key)
-    if (sql.includes('UPDATE')) { reservation.result = JSON.parse(third); return { rowCount: 1 } }
-    return { rows: [reservation] }
-  } }
   assert.equal(kinConnection(9), null)
   const thread = await loadKinTextThread(access.facilityId, target)
   assert.equal(thread.unread, 1)
@@ -76,16 +58,76 @@ test('KIN texts bind to the facility, exact recipient and an idempotent send req
   assert.deepEqual(thread.seenThrough, { conversationId: 'thread-1', messageAt: Date.parse(incomingDate) })
   assert.equal((await loadKinTextThread(access.facilityId, target, 'page-1')).seenThrough, null)
   assert.deepEqual((await listKinTextReplies(access.facilityId)).map(item => [item.conversationId, item.unread]), [['thread-1', true], ['seen', false]])
-  const body = { phone: target.phone, contactId: contact.id, requestId: randomUUID(), message: 'Thanks!' }
-  await assert.rejects(sendKinText(db, access, target, { ...body, phone: '+12025550124' }), { statusCode: 409 })
-  await assert.rejects(sendKinText(db, access, target, { ...body, contactId: 'different' }), { statusCode: 409 })
-  contact.dndSettings = { SMS: { status: 'active' } }
-  await assert.rejects(sendKinText(db, access, target, body), { statusCode: 409 })
-  delete contact.dndSettings
-  duplicateContact = true
-  await assert.rejects(sendKinText(db, access, target, body), { statusCode: 409 })
-  duplicateContact = false
-  assert.deepEqual(await sendKinText(db, access, target, body), { messageId: 'sent-1', status: 'pending' })
-  assert.deepEqual(await sendKinText(db, access, target, body), { messageId: 'sent-1', status: 'pending' })
+  assert.deepEqual((await loadKinTextThread(2, { ...target, kinLink: null })).items, [])
+  contact.phone = '+12025550124'
+  await assert.rejects(loadKinTextThread(2, target), { statusCode: 409 })
+})
+
+test('Vortex-only lead texts go through Twilio once after explicit consent', async t => {
+  const env = { LEAD_TWILIO_FACILITY_ID: '2', TWILIO_ACCOUNT_SID: 'AC' + 'a'.repeat(32),
+    TWILIO_FROM_NUMBER: '+12025550142', TWILIO_AUTH_TOKEN: 'fixture-token',
+    TWILIO_API_KEY_SID: '', TWILIO_API_KEY_SECRET: '', LEAD_TWILIO_FROM_NUMBER: '' }
+  const original = Object.entries(env).map(([key]) => [key, process.env[key]])
+  Object.assign(process.env, env)
+  t.after(() => {
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const target = { key: 'lead:7', phone: '+12025550123' }
+  const access = { facilityId: 2, userId: 3 }
+  const body = { phone: target.phone, requestId: randomUUID(), message: 'Thanks!', consentConfirmed: true }
+  const sid = 'SM' + 'b'.repeat(32)
+  let sends = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(new URL(url).origin, 'https://api.twilio.com')
+    assert.equal(options.method, 'POST')
+    assert.deepEqual(Object.fromEntries(options.body), { From: env.TWILIO_FROM_NUMBER, To: target.phone, Body: 'Thanks!' })
+    sends++
+    return Response.json({ sid, status: 'queued' })
+  })
+  let row
+  const db = { query: async (sql, params) => {
+    if (sql.includes('INSERT')) {
+      assert.deepEqual(params.slice(7), [undefined, undefined, undefined])
+      if (row) return { rowCount: 0 }
+      row = { request_hash: params[4] }
+      return { rowCount: 1 }
+    }
+    if (sql.includes('UPDATE')) Object.assign(row, { provider_sid: params[2], status: params[3] })
+    return { rows: [row] }
+  } }
+  await assert.rejects(sendTwilioText(db, access, target, { ...body, consentConfirmed: false }), { statusCode: 409 })
+  await assert.rejects(sendTwilioText(db, access, { ...target, blocked: true }, body), { statusCode: 409 })
+  assert.deepEqual(await sendTwilioText(db, access, target, body), { messageId: sid, status: 'queued' })
+  assert.deepEqual(await sendTwilioText(db, access, target, body), { messageId: sid, status: 'queued' })
   assert.equal(sends, 1)
+})
+
+test('KIN layout sync reorders existing stage IDs and refuses to remove stages', async () => {
+  const env = { LEAD_KIN_FACILITY_ID: '2', LEAD_KIN_LOCATION_ID: 'kin', LEAD_KIN_PIPELINE_ID: 'sales',
+    LEAD_KIN_PRIVATE_TOKEN: 'read', LEAD_KIN_LAYOUT_TOKEN: 'layout', LEAD_KIN_LAYOUT_USER_ID: '3' }
+  const stages = salesStages.map(({ id, label }, position) => ({ id, name: label, position, showInFunnel: true }))
+  const order = salesStages.map(x => x.id).reverse()
+  let writes = 0
+  const request = async (connection, url, body, options) => {
+    if (!body) {
+      assert.equal(connection.token, 'read')
+      return { pipelines: [{ id: 'sales', locationId: 'kin', stages }] }
+    }
+    assert.equal(connection.token, 'layout')
+    assert.equal(url, '/opportunities/pipelines/sales?locationId=kin')
+    assert.equal(options.method, 'PUT')
+    assert.deepEqual(body.stages.map(x => x.id), order)
+    assert.equal(body.stages.every(x => x.showInFunnel), true)
+    writes++
+  }
+  await mirrorKinStageOrder({ facilityId: 2, userId: 4 }, order, env, request)
+  assert.equal(writes, 0)
+  await mirrorKinStageOrder({ facilityId: 2, userId: 3 }, order, env, request)
+  assert.equal(writes, 1)
+  stages.push({ id: 'extra', name: 'Unmapped stage', position: stages.length })
+  await assert.rejects(mirrorKinStageOrder({ facilityId: 2, userId: 3 }, order, env, request), { statusCode: 409 })
+  assert.equal(writes, 1)
 })

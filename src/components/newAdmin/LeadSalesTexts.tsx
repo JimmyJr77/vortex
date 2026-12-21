@@ -11,15 +11,19 @@ interface TextMessage {
   date: string
   direction: 'inbound' | 'outbound'
   status: string
+  source?: 'KIN' | 'Twilio'
 }
 
 interface TextThread {
-  contactId: string
+  contactId: string | null
   contactName: string
   phone: string
   blocked: boolean
   items: TextMessage[]
   seenThrough?: {conversationId: string; messageAt: number} | null
+  seenMarkers?: {conversationId: string; messageAt: number}[]
+  sendingEnabled: boolean
+  historyWarning?: string
   next: string | null
 }
 
@@ -28,6 +32,7 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
 }) {
   const [revision, refresh] = useState(0)
   const [message, setMessage] = useState('')
+  const [consentConfirmed, setConsentConfirmed] = useState(false)
   const [sending, setSending] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [older, setOlder] = useState<TextMessage[]>([])
@@ -40,17 +45,17 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
   const path = cardPath(card) + '/texts'
   const thread = useRead<TextThread>(connected && mayText ? path : null, revision)
   const current = thread.data
-  const seenThrough = current?.seenThrough
+  const seenThrough = current?.seenMarkers ?? (current?.seenThrough ? [current.seenThrough] : null)
   const before = cursor === undefined ? current?.next : cursor
   const texts = [...new Map([...(current?.items || []), ...older].map(item => [item.id, item])).values()]
     .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))
   useEffect(() => {
     if (!seenThrough) return
-    const marker = seenThrough.conversationId + ':' + seenThrough.messageAt
-    if (markedSeen.current===marker) return
-    markedSeen.current=marker
-    void request(path,jsonBody('PATCH',seenThrough)).then(onChanged)
-      .catch(issue=>setError(issue instanceof Error ? issue.message : 'Unable to mark the text as seen.'))
+    const marker = JSON.stringify(seenThrough)
+    if (!seenThrough.length || markedSeen.current === marker) return
+    markedSeen.current = marker
+    void Promise.all(seenThrough.map(item => request(path, jsonBody('PATCH', item)))).then(onChanged)
+      .catch(issue => setError(issue instanceof Error ? issue.message : 'Unable to mark the text as seen.'))
   }, [seenThrough,path,onChanged])
 
   async function loadOlder() {
@@ -68,7 +73,7 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (!current || current.blocked || inFlight.current || !message.trim()) return
+    if (!current || current.blocked || !current.sendingEnabled || !consentConfirmed || inFlight.current || !message.trim()) return
     inFlight.current = true
     sendRequest.current ||= crypto.randomUUID()
     setSending(true)
@@ -76,11 +81,12 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
     setNotice('')
     try {
       const receipt = await request<{ messageId: string; status: string }>(path, jsonBody('POST', {
-        phone: current.phone, contactId: current.contactId, message, requestId: sendRequest.current,
+        phone: current.phone, message, consentConfirmed, requestId: sendRequest.current,
       }))
       setMessage('')
+      setConsentConfirmed(false)
       sendRequest.current = null
-      setNotice(receipt.status === 'failed' ? 'KIN reported that the text failed.' : 'Text submitted to KIN.')
+      setNotice(receipt.status === 'failed' ? 'Twilio reported that the text failed.' : 'Text submitted to Twilio.')
       refresh(value => value + 1)
       if (receipt.status !== 'failed') onChanged()
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Unable to submit this text.') }
@@ -90,13 +96,14 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
   return <Dialog title={'Conversations · ' + card.title} onClose={() => { if (!sending) close() }}>
     <div className="sales-texts space-y-4">
       {openEmail && <button type="button" className={button} disabled={sending} onClick={openEmail}>Open team email</button>}
-      {!connected && <Empty>Texting becomes available when the KIN Private Integration is connected.</Empty>}
+      {!connected && <Empty>Connect a messaging provider to view text history.</Empty>}
       {connected && !mayText && <Empty>A verified primary phone and texting access are required to open this conversation.</Empty>}
       <ErrorNotice message={thread.error} onRetry={() => refresh(value => value + 1)} />
       <ErrorNotice message={error} />
       {notice && <p role="status" className="text-sm font-medium">{notice}</p>}
-      {thread.loading && <Loading label="Loading KIN texts…" />}
+      {thread.loading && <Loading label="Loading texts…" />}
       {current && <>
+        <ErrorNotice message={current.historyWarning ?? null} />
         <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
           <MessageSquare size={18} aria-hidden="true" /><strong>{current.contactName}</strong>
           <span>{formatPhoneForDisplay(current.phone) || current.phone}</span>
@@ -105,14 +112,17 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
         {texts.length > 0 ? <ol className="sales-text-history">
           {texts.map(text => <li key={text.id} data-direction={text.direction}>
             <p>{text.body || 'Text attachment'}</p>
-            <small>{Number.isFinite(Date.parse(text.date)) ? new Date(text.date).toLocaleString() : ''} {text.status}</small>
+            <small>{Number.isFinite(Date.parse(text.date)) ? new Date(text.date).toLocaleString() : ''} {[text.source, text.status].filter(Boolean).join(' · ')}</small>
           </li>)}
-        </ol> : <Empty>No texts in this KIN conversation.</Empty>}
-        {current.blocked ? <p className="text-sm font-medium">KIN has blocked outgoing SMS for this contact.</p>
+        </ol> : <Empty>No texts for this lead.</Empty>}
+        {current.blocked ? <p className="text-sm font-medium">SMS is blocked or the linked KIN contact could not be verified.</p>
+          : !current.sendingEnabled ? <p className="text-sm">Connect the Vortex Twilio sender to send texts.</p>
           : <form className="space-y-3" onSubmit={send}>
             <label>Text message<textarea className={input} value={message} maxLength={1600} rows={3} disabled={sending}
               onChange={e => { setMessage(e.target.value); sendRequest.current = null }} /></label>
-            <button type="submit" className={primary} disabled={sending || !message.trim()}><Send size={16} />{sending ? 'Submitting…' : 'Send text'}</button>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={consentConfirmed} disabled={sending}
+              onChange={e => setConsentConfirmed(e.target.checked)} />This contact agreed to receive texts from Vortex.</label>
+            <button type="submit" className={primary} disabled={sending || !consentConfirmed || !message.trim()}><Send size={16} />{sending ? 'Submitting…' : 'Send text'}</button>
           </form>}
       </>}
     </div>

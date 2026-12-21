@@ -51,3 +51,10 @@ After verifying the sender and audience, enable staff-reviewed sends. On the con
 ## Copy team email to matched KIN contacts
 
 Set `LEAD_KIN_MIRROR_EMAIL=true` and `LEAD_KIN_NOTE_USER_ID` to an existing KIN user in the configured location. KIN attributes automated notes to this user. The private integration needs `notes.write`, `contacts.readonly`, and `opportunities.readonly`. The email copy is attached only after the Vortex inquiry and the existing KIN contact match the same address. Lead records flow from KIN to Vortex.
+
+
+## Leads texts and KIN lane order
+
+Set `LEAD_TWILIO_FACILITY_ID` to the Vortex facility ID. Render needs `TWILIO_ACCOUNT_SID`, the Vortex SMS number in `TWILIO_FROM_NUMBER` (or a dedicated `LEAD_TWILIO_FROM_NUMBER`), and either `TWILIO_API_KEY_SID` with `TWILIO_API_KEY_SECRET` or `TWILIO_AUTH_TOKEN`. Confirm the sending number is enabled for the intended SMS traffic. The conversation history labels KIN and Twilio separately. Staff send via Twilio after confirming the recipient agreed to receive texts. Set `LEAD_KIN_MIRROR_TWILIO=true` to log new Twilio texts as notes on an existing, verified KIN contact using the same note author. This does not initiate another SMS.
+
+To mirror lane order, configure `LEAD_KIN_LAYOUT_USER_ID` with the Vortex admin who owns the shared order and `LEAD_KIN_LAYOUT_TOKEN` with a separate private integration that has `pipelines.write`. The reorder only accepts the configured Sales Pipeline when its stage names match Vortex. It keeps every KIN stage ID. Personal column hiding remains a Vortex view preference. KIN's pipeline API does not expose a board-column visibility setting.
