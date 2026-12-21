@@ -6,8 +6,10 @@ import { first } from './leadCoverage.js'
 import { buildLeadPipeline, reasons, stages } from './leadPipelineModel.js'
 import { readLeadSources } from './leadPipelineSource.js'
 import { automaticSalesStage, legacySalesBasisStages, normalizeSalesStage, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
-import { kinConnection, listKinTextReplies, loadKinTextThread, markKinTextSeen, sendKinText } from './leadSalesSms.js'
+import { kinConnection, listKinTextReplies, loadKinContact, loadKinTextThread, markKinTextSeen } from './leadSalesSms.js'
 
+import { leadTwilioConnection, listTwilioTexts, sendTwilioText } from './leadSalesTwilio.js'
+import { mirrorKinStageOrder } from './leadKinLayout.js'
 import { startKinLeadSync } from './leadKinSync.js'
 
 const base = '/api/admin/new-admin/sales-pipeline'
@@ -205,7 +207,7 @@ async function listBoard(db, access, query) {
     today: snapshot.data.today, owners: snapshot.data.owners, settings, stages, reasons,
     sources: [...new Set(all.map(card => card.source))].sort(),
     tags: [...new Set(all.flatMap(card => card.tags))].sort(),
-    smsConnected: Boolean(kinConnection(facilityId)),
+    smsConnected: Boolean(kinConnection(facilityId) || leadTwilioConnection(facilityId)),
   }
 }
 
@@ -277,18 +279,49 @@ async function updateCard(pool, access, key, body) {
 
 async function textTarget(db, facilityId, key) {
   const snapshot = await loadBoard(db, facilityId)
-  const { row } = resolveCard(snapshot, key)
+  const { row, group } = resolveCard(snapshot, key)
   const phone = getPhoneDigits(row.phone)
   if (!phone || row.review || row.segment === 'archived' || row.stage === 'Archived' || row.flags.includes('Archived account')) {
     throw inputError('Texting requires a verified family match and a primary phone number.', 409)
   }
-  return { ...row, phone: '+1' + phone }
+  if (snapshot.entries.some(entry => entry.row.key !== row.key && getPhoneDigits(entry.row.phone) === phone)) {
+    throw inputError('More than one Vortex lead uses this primary phone.', 409)
+  }
+  const kin = kinConnection(facilityId)
+  const matches = kin && group.leads.length ? (await db.query(`SELECT location_id,contact_id,registration_id
+    FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2 AND registration_id=ANY($3::bigint[])`,
+    [facilityId, kin.locationId, group.leads.map(lead => lead.id)])).rows : []
+  if (matches.length > 1) throw inputError('This family has more than one linked KIN contact.', 409)
+  return { ...row, phone: '+1' + phone, kinLink: matches[0] || null }
+}
+
+async function loadTextHistory(db, facilityId, target, before) {
+  const kin = kinConnection(facilityId)
+  const twilio = leadTwilioConnection(facilityId)
+  if (before && !target.kinLink) throw inputError('This conversation has no older KIN page.', 409)
+  const [history, twilioTexts] = await Promise.allSettled([
+    kin && target.kinLink ? loadKinTextThread(facilityId, target, before) : null,
+    !before ? listTwilioTexts(twilio, target.phone) : [],
+  ])
+  const kinPage = history.status === 'fulfilled' ? history.value : null
+  const texts = twilioTexts.status === 'fulfilled' ? twilioTexts.value : []
+  const latest = texts.reduce((last, item) => !last || Date.parse(item.date) > Date.parse(last.date) ? item : last, null)
+  const seenThrough = [
+    kinPage?.seenThrough,
+    latest?.direction === 'inbound' && { conversationId: 'twilio-' + latest.phone, messageAt: Date.parse(latest.date) },
+  ].filter(Boolean)
+  return { phone: target.phone, contactName: target.name, contactId: target.kinLink?.contact_id || null,
+    blocked: history.status === 'rejected' || kinPage?.blocked === true,
+    sendingEnabled: Boolean(twilio), items: [...(kinPage?.items || []), ...texts],
+    next: kinPage?.next || null, seenThrough: seenThrough[0] || null, seenMarkers: seenThrough,
+    historyWarning: history.status === 'rejected' || twilioTexts.status === 'rejected' ? 'Some text history is temporarily unavailable.' : null }
 }
 
 async function listTextReplies(db, facilityId) {
-  if (!kinConnection(facilityId)) return {}
-  const [snapshot, replies, {rows: seen}] = await Promise.all([
-    loadBoard(db,facilityId), listKinTextReplies(facilityId),
+  const twilio = leadTwilioConnection(facilityId)
+  if (!kinConnection(facilityId) && !twilio) return {}
+  const [snapshot, kinReplies, texts, {rows: seen}] = await Promise.all([
+    loadBoard(db,facilityId), listKinTextReplies(facilityId).catch(() => []), listTwilioTexts(twilio).catch(() => []),
     db.query('SELECT subject_key,conversation_id,message_at_ms FROM lead_sales_text_seen WHERE facility_id=$1',[facilityId]),
   ])
   const byPhone = new Map()
@@ -296,8 +329,16 @@ async function listTextReplies(db, facilityId) {
     const phone = getPhoneDigits(row.phone)
     if (phone) byPhone.set(phone,byPhone.has(phone) ? null : row)
   }
+  const latestTwilio = new Map()
+  for (const item of texts) {
+    const previous = latestTwilio.get(item.phone)
+    if (!previous || Date.parse(item.date) > Date.parse(previous.date)) latestTwilio.set(item.phone, item)
+  }
+  const replies = [...kinReplies, ...Array.from(latestTwilio.values()).filter(x => x.direction === 'inbound').map(x => ({
+    phone: x.phone, conversationId: 'twilio-' + x.phone, messageAt: Date.parse(x.date), unread: true,
+  }))]
   const contactIds = new Map()
-  for (const reply of replies) {
+  for (const reply of kinReplies) {
     if (!contactIds.has(reply.phone)) contactIds.set(reply.phone,new Set())
     contactIds.get(reply.phone).add(reply.contactId)
   }
@@ -309,7 +350,10 @@ async function listTextReplies(db, facilityId) {
   const result = {}
   for (const reply of replies) {
     const row = byPhone.get(reply.phone)
-    if (!row || row.review || contactIds.get(reply.phone).size!==1 || !automaticSalesStage({row})) continue
+    if (!row || row.review || (reply.contactId && contactIds.get(reply.phone)?.size !== 1) || !automaticSalesStage({row})) continue
+    const lastText = latestTwilio.get(reply.phone)
+    if (lastText?.direction === 'outbound' && ['accepted','queued','sending','sent','delivered'].includes(lastText.status)
+      && Date.parse(lastText.date) >= reply.messageAt) continue
     const seenAt = seenByConversation.get(row.key + ':' + reply.conversationId) ?? 0
     const read = !reply.unread || seenAt >= reply.messageAt
     if (result[row.key]!=='unread') result[row.key] = read ? 'seen' : 'unread'
@@ -324,6 +368,7 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
   app.put(base + '/settings', handler(async req => {
     const access = req.canonicalAccess
     const settings = salesPreferences(req.body || {})
+    await mirrorKinStageOrder(access, settings)
     await pool.query(`INSERT INTO lead_sales_board_preferences(facility_id,user_id,preferences)
       VALUES ($1,$2,$3) ON CONFLICT(facility_id,user_id) DO UPDATE SET preferences=EXCLUDED.preferences`,
     [access.facilityId, actor(access), JSON.stringify(settings)])
@@ -335,7 +380,7 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
     listTextReplies(pool, req.canonicalAccess.facilityId)))
   app.get(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const facilityId = req.canonicalAccess.facilityId
-    return loadKinTextThread(facilityId, await textTarget(pool, facilityId, req.params.key), req.query.before)
+    return loadTextHistory(pool, facilityId, await textTarget(pool, facilityId, req.params.key), req.query.before)
   }))
   app.patch(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const facilityId = req.canonicalAccess.facilityId
@@ -345,6 +390,8 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
   app.post(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const access = req.canonicalAccess
     const target = await textTarget(pool, access.facilityId, req.params.key)
-    return sendKinText(pool, access, target, req.body || {})
+    const kin = kinConnection(access.facilityId)
+    if (kin && target.kinLink) target.blocked = (await loadKinContact(kin, target))?.blocked
+    return sendTwilioText(pool, access, target, req.body || {})
   }))
 }
