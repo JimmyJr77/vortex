@@ -61,6 +61,7 @@ import { initDropInTables, registerDropInRoutes } from './scheduling/dropIns.js'
 import { registerProgramsAdminRoutes, registerProgramsPublicRoutes } from './programs/registerRoutes.js'
 import { registerCampRegistrationRoutes } from './campRegistrations/registerRoutes.js'
 import { registerPublicInquiryRoutes } from './newAdmin/publicInquiries.js'
+import { registerLeadSmsInbound } from './newAdmin/leadSmsInbound.js'
 import { registerPublicJobApplicationRoutes } from './newAdmin/jobApplications.js'
 import { initDbFeatureTables } from './dbfeatures/initTables.js'
 import { registerSchoolsRoutes } from './schools/registerRoutes.js'
@@ -2769,6 +2770,7 @@ app.get('/api/health', async (req, res) => {
       adminEmailTest: hasRegisteredRoute('/api/admin/email/test'),
       registrationInquiryOverhaul: true,
       inquiryFollowUpConsent: true,
+      inquirySmsConsent: true,
       schedulingEnrollSites: true,
       programPricingCostOptions: API_FEATURES.programPricingCostOptions === true,
       multiClassPassPackages: API_FEATURES.multiClassPassPackages === true,
@@ -3045,6 +3047,7 @@ app.get('/api/verify/module1', async (req, res) => {
 })
 
 registerPublicInquiryRoutes(app, pool)
+registerLeadSmsInbound(app, pool)
 
 // Subscribe to newsletter
 app.post('/api/newsletter', async (req, res) => {

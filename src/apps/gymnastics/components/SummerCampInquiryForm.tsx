@@ -1,3 +1,4 @@
+import InquirySmsConsent from '../../../components/InquirySmsConsent'
 import TextInput from '../../../components/common/TextInput'
 import { motion } from 'framer-motion'
 import { Plus, Send, Trash2 } from 'lucide-react'
@@ -37,6 +38,14 @@ const SummerCampInquiryForm = () => {
   const [campers, setCampers] = useState<CamperRow[]>([])
   const [selectedInterests, setSelectedInterests] = useState<string[]>([])
   const [selectedOtherClassTypes, setSelectedOtherClassTypes] = useState<string[]>([])
+  const [supportsSmsConsent, setSupportsSmsConsent] = useState(false)
+  useEffect(() => {
+    let active = true
+    void getRegistrationApiCapabilities().then(capabilities => {
+      if (active) setSupportsSmsConsent(capabilities.inquirySmsConsent)
+    })
+    return () => { active = false }
+  }, [])
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   useEffect(() => {
@@ -89,7 +98,7 @@ const SummerCampInquiryForm = () => {
     navigate('/camp_interest/thank-you')
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setIsSubmitting(true)
     trackEvent('inquiry_form_submit', location.pathname, {
@@ -115,6 +124,7 @@ const SummerCampInquiryForm = () => {
     }
 
     const phone = formData.phone
+    const smsOptedIn = new FormData(e.currentTarget).get('inquirySmsConsent') === 'yes'
     if (!phone) {
       alert('Phone number is required.')
       setIsSubmitting(false)
@@ -159,7 +169,9 @@ const SummerCampInquiryForm = () => {
       Object.assign(payload, getInquiryAttributionPayload())
 
       const capabilities = await getRegistrationApiCapabilities()
-      const apiPayload = adaptRegistrationPayloadForApi(payload, capabilities.registrationInquiryOverhaul)
+      const apiPayload = adaptRegistrationPayloadForApi({
+        ...payload, ...(smsOptedIn && capabilities.inquirySmsConsent ? { inquirySmsConsent: true } : {}),
+      }, capabilities.registrationInquiryOverhaul)
 
       const response = await fetch(`${apiUrl}/api/registrations`, {
         method: 'POST',
@@ -368,6 +380,7 @@ const SummerCampInquiryForm = () => {
             />
           </div>
 
+          {supportsSmsConsent && <InquirySmsConsent className="text-sm text-gray-700" />}
           <motion.button
             type="submit"
             disabled={isSubmitting}

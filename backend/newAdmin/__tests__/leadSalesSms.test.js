@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { kinConnection, listKinTextReplies, loadKinTextThread } from '../leadSalesSms.js'
 
+import { validLeadSmsSignature } from '../leadSmsInbound.js'
+import { pendingInboundSms } from '../leadSmsConsent.js'
 import { sendTwilioText } from '../leadSalesTwilio.js'
 import { mirrorKinStageOrder } from '../leadKinLayout.js'
 import { salesStages } from '../leadSalesStages.js'
@@ -75,7 +77,7 @@ test('Vortex-only lead texts go through Twilio once after explicit consent', asy
       else process.env[key] = value
     }
   })
-  const target = { key: 'lead:7', phone: '+12025550123' }
+  const target = { key: 'lead:7', phone: '+12025550123', inquirySmsConsent: true }
   const access = { facilityId: 2, userId: 3 }
   const body = { phone: target.phone, requestId: randomUUID(), message: 'Thanks!', consentConfirmed: true }
   const sid = 'SM' + 'b'.repeat(32)
@@ -83,12 +85,14 @@ test('Vortex-only lead texts go through Twilio once after explicit consent', asy
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(new URL(url).origin, 'https://api.twilio.com')
     assert.equal(options.method, 'POST')
-    assert.deepEqual(Object.fromEntries(options.body), { From: env.TWILIO_FROM_NUMBER, To: target.phone, Body: 'Thanks!' })
+    assert.deepEqual(Object.fromEntries(options.body), { From: env.TWILIO_FROM_NUMBER, To: target.phone, Body: 'Vortex Athletics: Thanks!\n\nReply CANCEL or STOP to opt out.' })
     sends++
     return Response.json({ sid, status: 'queued' })
   })
   let row
+  let smsPreference
   const db = { query: async (sql, params) => {
+    if (sql.includes('FROM lead_sms_phone_preference')) return { rows: smsPreference ? [smsPreference] : [] }
     if (sql.includes('INSERT')) {
       assert.deepEqual(params.slice(7), [undefined, undefined, undefined])
       if (row) return { rowCount: 0 }
@@ -102,7 +106,19 @@ test('Vortex-only lead texts go through Twilio once after explicit consent', asy
   await assert.rejects(sendTwilioText(db, access, { ...target, blocked: true }, body), { statusCode: 409 })
   assert.deepEqual(await sendTwilioText(db, access, target, body), { messageId: sid, status: 'queued' })
   assert.deepEqual(await sendTwilioText(db, access, target, body), { messageId: sid, status: 'queued' })
+  smsPreference = { phone: target.phone, opted_in: false, carrier_blocked: true }
+  await assert.rejects(sendTwilioText(db, access, target, { ...body, requestId: randomUUID() }), /opted out/)
   assert.equal(sends, 1)
+})
+
+test('Twilio callbacks require a signed form and opt-out keywords do not count as inquiries', () => {
+  const url = 'https://example.test/api/twilio/lead-sms'
+  const params = { To: '+12025550142', Body: 'CANCEL', From: '+12025550123' }
+  const signature = '2MaTUc/bgQ//MZmaly8ku6pkYaA='
+  assert.equal(validLeadSmsSignature(url, params, signature, 'sms-test-token'), true)
+  assert.equal(validLeadSmsSignature(url, { ...params, Body: 'START' }, signature, 'sms-test-token'), false)
+  assert.equal(validLeadSmsSignature(url, { ...params, Body: ['CANCEL', 'START'] }, signature, 'sms-test-token'), false)
+  assert.equal(pendingInboundSms([{ ...params, body: 'CANCEL', direction: 'inbound', date: '2026-12-22T12:00:00Z' }]), null)
 })
 
 test('KIN layout sync reorders existing stage IDs and refuses to remove stages', async () => {

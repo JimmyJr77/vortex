@@ -58,6 +58,11 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
       return respond(card)
     }
     if (path === boardPath + '/text-replies') return respond(textReply ? { [row.key]: textReply } : {})
+    if (path === boardPath + '/cards/' + row.key + '/text-preference') {
+      expect(payload()).toEqual({ phone, optedIn: false })
+      card.smsPreference = 'opted_out'
+      return respond({ smsPreference: card.smsPreference })
+    }
     if (path === boardPath + '/cards/' + row.key + '/texts') {
       if (route.request().method() === 'PATCH') {
         expect(payload()).toEqual(seenThrough)
@@ -71,7 +76,8 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
         textReply = null
         return respond({ messageId: 'message-1', status: 'pending' })
       }
-      return respond({ contactId: 'contact-1', contactName: 'Test Taylor', phone, blocked: false, sendingEnabled: true, next: null,
+      return respond({ contactId: 'contact-1', contactName: 'Test Taylor', phone, blocked: card.smsPreference === 'opted_out', sendingEnabled: true, next: null,
+        smsPreference: card.smsPreference || 'opted_in', smsBodyLimit: 1550, smsOptOutFooter: 'Reply CANCEL or STOP to opt out.',
         seenMarkers: textReply ? [seenThrough] : [], items: [inbound, ...messages.map(body => ({
           id: 'message-1', body, direction: 'outbound', date: '2026-11-12T14:00:00Z', status: 'sent',
         }))] })
@@ -121,12 +127,18 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   await expect(texts.getByText(inbound.body)).toBeVisible()
   await expect(first.getByRole('img', { name: 'Seen message awaiting reply', includeHidden: true })).toHaveCSS('background-color', 'rgb(36, 103, 192)')
   await texts.getByLabel('Text message').fill('Thanks for your interest!')
-  await texts.getByRole('checkbox', { name: 'This contact agreed to receive texts from Vortex.' }).check()
+  await texts.getByRole('checkbox', { name: 'This text is about the inquiry or trial.' }).check()
   await texts.getByRole('button', { name: 'Send text' }).click()
   await expect(texts.getByText('Thanks for your interest!')).toBeVisible()
   expect(messages).toHaveLength(1)
   await texts.getByRole('button', { name: 'Close Conversations · Taylor Family' }).click()
   await expect(first.getByRole('img', { name: /message awaiting reply/ })).toHaveCount(0)
+  await first.getByRole('button', { name: 'Conversations' }).click()
+  await texts.getByRole('button', { name: 'Record SMS opt-out' }).click()
+  await expect(texts.getByText('This number opted out of Vortex texts.')).toBeVisible()
+  await expect(texts.getByRole('button', { name: 'Send text' })).toHaveCount(0)
+  await texts.getByRole('button', { name: 'Close Conversations · Taylor Family' }).click()
+  await expect(first.getByText('SMS opted out')).toBeVisible()
 
   await board.getByRole('button', { name: 'Pipeline settings' }).click()
   const configuration = page.getByRole('dialog', { name: 'Sales pipeline settings' })

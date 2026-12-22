@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 import { getPhoneDigits } from '../phoneNumbers.js'
 import { resolveTwilioCredentials } from '../platform/criticalAlerts.js'
 import { inputError } from './common.js'
+import { changeSmsPreference, formatLeadSms, pendingInboundSms, readSmsPreferences,
+  smsBodyLimit, smsPreferenceStatus } from './leadSmsConsent.js'
 
 const twilioOrigin = 'https://api.twilio.com'
 const messageSid = /^(SM|MM)[a-f0-9]{32}$/i
@@ -10,7 +12,12 @@ const accepted = ['accepted', 'queued', 'sending', 'sent', 'delivered']
 
 export function leadTwilioConnection(facilityId, env = process.env) {
   if (String(facilityId) !== env.LEAD_TWILIO_FACILITY_ID?.trim()) return null
-  const creds = resolveTwilioCredentials({ ...env, TWILIO_FROM_NUMBER: env.LEAD_TWILIO_FROM_NUMBER || env.TWILIO_FROM_NUMBER })
+  const dedicated = env.LEAD_TWILIO_API_KEY_SID || env.LEAD_TWILIO_API_KEY_SECRET
+  const creds = resolveTwilioCredentials({
+    ...env, TWILIO_FROM_NUMBER: env.LEAD_TWILIO_FROM_NUMBER || env.TWILIO_FROM_NUMBER,
+    ...(dedicated ? { TWILIO_API_KEY_SID: env.LEAD_TWILIO_API_KEY_SID,
+      TWILIO_API_KEY_SECRET: env.LEAD_TWILIO_API_KEY_SECRET, TWILIO_AUTH_TOKEN: '' } : {}),
+  })
   if (!creds.ok || !/^AC[a-f0-9]{32}$/i.test(creds.accountSid) || !/^\+1[0-9]{10}$/.test(creds.fromNumber)) return null
   return creds
 }
@@ -25,7 +32,9 @@ async function twilioRequest(creds, options, params) {
   }).catch(() => { throw inputError('Twilio did not confirm this request. Check the message history before retrying.', 424) })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)
-    if (detail?.code === 21610) throw inputError('This number opted out of texts from your Twilio sender.', 409)
+    if (detail?.code === 21610) {
+      throw Object.assign(inputError('This number opted out of texts from your Twilio sender.', 409), { smsOptOut: true })
+    }
     throw inputError('Twilio rejected this request. Check the Vortex sending number and Twilio messaging settings.', 424)
   }
   return response.json().catch(() => { throw inputError('Twilio returned an unconfirmed result.', 424) })
@@ -57,25 +66,39 @@ export async function sendTwilioText(db, access, target, body) {
   const creds = leadTwilioConnection(facilityId)
   if (!creds) throw inputError('Connect the Vortex Twilio sender to send texts.', 409)
   const message = typeof body.message === 'string' ? body.message.trim() : ''
-  if (!message || message.length > 1600 || message.includes('\0')) throw inputError('Enter a text message of up to 1,600 characters.')
+  if (!message || message.length > smsBodyLimit || message.includes('\0')) throw inputError('Enter a text message of up to ' + smsBodyLimit + ' characters.')
   if (typeof body.requestId !== 'string' || !uuid.test(body.requestId)) throw inputError('Invalid text request.')
   if (body.phone !== target.phone) throw inputError('The primary phone changed. Reopen the text composer.', 409)
   if (body.consentConfirmed !== true) throw inputError('Confirm this contact agreed to receive texts from Vortex.', 409)
   if (target.blocked) throw inputError('This contact has SMS blocked in KIN.', 409)
 
-  const hash = createHash('sha256').update(JSON.stringify([target.key, target.phone, message])).digest('hex')
+  const preferences = await readSmsPreferences(db, facilityId, [target.phone])
+  const consent = smsPreferenceStatus(preferences.get(target.phone), target.inquirySmsConsent)
+  if (consent === 'opted_out' || consent === 'carrier_blocked') throw inputError('This number opted out of Vortex texts.', 409)
+  if (consent === 'unknown' && !pendingInboundSms(await listTwilioTexts(creds, target.phone))) {
+    throw inputError('This number has no recorded SMS consent or incoming text awaiting a reply.', 409)
+  }
+
+  const outboundBody = formatLeadSms(message)
+  const hash = createHash('sha256').update(JSON.stringify([target.key, target.phone, outboundBody])).digest('hex')
   const link = target.kinLink
   const reserved = await db.query(`INSERT INTO lead_sales_twilio_request
     (facility_id,request_id,user_id,subject_key,request_hash,phone,body,kin_location_id,kin_contact_id,kin_registration_id)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`,
-  [facilityId, body.requestId, userId, target.key, hash, target.phone, message, link?.location_id, link?.contact_id, link?.registration_id])
+  [facilityId, body.requestId, userId, target.key, hash, target.phone, outboundBody, link?.location_id, link?.contact_id, link?.registration_id])
   if (!reserved.rowCount) {
     const { rows: [previous] } = await db.query(`SELECT request_hash,provider_sid,status FROM lead_sales_twilio_request
       WHERE facility_id=$1 AND request_id=$2 AND user_id=$3`, [facilityId, body.requestId, userId])
     if (previous?.request_hash === hash && previous.provider_sid) return { messageId: previous.provider_sid, status: previous.status }
     throw inputError('This send was already attempted. Check the Twilio history before sending again.', 409)
   }
-  const result = await twilioRequest(creds, null, new URLSearchParams({ From: creds.fromNumber, To: target.phone, Body: message }))
+  let result
+  try {
+    result = await twilioRequest(creds, null, new URLSearchParams({ From: creds.fromNumber, To: target.phone, Body: outboundBody }))
+  } catch (error) {
+    if (error.smsOptOut) await changeSmsPreference(db, { facilityId, phone: target.phone, optedIn: false, source: 'twilio' })
+    throw error
+  }
   if (!messageSid.test(result.sid || '')) throw inputError('Twilio did not confirm a message ID. Check Twilio before retrying.', 424)
   const status = result.status || 'accepted'
   await db.query('UPDATE lead_sales_twilio_request SET provider_sid=$3,status=$4 WHERE facility_id=$1 AND request_id=$2',

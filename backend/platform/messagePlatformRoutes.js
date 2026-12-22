@@ -1,3 +1,5 @@
+import { leadTwilioConnection } from '../newAdmin/leadSalesTwilio.js'
+import { changeSmsPreference, readSmsPreferences, smsPhone, smsPreferenceStatus } from '../newAdmin/leadSmsConsent.js'
 import { getMessagePanelPreferences, updateMessagePanelPreferences } from './messagePanelPreferences.js'
 /**
  * Message platform HTTP routes — tags, read state, search, collaboration, events.
@@ -224,6 +226,35 @@ export function registerMessagePlatformRoutes(app, pool, deps) {
         bad(res, error.message, error.statusCode === 400 ? 400 : 500)
       }
     }
+  }
+
+  for (const method of ['get', 'patch']) {
+    app[method]('/api/member/preferences/inquiry-texts', auth, async (req, res) => {
+      const { user, portalAccess } = req.platformAuth
+      if (portalAccess?.member !== true || !user?.member_id) return bad(res, 'Member portal access required.', 403)
+      res.set('Cache-Control', 'private, no-store')
+
+      try {
+        const { rows: [member] } = await pool.query(`SELECT phone FROM member
+          WHERE id=$1 AND facility_id=$2 AND app_user_id=$3 AND is_active IS TRUE`,
+        [user.member_id, user.facility_id, user.id])
+        const phone = smsPhone(member?.phone)
+        if (method === 'patch') {
+          if (!phone || req.body?.phone !== phone || typeof req.body?.optedIn !== 'boolean') {
+            return bad(res, 'Review the mobile number on your account and choose a text preference.', 409)
+          }
+          await changeSmsPreference(pool, {
+            facilityId: user.facility_id, phone, optedIn: req.body.optedIn, source: 'account', userId: user.id,
+          })
+        }
+        const preferences = phone && await readSmsPreferences(pool, user.facility_id, [phone])
+        ok(res, { phone, sender: leadTwilioConnection(user.facility_id)?.fromNumber || null,
+          status: smsPreferenceStatus(preferences && preferences.get(phone)) })
+      } catch (error) {
+        console.error('[lead-sms] member preference failed:', error.code)
+        bad(res, 'Unable to update inquiry text preferences.', 500)
+      }
+    })
   }
 
   const portals = ['coach', 'member', 'admin']

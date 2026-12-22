@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import pg from 'pg'
+import { changeSmsPreference, readSmsPreferences, smsPreferenceStatus } from '../leadSmsConsent.js'
 import { registerPublicInquiryRoutes } from '../publicInquiries.js'
 import { validateRehearsalDatabaseUrl } from '../migrationAudit.js'
 
@@ -35,6 +36,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     await db.query(await readFile(new URL('../../migrations/857_admin_lead_submission.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../../migrations/875_business_acquisition.sql', import.meta.url), 'utf8'))
     await db.query(await readFile(new URL('../../migrations/891_crm_follow_up.sql', import.meta.url), 'utf8'))
+    await db.query(await readFile(new URL('../../migrations/905_lead_sms_consent.sql', import.meta.url), 'utf8'))
     await db.query('INSERT INTO new_admin_public_lead_facility(facility_id) VALUES(1)')
 
     let handle
@@ -47,7 +49,7 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     }
 
     const returning = { firstName: 'Returning', lastName: 'Parent', email: 'returning@example.com' }
-    const first = await submit({ ...returning, phone: '+1 (202) 555-0101', classTypes: ['Camps'], message: 'First follow-up', followUpEmailConsent: true,
+    const first = await submit({ ...returning, phone: '+1 (202) 555-0101', classTypes: ['Camps'], message: 'First follow-up', followUpEmailConsent: true, inquirySmsConsent: true,
       acquisition: { source: 'google', medium: 'cpc', campaign: 'summer_camp', referrer: 'https://google.com/example?test=discard', landingPath: '/camp_interest' },
       campers: [{ firstName: 'Camper', dateOfBirth: '2014-01-22', gender: 'female' }], interests: ['Tumbling'], facilityId: 2, memberId: 1 })
     const second = await submit({ ...returning, message: 'Second follow-up' })
@@ -60,13 +62,14 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     assert.equal((await submit({ ...returning, campers: [{ dateOfBirth: '2014-01-22', gender: 'female' }] })).statusCode, 400)
     assert.equal((await submit({ ...returning, phone: '2025550101', campers: [{ dateOfBirth: '2014-01-22' }] })).statusCode, 400)
     assert.equal((await submit({ ...returning, phone: '2025550101', campers: [{ gender: 'male' }] })).statusCode, 400)
+    assert.equal((await submit({ ...returning, inquirySmsConsent: true })).statusCode, 400)
     const invalid = await submit({ ...returning, email: 'invalid' })
     assert.equal(invalid.statusCode, 400)
     const invalidPhone = await submit({ ...returning, phone: '202-555-010' })
     assert.equal(invalidPhone.statusCode, 400)
     assert.match(invalidPhone.data.errors[0], /###-###-####/)
 
-    const rows = (await db.query('SELECT archived,facility_id,message,submitter_role,converted_member_id,campers,interests_array,phone,newsletter_consent_email,newsletter_consent_at FROM registrations ORDER BY id')).rows
+    const rows = (await db.query('SELECT archived,facility_id,message,submitter_role,converted_member_id,campers,interests_array,phone,newsletter_consent_email,newsletter_consent_at,sms_inquiry_consent_at,sms_inquiry_consent_phone FROM registrations ORDER BY id')).rows
     assert.deepEqual(rows.map(row => [row.archived,row.facility_id,row.message,row.submitter_role,row.converted_member_id]), [
       [true,null,null,null,null], [false,'1','First follow-up','Parent/Guardian',null], [false,'1','Second follow-up',null,null],
     ])
@@ -76,7 +79,23 @@ test('public inquiry intake accepts repeat addresses and preserves archived inqu
     assert.equal(rows[2].phone, null)
     assert.equal(rows[1].newsletter_consent_email, returning.email)
     assert.ok(rows[1].newsletter_consent_at)
+    assert.equal(rows[1].sms_inquiry_consent_phone, '+12025550101')
+    assert.ok(rows[1].sms_inquiry_consent_at)
+    assert.equal(rows[2].sms_inquiry_consent_at, null)
     assert.equal(rows[2].newsletter_consent_email, null)
+
+    const phone = rows[1].sms_inquiry_consent_phone
+    const check = async () => smsPreferenceStatus((await readSmsPreferences(db, 1, [phone])).get(phone), true)
+    const stop = { facilityId: 1, phone, optedIn: false, source: 'twilio', messageSid: 'SM' + '0'.repeat(32) }
+    await changeSmsPreference(db, stop)
+    assert.equal(await check(), 'carrier_blocked')
+    await changeSmsPreference(db, { facilityId: 1, phone, optedIn: true, source: 'account' })
+    assert.equal(await check(), 'carrier_blocked')
+    await changeSmsPreference(db, { ...stop, messageSid: 'SM' + '1'.repeat(32), optedIn: true })
+    await changeSmsPreference(db, stop)
+    assert.equal(await check(), 'opted_in')
+    await changeSmsPreference(db, { facilityId: 1, phone, optedIn: false, source: 'account' })
+    assert.equal(await check(), 'opted_out')
   } finally {
     await db.query('ROLLBACK')
     await db.end()

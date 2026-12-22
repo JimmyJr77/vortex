@@ -88,8 +88,20 @@ export default function TermsOfServicePage() {
       <p className={paragraph}>
         By providing contact information, you consent to receive transactional communications
         related to enrollment, billing, scheduling, safety, and account administration by email,
-        phone, SMS (where provided and permitted), or through our member portal messaging features.
+        phone, or through our member portal messaging features.
         Marketing messages, where sent, will comply with applicable law and your preferences.
+      </p>
+
+      <h2 id="inquiry-texts" className={sectionHeading}>Vortex Athletics inquiry text messages</h2>
+      <p className={paragraph}>
+        Vortex Athletics texts adults who request SMS replies or start a conversation by text. Messages cover inquiries
+        and related trial scheduling. Participation is optional and message frequency varies. Message and data rates
+        may apply. Reply HELP for help or contact <a href={`mailto:${TEAM_EMAIL}`}>{TEAM_EMAIL}</a>.
+      </p>
+      <p className={paragraph}>
+        Reply CANCEL or STOP, or change your Vortex account preferences, to opt out at any time. Reply START to
+        resume after opting out by text. Carriers are not liable for delayed or undelivered messages.
+        See our <Link to="/privacy-policy#sms-privacy" className="text-vortex-red hover:underline">Privacy Policy</Link>.
       </p>
 
       <h2 className={sectionHeading}>Website and portal use</h2>
