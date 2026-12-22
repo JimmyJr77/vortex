@@ -56,6 +56,13 @@ test('family workspace preserves ledger/history, scopes families, paginates with
       INSERT INTO billing_account_activity(family_billing_account_id,event_type,summary) VALUES
         (1,'jackrabbit_transaction','Duplicate display copy'),(1,'payment_recorded','Cash payment');
     `)
+    await pool.query(await fs.readFile(new URL('../../migrations/905_lead_sms_consent.sql', import.meta.url), 'utf8'))
+    await pool.query(`
+      UPDATE member SET phone='202-555-0112' WHERE id=1;
+      UPDATE member SET phone='202-555-0199' WHERE id=2;
+      INSERT INTO lead_sms_phone_preference(facility_id,phone,opted_in) VALUES
+        (1,'+12025550112',FALSE), (2,'+12025550199',FALSE);
+    `)
     const fingerprint = async () => (await pool.query(`SELECT md5(string_agg(value::text,'|' ORDER BY value::text)) AS hash FROM (
       SELECT to_jsonb(t) AS value FROM billing_charge t UNION ALL SELECT to_jsonb(t) FROM billing_payment t
       UNION ALL SELECT to_jsonb(t) FROM billing_payment_application t UNION ALL SELECT to_jsonb(t) FROM billing_subscription t
@@ -76,6 +83,8 @@ test('family workspace preserves ledger/history, scopes families, paginates with
       first = await loadFamilyWorkspace(tracked, { facilityId: 1, memberId: 2, canViewBilling: true })
       assert.equal(first.family.id, 1)
       assert.deepEqual(first.people.find(p => p.id === 1).guardianFor, [2])
+      assert.equal(first.people.find(p => p.id === 1).smsOptedOut, true)
+      assert.equal(first.people.find(p => p.id === 2).smsOptedOut, false)
       assert.equal(first.people.find(p => p.id === 3).currentHousehold, false)
       assert.deepEqual(first.participation.map(r => r.id), [1])
       assert.equal(first.financial.balanceCents, 10000)
