@@ -11,6 +11,8 @@ import { kinConnection, listKinTextReplies, loadKinContact, loadKinTextThread, m
 import { leadTwilioConnection, listTwilioTexts, sendTwilioText } from './leadSalesTwilio.js'
 import { mirrorKinStageOrder } from './leadKinLayout.js'
 import { startKinLeadSync } from './leadKinSync.js'
+import { changeSmsPreference, pendingInboundSms, readSmsPreferences, smsBodyLimit, smsKeyword, smsOptOutFooter,
+  smsPhone, smsPreferenceStatus } from './leadSmsConsent.js'
 
 const base = '/api/admin/new-admin/sales-pipeline'
 const stageIds = salesStages.map(stage => stage.id)
@@ -138,6 +140,11 @@ async function preferences(db, access) {
   return salesPreferences(rows[0]?.preferences)
 }
 
+function inquirySmsConsent(entry, phone) {
+  return Boolean(phone && entry.group.leads.some(lead => !lead.archived && !lead.merged_into_registration_id
+    && lead.sms_inquiry_consent_at && lead.sms_inquiry_consent_phone === phone))
+}
+
 async function enrichCards(db, facilityId, snapshot, cards) {
   if (!cards.length) return
   const selected = cards.map(card => snapshot.byKey.get(card.row.key))
@@ -150,7 +157,7 @@ async function enrichCards(db, facilityId, snapshot, cards) {
     }
   }
   const bookings = cards.map(card => card.appointment?.id).filter(Boolean)
-  const [{ rows: notes }, { rows: times }] = await Promise.all([
+  const [{ rows: notes }, { rows: times }, smsPreferences] = await Promise.all([
     noteTargets.size ? db.query(`SELECT subject_type, subject_id, count(*)::int AS count FROM note
       JOIN unnest($1::text[], $2::bigint[]) AS targets(kind, id) ON kind=subject_type AND targets.id=subject_id
       WHERE is_deleted=FALSE GROUP BY subject_type, subject_id`, [
@@ -166,11 +173,16 @@ async function enrichCards(db, facilityId, snapshot, cards) {
           AND (ts.active_start IS NULL OR ts.active_start<=d.class_date) AND (ts.active_end IS NULL OR ts.active_end>=d.class_date)
         HAVING count(DISTINCT ts.start_time)=1
       ) occurrence ON TRUE WHERE d.id=ANY($2::bigint[])`, [facilityId, bookings]) : { rows: [] },
+    readSmsPreferences(db, facilityId, cards.map(card => card.row.phone)),
   ])
   const byKey = new Map(cards.map(card => [card.row.key, card]))
   for (const note of notes) byKey.get(noteTargets.get(note.subject_type + ':' + note.subject_id)).notes += note.count
   const byBooking = new Map(times.map(item => [Number(item.id), item.time]))
-  for (const card of cards) if (card.appointment) card.appointment.time = byBooking.get(card.appointment.id) || null
+  for (const card of cards) {
+    if (card.appointment) card.appointment.time = byBooking.get(card.appointment.id) || null
+    const phone = smsPhone(card.row.phone)
+    if (phone) card.smsPreference = smsPreferenceStatus(smsPreferences.get(phone), inquirySmsConsent(snapshot.byKey.get(card.row.key), phone))
+  }
 }
 
 async function listBoard(db, access, query) {
@@ -279,7 +291,8 @@ async function updateCard(pool, access, key, body) {
 
 async function textTarget(db, facilityId, key) {
   const snapshot = await loadBoard(db, facilityId)
-  const { row, group } = resolveCard(snapshot, key)
+  const entry = resolveCard(snapshot, key)
+  const { row, group } = entry
   const phone = getPhoneDigits(row.phone)
   if (!phone || row.review || row.segment === 'archived' || row.stage === 'Archived' || row.flags.includes('Archived account')) {
     throw inputError('Texting requires a verified family match and a primary phone number.', 409)
@@ -292,29 +305,35 @@ async function textTarget(db, facilityId, key) {
     FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2 AND registration_id=ANY($3::bigint[])`,
     [facilityId, kin.locationId, group.leads.map(lead => lead.id)])).rows : []
   if (matches.length > 1) throw inputError('This family has more than one linked KIN contact.', 409)
-  return { ...row, phone: '+1' + phone, kinLink: matches[0] || null }
+  const canonical = '+1' + phone
+  return { ...row, phone: canonical, kinLink: matches[0] || null, inquirySmsConsent: inquirySmsConsent(entry, canonical) }
 }
 
 async function loadTextHistory(db, facilityId, target, before) {
   const kin = kinConnection(facilityId)
   const twilio = leadTwilioConnection(facilityId)
   if (before && !target.kinLink) throw inputError('This conversation has no older KIN page.', 409)
-  const [history, twilioTexts] = await Promise.allSettled([
+  const [history, twilioTexts, preferences] = await Promise.allSettled([
     kin && target.kinLink ? loadKinTextThread(facilityId, target, before) : null,
     !before ? listTwilioTexts(twilio, target.phone) : [],
+    readSmsPreferences(db, facilityId, [target.phone]),
   ])
   const kinPage = history.status === 'fulfilled' ? history.value : null
   const texts = twilioTexts.status === 'fulfilled' ? twilioTexts.value : []
-  const latest = texts.reduce((last, item) => !last || Date.parse(item.date) > Date.parse(last.date) ? item : last, null)
+  const status = preferences.status === 'fulfilled'
+    ? smsPreferenceStatus(preferences.value.get(target.phone), target.inquirySmsConsent) : 'unknown'
+  const optedOut = status === 'carrier_blocked' || status === 'opted_out'
+  const latest = pendingInboundSms(texts, optedOut)
   const seenThrough = [
     kinPage?.seenThrough,
     latest?.direction === 'inbound' && { conversationId: 'twilio-' + latest.phone, messageAt: Date.parse(latest.date) },
   ].filter(Boolean)
   return { phone: target.phone, contactName: target.name, contactId: target.kinLink?.contact_id || null,
-    blocked: history.status === 'rejected' || kinPage?.blocked === true,
-    sendingEnabled: Boolean(twilio), items: [...(kinPage?.items || []), ...texts],
+    blocked: history.status === 'rejected' || kinPage?.blocked === true || optedOut,
+    smsPreference: status, canReplyByText: Boolean(latest), smsBodyLimit, smsOptOutFooter,
+    sendingEnabled: Boolean(twilio) && preferences.status === 'fulfilled', items: [...(kinPage?.items || []), ...texts],
     next: kinPage?.next || null, seenThrough: seenThrough[0] || null, seenMarkers: seenThrough,
-    historyWarning: history.status === 'rejected' || twilioTexts.status === 'rejected' ? 'Some text history is temporarily unavailable.' : null }
+    historyWarning: history.status === 'rejected' || twilioTexts.status === 'rejected' || preferences.status === 'rejected' ? 'Some text history is temporarily unavailable.' : null }
 }
 
 async function listTextReplies(db, facilityId) {
@@ -329,12 +348,15 @@ async function listTextReplies(db, facilityId) {
     const phone = getPhoneDigits(row.phone)
     if (phone) byPhone.set(phone,byPhone.has(phone) ? null : row)
   }
+  const smsPreferences = await readSmsPreferences(db, facilityId, texts.map(item => item.phone))
   const latestTwilio = new Map()
   for (const item of texts) {
+    if (item.direction === 'inbound' && smsKeyword(item.body)) continue
     const previous = latestTwilio.get(item.phone)
     if (!previous || Date.parse(item.date) > Date.parse(previous.date)) latestTwilio.set(item.phone, item)
   }
-  const replies = [...kinReplies, ...Array.from(latestTwilio.values()).filter(x => x.direction === 'inbound').map(x => ({
+  const replies = [...kinReplies, ...Array.from(latestTwilio.values()).filter(x => x.direction === 'inbound'
+    && !['opted_out', 'carrier_blocked'].includes(smsPreferenceStatus(smsPreferences.get(smsPhone(x.phone))))).map(x => ({
     phone: x.phone, conversationId: 'twilio-' + x.phone, messageAt: Date.parse(x.date), unread: true,
   }))]
   const contactIds = new Map()
@@ -386,6 +408,15 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
     const facilityId = req.canonicalAccess.facilityId
     const target = await textTarget(pool, facilityId, req.params.key)
     return markKinTextSeen(pool, facilityId, target.key, req.body || {})
+  }))
+  app.patch(base + '/cards/:key/text-preference', allow(['members.edit', 'marketing.manage']), handler(async req => {
+    const { facilityId, userId } = req.canonicalAccess
+    const target = await textTarget(pool, facilityId, req.params.key)
+    if (req.body?.phone !== target.phone || req.body?.optedIn !== false) {
+      throw inputError('Reopen the current phone and confirm the opt-out.', 409)
+    }
+    await changeSmsPreference(pool, { facilityId, phone: target.phone, optedIn: false, source: 'staff', userId })
+    return { smsPreference: 'opted_out' }
   }))
   app.post(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const access = req.canonicalAccess

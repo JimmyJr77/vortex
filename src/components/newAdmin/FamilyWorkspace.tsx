@@ -14,7 +14,7 @@ import AccountStatusTags from './AccountStatusTags'
 import FamilyEnrollmentRequests from './FamilyEnrollmentRequests'
 
 const NewEnrollment = lazyWithRetry(() => import('../customerBilling/NewBillingEnrollmentModal'))
-interface Person { id: number; name: string; firstName: string; lastName: string; email: string | null; phone: string | null; dateOfBirth: string | null; active: boolean; enrolled: boolean; archived?: boolean; isActive: boolean; isOwner?: boolean; currentHousehold: boolean; guardianFor: number[] }
+interface Person { id: number; name: string; firstName: string; lastName: string; email: string | null; phone: string | null; dateOfBirth: string | null; smsOptedOut?: boolean; active: boolean; enrolled: boolean; archived?: boolean; isActive: boolean; isOwner?: boolean; currentHousehold: boolean; guardianFor: number[] }
 interface HistoryRow { key: string; date: string | null; kind: string; memberId: number | null; title: string; summary: string; source: string; amountCents: number | null }
 interface HistoryPage { rows: HistoryRow[]; nextCursor: string | null }
 interface Workspace {
@@ -89,6 +89,9 @@ export default function FamilyWorkspace({ familyId, memberId, access, revision, 
           </div>
           <div className="mt-3"><AccountStatusTags active={person.active} enrolled={person.enrolled} /></div>
           <p className="mt-3 break-all text-sm text-slate-600">{person.email || 'No email'} · {formatPhoneForDisplay(person.phone) || 'No phone'}</p>
+          {person.smsOptedOut && <span className="mt-1 inline-block rounded bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-900">
+            SMS opted out
+          </span>}
           <p className="mt-1 text-xs text-slate-500">Born {dateLabel(person.dateOfBirth)}</p>
           {person.guardianFor.length ? <p className="mt-2 text-xs text-slate-600">Guardian for {person.guardianFor.map(name).join(', ')}</p> : null}
           {allowed(access, 'accounts.lifecycle') && !person.isOwner && (archived || person.currentHousehold) ? <div className="mt-3">

@@ -1,3 +1,4 @@
+import InquirySmsConsent from '../InquirySmsConsent'
 import { trackEvent } from '../../utils/analyticsClient'
 import { getInquiryAttributionPayload } from '../../utils/businessAcquisition'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -26,6 +27,7 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
   const [selectedProgram, setSelectedProgram] = useState<ProgramChoice>(program ?? 'undecided')
   const [contactRole, setContactRole] = useState('')
   const [supportsConsent, setSupportsConsent] = useState(false)
+  const [supportsSmsConsent, setSupportsSmsConsent] = useState(false)
   const [status, setStatus] = useState<'idle' | 'sending' | 'success'>('idle')
   const [error, setError] = useState('')
   const activeRequest = useRef<AbortController | null>(null)
@@ -36,7 +38,10 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
     mounted.current = true
     let active = true
     void getRegistrationApiCapabilities().then(capabilities => {
-      if (active) setSupportsConsent(capabilities.inquiryFollowUpConsent)
+      if (active) {
+        setSupportsConsent(capabilities.inquiryFollowUpConsent)
+        setSupportsSmsConsent(capabilities.inquirySmsConsent)
+      }
     })
     return () => {
       active = false
@@ -74,7 +79,8 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
       setError('Please tell us whether you are a parent or guardian, athlete, or other contact.')
       return
     }
-    if (phone && !isCompletePhoneNumber(phone)) {
+    const smsOptedIn = data.get('inquirySmsConsent') === 'yes'
+    if ((phone || smsOptedIn) && !isCompletePhoneNumber(phone)) {
       setError(PHONE_FORMAT_ERROR)
       return
     }
@@ -109,7 +115,9 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
       const response = await fetch(`${getApiUrl()}/api/registrations`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(adaptRegistrationPayloadForApi(payload, capabilities.registrationInquiryOverhaul)),
+        body: JSON.stringify(adaptRegistrationPayloadForApi({
+          ...payload, ...(smsOptedIn && capabilities.inquirySmsConsent ? { inquirySmsConsent: true } : {}),
+        }, capabilities.registrationInquiryOverhaul)),
         signal: controller.signal,
       })
       const result: { success?: boolean; message?: string; errors?: unknown[] } = await response.json()
@@ -189,6 +197,7 @@ export default function NewPageInquiry({ program, onDone }: NewPageInquiryProps)
             <input name="followUpEmailConsent" type="checkbox" value="yes" />
             <span>Send me follow-up emails about Vortex classes, trials, and enrollment. I can unsubscribe at any time.</span>
           </label> : null}
+          {supportsSmsConsent && <InquirySmsConsent className="np-inquiry-note" />}
           <p className="np-inquiry-note">* Required. We’ll use your details to respond to your inquiry. <a href="/privacy-policy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
           <button type="submit" className="np-inquiry-submit">
             {status === 'sending' ? <><LoaderCircle className="np-inquiry-spinner" size={18} aria-hidden="true" /> Sending inquiry…</> : <>Talk to our team <ArrowRight size={18} aria-hidden="true" /></>}

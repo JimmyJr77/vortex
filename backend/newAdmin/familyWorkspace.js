@@ -1,4 +1,5 @@
 import { id, inputError, pagination, searchValue, date, memberRow, optionalBoolean } from './common.js'
+import { readSmsPreferences, smsPhone, smsPreferenceStatus } from './leadSmsConsent.js'
 import { phoneSearchPattern } from '../phoneNumbers.js'
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
 import { loadWorkspacePaymentMethod } from './paymentMethodSummary.js'
@@ -117,7 +118,14 @@ async function readPeople(db, familyId, facilityId) {
       OR (m.family_id=$1 AND NOT EXISTS(SELECT 1 FROM family_member fm WHERE fm.member_id=m.id))
       OR EXISTS(SELECT 1 FROM account_record_source h WHERE h.family_id=$1 AND h.member_id=m.id AND h.facility_id=$2 AND NOT h.deleted))
     ORDER BY current_household DESC,m.last_name,m.first_name,m.id`, [familyId, facilityId])
-  return result.rows.map(r => ({ ...memberRow(r), hasActiveMembership: Boolean(r.has_active_membership), active: Boolean(r.active), enrolled: Boolean(r.enrolled), archived: r.is_active !== true, name: `${r.first_name} ${r.last_name}`.trim(), isOwner: r.is_owner, currentHousehold: r.current_household, guardianFor: r.guardian_for.map(Number) }))
+  const smsPreferences = await readSmsPreferences(db, facilityId, result.rows.map(row => row.phone))
+  return result.rows.map(r => {
+    const smsStatus = smsPreferenceStatus(smsPreferences.get(smsPhone(r.phone)))
+    return { ...memberRow(r), hasActiveMembership: Boolean(r.has_active_membership), active: Boolean(r.active),
+      enrolled: Boolean(r.enrolled), archived: r.is_active !== true, name: `${r.first_name} ${r.last_name}`.trim(),
+      isOwner: r.is_owner, currentHousehold: r.current_household, guardianFor: r.guardian_for.map(Number),
+      smsOptedOut: smsStatus === 'opted_out' || smsStatus === 'carrier_blocked' }
+  })
 }
 
 export function participationStatus(row, today) {

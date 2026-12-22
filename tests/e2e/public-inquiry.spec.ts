@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-test('the home inquiry only records follow-up consent when a parent chooses it', async ({ page }) => {
+test('the home inquiry only records email and SMS consent when the parent chooses it', async ({ page }) => {
   const submissions: Record<string, unknown>[] = []
   await page.route('**/api/**', route => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/api/health') return route.fulfill({ json: { apiFeatures: { registrationInquiryOverhaul: true, inquiryFollowUpConsent: true } } })
+    if (path === '/api/health') return route.fulfill({ json: { apiFeatures: { registrationInquiryOverhaul: true, inquiryFollowUpConsent: true, inquirySmsConsent: true } } })
     if (path === '/api/registrations') submissions.push(route.request().postDataJSON())
     return route.fulfill({ json: { success: true, id: 44, data: [] } })
   })
@@ -20,14 +20,21 @@ test('the home inquiry only records follow-up consent when a parent chooses it',
     await dialog.getByLabel('I am a…').selectOption('Parent/Guardian')
     const consent = dialog.getByRole('checkbox', { name: /Send me follow-up emails/ })
     await expect(consent).not.toBeChecked()
-    if (optedIn) await consent.check()
+    const sms = dialog.getByRole('checkbox', { name: /^Text me about this inquiry/ })
+    await expect(sms).not.toBeChecked()
+    if (optedIn) {
+      await consent.check()
+      await dialog.getByLabel(/^Phone/).fill('202-555-0102')
+      await sms.check()
+    }
     await dialog.getByRole('button', { name: 'Talk to our team', exact: true }).click()
     await expect(dialog.getByRole('heading', { name: 'You’re on our radar.' })).toBeVisible()
     await dialog.getByRole('button', { name: 'Back to exploring' }).click()
   }
   expect(submissions[0]).toMatchObject({ newsletter: false })
   expect(submissions[0]).not.toHaveProperty('followUpEmailConsent')
-  expect(submissions[1]).toMatchObject({ newsletter: true, followUpEmailConsent: true })
+  expect(submissions[0]).not.toHaveProperty('inquirySmsConsent')
+  expect(submissions[1]).toMatchObject({ newsletter: true, followUpEmailConsent: true, inquirySmsConsent: true })
 })
 
 test('gymnastics discipline links carry an editable topic into the public inquiry', async ({ page }) => {

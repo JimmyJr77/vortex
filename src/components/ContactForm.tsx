@@ -1,3 +1,4 @@
+import InquirySmsConsent from './InquirySmsConsent'
 import TextInput from './common/TextInput'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Mail, Phone, MapPin, Send, Plus, Trash2 } from 'lucide-react'
@@ -65,6 +66,14 @@ const ContactForm = ({
   const [selectedInterests, setSelectedInterests] = useState<string[]>([])
   const [selectedClassTypes, setSelectedClassTypes] = useState<string[]>([])
   const [newsletter, setNewsletter] = useState(false)
+  const [supportsSmsConsent, setSupportsSmsConsent] = useState(false)
+  useEffect(() => {
+    let active = true
+    void getRegistrationApiCapabilities().then(capabilities => {
+      if (active) setSupportsSmsConsent(capabilities.inquirySmsConsent)
+    })
+    return () => { active = false }
+  }, [])
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isSubmitted, setIsSubmitted] = useState(false)
 
@@ -102,7 +111,7 @@ const ContactForm = ({
     }
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setIsSubmitting(true)
     trackEvent('inquiry_form_submit', inquirySource || window.location.pathname, {
@@ -140,7 +149,8 @@ const ContactForm = ({
     }
 
     const phone = formData.phone
-    if ((athletes.length > 0 || phone) && !isCompletePhoneNumber(phone)) {
+    const smsOptedIn = new FormData(e.currentTarget).get('inquirySmsConsent') === 'yes'
+    if ((athletes.length > 0 || phone || smsOptedIn) && !isCompletePhoneNumber(phone)) {
       alert(PHONE_FORMAT_ERROR)
       setIsSubmitting(false)
       return
@@ -180,6 +190,7 @@ const ContactForm = ({
       const capabilities = await getRegistrationApiCapabilities()
       const apiPayload = adaptRegistrationPayloadForApi({
         ...payload, ...(newsletter && capabilities.inquiryFollowUpConsent ? { followUpEmailConsent: true } : {}),
+        ...(smsOptedIn && capabilities.inquirySmsConsent ? { inquirySmsConsent: true } : {}),
       }, capabilities.registrationInquiryOverhaul)
 
       const response = await fetch(`${apiUrl}/api/registrations`, {
@@ -519,6 +530,7 @@ const ContactForm = ({
               </label>
             </div>
 
+            {supportsSmsConsent && <InquirySmsConsent className="text-sm text-gray-700" />}
             <motion.button
               type="submit"
               disabled={isSubmitting}

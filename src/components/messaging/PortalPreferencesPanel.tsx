@@ -1,4 +1,5 @@
 import { Settings } from 'lucide-react'
+import InquiryTextPreferences from './InquiryTextPreferences'
 import MessagingNotificationPreferences from './MessagingNotificationPreferences'
 import type { MessagingRole } from './types'
 
@@ -22,6 +23,7 @@ export default function PortalPreferencesPanel({ role, fetcher }: PortalPreferen
         </p>
       </div>
       <MessagingNotificationPreferences role={role} fetcher={fetcher} variant="page" />
+      {role === 'member' && <InquiryTextPreferences fetcher={fetcher} />}
     </div>
   )
 }

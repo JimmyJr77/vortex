@@ -76,6 +76,7 @@
 .sales-card[data-layout="compact"] .sales-card-fields div:has(> dt:not(.sr-only)) { display: flex; flex-wrap: wrap; }
 .sales-smart-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sales-smart-tags span { background: #eef3ef; color: #385445; border-radius: 5px; padding: 1px 4px; font-size: .7rem; }
+.sales-sms-opt-out { background: #fff1f2; color: #9f1239; border-radius: 5px; padding: 1px 5px; font-size: .7rem; font-weight: 600; }
 .sales-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; border-top: 1px solid #edf0ed; margin-top: 8px; padding-top: 4px; }
 .sales-card-actions button, .sales-card-actions a { display: inline-flex; align-items: center; gap: 3px; color: #395346; min-width: 28px; min-height: 34px; padding: 4px; }
 .sales-card-actions button:hover, .sales-card-actions a:hover { background-color: #eef4ef; border-radius: 4px; }

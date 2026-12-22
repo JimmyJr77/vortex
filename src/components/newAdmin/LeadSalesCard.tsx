@@ -19,6 +19,8 @@ export function SalesIndicators({ card, textReply }: { card: SalesCard; textRepl
   const unread = card.emailReply==='unread' || textReply==='unread'
   const reply = unread ? 'Unread message awaiting reply' : 'Seen message awaiting reply'
   return <>
+    {(card.smsPreference === 'opted_out' || card.smsPreference === 'carrier_blocked') &&
+      <span className="sales-sms-opt-out">SMS opted out</span>}
     {card.followUp && <span className="sales-indicator" data-indicator="follow-up" role="img"
       aria-label="Follow-up flagged" title="Follow-up flagged" />}
     {(card.emailReply || textReply) && <span className="sales-indicator" data-indicator={unread ? 'unread' : 'seen'}

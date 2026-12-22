@@ -33,6 +33,8 @@ export interface SalesPreferences {
   display: 'board' | 'list'
 }
 
+export type SalesSmsPreference = 'opted_in' | 'opted_out' | 'carrier_blocked' | 'unknown'
+
 export interface SalesCard {
   row: PipelineRow
   title: string
@@ -52,6 +54,7 @@ export interface SalesCard {
   followUp: boolean
   followUpFlag: boolean
   emailReply: ReplyState | null
+  smsPreference?: SalesSmsPreference
   kinOrigin?: 'imported' | 'linked' | null
   appointment: { id: number; day: string; program: string; time: string | null } | null
   createdAt: string | null

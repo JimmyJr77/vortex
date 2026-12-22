@@ -103,6 +103,14 @@ export default function PrivacyPolicyPage() {
         support or fulfill a request you initiate.
       </p>
 
+      <h2 id="sms-privacy" className={sectionHeading}>Inquiry text messages</h2>
+      <p className={paragraph}>
+        We use your mobile number and SMS consent to respond to your inquiries and coordinate trials by text.
+        Our messaging provider processes these details to deliver messages and honor opt-outs.
+        We do not sell or share mobile information or SMS opt-in data with third parties or affiliates for marketing or promotional purposes.
+        You can withdraw consent in your Vortex account or by replying CANCEL or STOP.
+      </p>
+
       <h2 className={sectionHeading}>Cookies and analytics</h2>
       <p className={paragraph}>
         We use necessary cookies to operate our websites and optional analytics and marketing

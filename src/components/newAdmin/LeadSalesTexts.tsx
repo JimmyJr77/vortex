@@ -3,7 +3,7 @@ import { MessageSquare, Send } from 'lucide-react'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { request, useRead } from './api'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './shared'
-import { cardPath, jsonBody, type SalesCard } from './leadSalesTypes'
+import { cardPath, jsonBody, type SalesCard, type SalesSmsPreference } from './leadSalesTypes'
 
 interface TextMessage {
   id: string
@@ -23,6 +23,10 @@ interface TextThread {
   seenThrough?: {conversationId: string; messageAt: number} | null
   seenMarkers?: {conversationId: string; messageAt: number}[]
   sendingEnabled: boolean
+  smsPreference?: SalesSmsPreference
+  canReplyByText?: boolean
+  smsBodyLimit?: number
+  smsOptOutFooter?: string
   historyWarning?: string
   next: string | null
 }
@@ -34,6 +38,7 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
   const [message, setMessage] = useState('')
   const [consentConfirmed, setConsentConfirmed] = useState(false)
   const [sending, setSending] = useState(false)
+  const [optingOut, setOptingOut] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [older, setOlder] = useState<TextMessage[]>([])
   const [cursor, setCursor] = useState<string | null | undefined>()
@@ -45,6 +50,8 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
   const path = cardPath(card) + '/texts'
   const thread = useRead<TextThread>(connected && mayText ? path : null, revision)
   const current = thread.data
+  const optedOut = current?.smsPreference === 'opted_out' || current?.smsPreference === 'carrier_blocked'
+  const canSend = current?.smsPreference === 'opted_in' || current?.canReplyByText === true
   const seenThrough = current?.seenMarkers ?? (current?.seenThrough ? [current.seenThrough] : null)
   const before = cursor === undefined ? current?.next : cursor
   const texts = [...new Map([...(current?.items || []), ...older].map(item => [item.id, item])).values()]
@@ -73,7 +80,7 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
 
   async function send(event: FormEvent) {
     event.preventDefault()
-    if (!current || current.blocked || !current.sendingEnabled || !consentConfirmed || inFlight.current || !message.trim()) return
+    if (!current || !canSend || current.blocked || !current.sendingEnabled || !consentConfirmed || inFlight.current || !message.trim()) return
     inFlight.current = true
     sendRequest.current ||= crypto.randomUUID()
     setSending(true)
@@ -89,8 +96,29 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
       setNotice(receipt.status === 'failed' ? 'Twilio reported that the text failed.' : 'Text submitted to Twilio.')
       refresh(value => value + 1)
       if (receipt.status !== 'failed') onChanged()
-    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Unable to submit this text.') }
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Unable to submit this text.')
+      refresh(value => value + 1)
+      onChanged()
+    }
     finally { inFlight.current = false; setSending(false) }
+  }
+
+  async function recordOptOut() {
+    if (!current || optingOut || sending) return
+    setOptingOut(true)
+    setError(null)
+    setNotice('')
+    try {
+      await request(cardPath(card) + '/text-preference', jsonBody('PATCH', { phone: current.phone, optedIn: false }))
+      setNotice('SMS opt-out saved.')
+      refresh(value => value + 1)
+      onChanged()
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : 'Unable to save the SMS opt-out.')
+    } finally {
+      setOptingOut(false)
+    }
   }
 
   return <Dialog title={'Conversations · ' + card.title} onClose={() => { if (!sending) close() }}>
@@ -115,13 +143,18 @@ export default function LeadSalesTexts({ card, connected, mayText, openEmail, cl
             <small>{Number.isFinite(Date.parse(text.date)) ? new Date(text.date).toLocaleString() : ''} {[text.source, text.status].filter(Boolean).join(' · ')}</small>
           </li>)}
         </ol> : <Empty>No texts for this lead.</Empty>}
-        {current.blocked ? <p className="text-sm font-medium">SMS is blocked or the linked KIN contact could not be verified.</p>
+        {current.smsPreference && !optedOut && <button type="button" className={button} disabled={optingOut || sending}
+          onClick={() => void recordOptOut()}>Record SMS opt-out</button>}
+        {optedOut ? <p className="text-sm font-medium">This number opted out of Vortex texts.</p>
+          : current.blocked ? <p className="text-sm font-medium">SMS is blocked or the linked KIN contact could not be verified.</p>
           : !current.sendingEnabled ? <p className="text-sm">Connect the Vortex Twilio sender to send texts.</p>
+          : !canSend ? <p className="text-sm">Send an email or wait for the contact to opt in or text Vortex first.</p>
           : <form className="space-y-3" onSubmit={send}>
-            <label>Text message<textarea className={input} value={message} maxLength={1600} rows={3} disabled={sending}
+            <label>Text message<textarea className={input} value={message} maxLength={current.smsBodyLimit} rows={3} disabled={sending}
               onChange={e => { setMessage(e.target.value); sendRequest.current = null }} /></label>
+            {current.smsOptOutFooter && <p className="text-sm text-slate-600">{current.smsOptOutFooter} appears on every text.</p>}
             <label className="flex items-center gap-2"><input type="checkbox" checked={consentConfirmed} disabled={sending}
-              onChange={e => setConsentConfirmed(e.target.checked)} />This contact agreed to receive texts from Vortex.</label>
+              onChange={e => setConsentConfirmed(e.target.checked)} />{current.smsPreference === 'opted_in' ? 'This text is about the inquiry or trial.' : 'This is a direct reply to the incoming text.'}</label>
             <button type="submit" className={primary} disabled={sending || !consentConfirmed || !message.trim()}><Send size={16} />{sending ? 'Submitting…' : 'Send text'}</button>
           </form>}
       </>}
