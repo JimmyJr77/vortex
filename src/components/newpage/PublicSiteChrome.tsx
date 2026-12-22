@@ -2,6 +2,7 @@ import { useRef, useState, type MouseEventHandler } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, CalendarDays, Menu, X } from 'lucide-react'
 import { BUSINESS_NAP, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
+import { ENROLL_PATH } from '../../config/enrollSites'
 import { TRIAL_NAVIGATION_ANCHOR } from '../../config/publicCatalog'
 import guideIndex from '../../config/publicGuideIndex.json'
 import { useSiteHeaderHeight } from '../../hooks/useSiteHeaderHeight'
@@ -37,6 +38,11 @@ export function PublicSiteHeader({ isLoggedIn, onLogin, adultProgram = false, ho
       {mobile ? 'Calendar' : <CalendarDays size={18} aria-hidden="true" />}
     </Link>
   )
+  const enrollLink = (
+    <Link className="np-nav-enroll" to={ENROLL_PATH} data-analytics-cta="browse_classes" data-analytics-section="navigation" onClick={closeMenu}>
+      Enroll
+    </Link>
+  )
   const memberLogin = (
     <button type="button" className="np-login" data-analytics-cta="member_login" data-analytics-section="navigation" onClick={() => { closeMenu(); onLogin() }}>
       {isLoggedIn ? 'My portal' : 'Member login'}<ArrowUpRight size={14} aria-hidden="true" />
@@ -58,6 +64,7 @@ export function PublicSiteHeader({ isLoggedIn, onLogin, adultProgram = false, ho
         <div className="np-nav-actions">
           <div className="np-portal-actions">
             {scheduleLink(false)}
+            {enrollLink}
             {memberLogin}
           </div>
           {homeTrial ? (
@@ -79,6 +86,7 @@ export function PublicSiteHeader({ isLoggedIn, onLogin, adultProgram = false, ho
       {menuOpen && <nav id="np-public-mobile-nav" className="np-mobile-nav" aria-label="Mobile navigation">
         <PublicNavigationLinks mobile onNavigate={closeMenu} />
         {scheduleLink(true)}
+        {enrollLink}
         <Link to={`/#${TRIAL_NAVIGATION_ANCHOR}`} aria-haspopup="dialog" data-analytics-cta="free_trial" data-analytics-section="navigation" onClick={closeMenu}>
           Schedule free trial <ArrowUpRight size={18} aria-hidden="true" />
         </Link>
