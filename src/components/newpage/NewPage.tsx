@@ -1,7 +1,8 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ArrowDown, ArrowRight, ArrowUpRight, Check, Pause, Play, Plus } from 'lucide-react'
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, Pause, Play, Plus, Star } from 'lucide-react'
 import { BUSINESS_HOURS, BUSINESS_NAP, GOOGLE_DIRECTIONS_URL, INSIDE_THE_GYM_PATH, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
+import { ENROLL_PATH } from '../../config/enrollSites'
 import SeoHead from '../SeoHead'
 import ParallaxGym from '../ParallaxGym'
 import PublicBrandImage from './PublicBrandImage'
@@ -35,6 +36,13 @@ const TRIAL_ANCHORS = {
 
 type Program = 'gymnastics' | 'fit-flip'
 type Overlay = Program | 'finder' | 'inquiry' | 'video' | 'live' | 'trial' | null
+
+const heroPrograms = [
+  { to: '/gymnastics', label: 'Find a youth gymnastics class', cta: 'explore_youth_gymnastics' },
+  { to: '/gymnastics#trampoline-tumbling', label: 'Practice tumbling and trampoline skills', cta: 'read_trampoline_tumbling_options' },
+  { to: '/fit-and-flip', label: 'Build power and body control in Fit & Flip', cta: 'explore_fit-flip' },
+  { to: '/adult-gymnastics', label: 'Start adult gymnastics with a coach', cta: 'explore_adult_gymnastics' },
+]
 
 const heroPhoto = {
   src: searchPhotos.fitAndFlip,
@@ -310,23 +318,33 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
             <div className="np-hero-copy">
               <p className="np-eyebrow"><span className="np-red-dash" /> Built for more.</p>
               <h1>Gymnastics &amp; <span>youth athletic training</span> in Bowie, MD</h1>
-              <p className="np-hero-description">
-                <Link className="np-hero-program-link" to="/gymnastics" data-analytics-cta="explore_youth_gymnastics" data-analytics-section="hero">
-                  Find a youth gymnastics class
-                </Link>;{' '}
-                <Link className="np-hero-program-link" to="/gymnastics#trampoline-tumbling"
-                  data-analytics-cta="read_trampoline_tumbling_options" data-analytics-section="hero">
-                  Practice tumbling and trampoline skills
-                </Link>;{' '}
-                <Link className="np-hero-program-link" to="/fit-and-flip" data-analytics-cta="explore_fit-flip" data-analytics-section="hero">
-                  Build power and body control in Fit &amp; Flip
-                </Link>; or{' '}
-                <Link className="np-hero-program-link" to="/adult-gymnastics" data-analytics-cta="explore_adult_gymnastics" data-analytics-section="hero">
-                  Start adult gymnastics with a coach
-                </Link>.
-              </p>
-              <div className="np-hero-buttons"><a href="#starting-classes" className="np-button" data-analytics-cta="explore_programs" data-analytics-section="hero">Explore programs <ArrowRight size={18} /></a><button className="np-text-button" onClick={() => openMedia('training_film')}><span className="np-play-outline"><Play size={13} fill="currentColor" /></span>See us in motion</button></div>
-              <Link className="np-hero-location np-text-button" to="/contact">Directions to the Bowie gym <ArrowUpRight size={15} aria-hidden="true" /></Link>
+              <ul className="np-hero-description" aria-label="Training programs and directions">
+                {heroPrograms.map(({ to, label, cta }) => (
+                  <li key={to}>
+                    <Star size={14} fill="currentColor" aria-hidden="true" />
+                    <Link className="np-hero-program-link" to={to} data-analytics-cta={cta} data-analytics-section="hero">
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+                <li>
+                  <Star size={14} fill="currentColor" aria-hidden="true" />
+                  <Link className="np-hero-location" to="/contact">
+                    Directions to the Bowie gym <ArrowUpRight size={15} aria-hidden="true" />
+                  </Link>
+                </li>
+              </ul>
+              <div className="np-hero-buttons">
+                <a href="#starting-classes" className="np-button" data-analytics-cta="explore_programs" data-analytics-section="hero">
+                  Explore programs <ArrowRight size={18} aria-hidden="true" />
+                </a>
+                <Link to={ENROLL_PATH} className="np-button np-hero-enroll" data-analytics-cta="browse_classes" data-analytics-section="hero">
+                  Enroll <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+                <button className="np-text-button" onClick={() => openMedia('training_film')}>
+                  <span className="np-play-outline"><Play size={13} fill="currentColor" /></span>See us in motion
+                </button>
+              </div>
             </div>
             <div className="np-hero-visual">
               <div className="np-orbit np-orbit-one" aria-hidden="true" /><div className="np-orbit np-orbit-two" aria-hidden="true" />

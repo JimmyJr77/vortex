@@ -138,15 +138,20 @@
   align-items: center;
   gap: 4px;
 }
-.np-nav-schedule {
+.np-nav-schedule, .np-portal-actions .np-nav-enroll {
   display: grid;
   place-items: center;
-  width: 44px;
+  min-width: 44px;
   height: 44px;
   flex-shrink: 0;
   transition: color .2s;
 }
-.np-nav-schedule:hover {
+.np-portal-actions .np-nav-enroll {
+  margin-inline-end: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.np-nav-schedule:hover, .np-nav-enroll:hover {
   color: var(--np-red);
 }
 .np-nav-actions {

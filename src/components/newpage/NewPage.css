@@ -41,6 +41,9 @@
   padding-top: 68px;
   padding-bottom: 66px;
 }
+.np-hero-copy {
+  z-index: 1;
+}
 .np-red-dash {
   height: 2px;
   width: 24px;
@@ -58,27 +61,67 @@
   color: var(--np-red);
 }
 .np-hero-description {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
   font-size: 16px;
   line-height: 1.65;
-  color: var(--np-muted);
-  max-width: 42ch;
 }
-.np-hero-description .np-hero-program-link {
-  display: inline-block;
+.np-hero-description li {
+  display: flex;
+  gap: 10px;
+}
+.np-hero-description li > svg {
+  flex-shrink: 0;
+  margin-top: calc(.825em - 7px);
+  color: var(--np-red);
+}
+.np-hero-description a {
   min-height: 24px;
   color: var(--np-ink);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: .2em;
 }
-.np-hero-program-link:hover {
+.np-hero-description .np-hero-program-link:hover,
+.np-hero-description .np-hero-location {
   color: var(--np-red);
 }
-.np-hero-buttons {
-  display: flex;
+.np-hero-location {
+  display: inline-flex;
   align-items: center;
-  gap: 22px;
+  gap: 6px;
+}
+.np-hero-buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  container-type: inline-size;
+  max-width: 448px;
+  gap: 12px;
   margin-top: 26px;
+}
+.np-hero-buttons .np-hero-enroll {
+  background: #fff;
+  color: var(--np-red);
+}
+.np-hero-buttons .np-hero-enroll:hover {
+  background: #fff2f2;
+}
+.np-hero-buttons .np-text-button {
+  grid-column: 1 / -1;
+  justify-self: center;
+  min-height: 44px;
+}
+@container (max-width: 440px) {
+  .np-hero-buttons .np-button {
+    padding-inline: 8px;
+    gap: 8px;
+  }
+}
+@container (max-width: 330px) {
+  .np-hero-buttons .np-button svg {
+    display: none;
+  }
 }
 .np-text-button {
   display: inline-flex;
@@ -100,11 +143,6 @@
   display: grid;
   place-items: center;
   padding-left: 2px;
-}
-.np-hero .np-hero-location {
-  margin-top: 20px;
-  text-decoration: underline;
-  text-underline-offset: .2em;
 }
 .np-hero-visual {
   position: relative;
@@ -1095,9 +1133,6 @@
   .np-hero-media {
     height: 590px;
   }
-  .np-hero-buttons {
-    gap: 27px;
-  }
 }
 @media(max-width:1150px) {
   .np-hero-grid {
@@ -1105,10 +1140,6 @@
   }
   .np-hero-media {
     height: 535px;
-  }
-  .np-hero-buttons {
-    gap: 15px;
-    flex-wrap: wrap;
   }
   .np-sport-strip>div {
     gap: 15px;
@@ -1310,12 +1341,7 @@
     font-size: 15px;
   }
   .np-hero-buttons {
-    gap: 19px;
     margin-top: 24px;
-  }
-  .np-hero-buttons .np-text-button {
-    font-size: 10px;
-    gap: 8px;
   }
   .np-play-outline {
     width: 27px;
@@ -1608,16 +1634,9 @@
     width: 16px;
     flex-shrink: 0;
   }
-  .np-hero-buttons {
-    display: grid;
-    grid-template-columns: 1.15fr 1fr;
-    gap: 14px;
-  }
   .np-hero-buttons .np-button {
-    padding: 13px 11px;
-    gap: 10px;
+    padding-block: 13px;
     font-size: 12px;
-    white-space: nowrap;
   }
   .np-hero-buttons .np-text-button {
     font-size: 12px;
@@ -1627,9 +1646,6 @@
   .np-text-button {
     min-height: 44px;
     font-size: 14px;
-  }
-  .np-hero .np-hero-location {
-    margin-top: 8px;
   }
   .np-hero-visual {
     margin-left: 0;
@@ -1941,8 +1957,6 @@
   margin-top: 20px;
 }
 @media (max-width: 359px) {
-  .np-hero-buttons { grid-template-columns: 1fr; gap: 7px; }
-  .np-hero-buttons .np-text-button { justify-content: center; }
   .np-triad-tabs button { font-size: 12px; }
   .np-tags > span { font-size: 10px; }
 }
