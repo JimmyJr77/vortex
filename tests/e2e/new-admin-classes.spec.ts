@@ -270,6 +270,60 @@ test('January placement review groups original times under each athlete', async 
   const entry = page.getByRole('article').filter({ hasText: 'Test Athlete' })
   await expect(entry).toHaveCount(1)
   await expect(entry).toContainText('2 weekly spots')
+  await expect(entry.getByRole('button', {name: 'Choose January class'})).toHaveCount(0)
   for (const day of ['Mon','Wed']) await expect(entry).toContainText('Cyclones (Intermediate) · ' + day + ' 4:00 pm – 5:30 pm')
   await expect(entry).toContainText('Enrollment #3 · confirmed since 2026-09-01')
+})
+
+test('January placements show seats, save one time and refresh the remaining enrollment', async ({page}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('vortex_admin','true')
+    localStorage.setItem('adminToken','e2e-admin-token')
+    localStorage.setItem('vortex-admin-info',JSON.stringify({id:1,name:'Staff'}))
+    localStorage.setItem('vortex_admin_portal','new-admin')
+  })
+  const athlete = { name:'Test Athlete', member:5, family:6, age:10, start:'16:00', end:'17:30', form:22,
+    title:'Cyclones', program:'Development Gymnastics', status:'confirmed', since:'2026-09-01', reason:'No exact match' }
+  let saved = false
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const url = new URL(req.url()).pathname
+    let data: unknown = []
+    if (url.endsWith('/access/me')) data = {isMasterAdmin:true,permissions:[],roles:['ADMIN'],user:{id:1}}
+    if (url.endsWith('/new-admin/classes')) data = {rows:[],total:0,page:1,pageSize:25,totalPages:1}
+    if (url.endsWith('/january-schedule')) data = {
+      applied:false, total:2,
+      schedule:[1,3,5].map(day=>({form:22,title:'Cyclones',day,start:'17:30',end:'19:00',code:String(day),capacity:8,remaining:day===3?0:day===1&&saved?1:2})),
+      waiting:(saved?[3]:[1,3]).map(day=>({...athlete,id:day,day,groupId:10+day,slotId:20+day,blocked:saved?{'1':'Time conflict','3':'Full'}:{'3':'Full'}})),
+      placed:saved?[{...athlete,id:1,day:1,groupId:11,slotId:21,blocked:{},manual:'1'}]:[],
+    }
+    if (url.endsWith('/january-schedule/1/move')) {
+      expect(req.method()).toBe('POST')
+      expect(req.postDataJSON()).toEqual({member:5,groupId:11,slotId:21,code:'1',applied:false})
+      saved=true
+    }
+    if (url.endsWith('/january-schedule/3/move')) return route.fulfill({status:409,json:{success:false,message:'This time is full.'}})
+    await route.fulfill({json:{success:true,data}})
+  })
+  await page.goto('/')
+  await page.getByRole('navigation',{name:'Admin sections'}).getByRole('button',{name:'Classes & schedules',exact:true}).click()
+  await page.getByRole('button',{name:'January Orphan schedule'}).click()
+  const pick=page.getByRole('button',{name:'Choose January class'})
+  await expect(pick).toHaveCount(2)
+  await pick.first().click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.getByRole('radio',{name:/Wed.*Full/})).toBeDisabled()
+  const save=dialog.getByRole('button',{name:'Save January placement'})
+  await expect(save).toBeDisabled()
+  await dialog.getByRole('radio',{name:/Mon.*2 of 8 spots left/}).check()
+  await save.click()
+  await expect(pick).toHaveCount(1)
+  await page.getByText('Saved January placements · 1').click()
+  await expect(page.getByRole('button',{name:'Change placement'})).toBeVisible()
+  await pick.click()
+  await expect(dialog.getByRole('radio',{name:/Mon.*1 of 8 spots left.*Time conflict/})).toBeDisabled()
+  await dialog.getByRole('radio',{name:/Fri/}).check()
+  await save.click()
+  await expect(page.getByText('This time is full.')).toBeVisible()
+  await expect(pick).toHaveCount(1)
 })

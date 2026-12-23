@@ -3,7 +3,7 @@ import { registerLeadSalesBoardRoutes } from './leadSalesBoard.js'
 import { registerLeadMailboxRoutes } from './leadMailbox.js'
 import { loadEnrollmentOrder, saveEnrollmentOrder } from '../programs/enrollmentOrder.js'
 import { saveClassSetupDropIns } from '../programs/classSetupDropIns.js'
-import { januaryReview } from '../scheduling/januaryTransition.js'
+import { januaryReview, moveJanuary } from '../scheduling/januaryTransition.js'
 import { loadScheduleExport, scheduleExportPdf } from './scheduleExport.js'
 import { changeLeadLifecycle } from './leadLifecycle.js'
 import { classRoster } from './classRoster.js'
@@ -226,6 +226,9 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.post('/api/signup/lead/:id/complete',invitationLoginLimit,handler(req=>completeLeadRegistration(pool,req.params.id,req.body,{ip:req.ip,userAgent:req.get('user-agent')})))
   app.post('/api/signup/lead/:id/trial',invitationLoginLimit,handler(req=>bookLeadInvitationTrial(pool,req.params.id,req.body)))
   app.get(`${base}/january-schedule`,privateSummary,allow(['classes.view','members.view']),handler(req=>januaryReview(pool,facility(req))))
+  app.post(`${base}/january-schedule/:id/move`,privateSummary,
+    allow(['classes.view','members.view','members.edit','scheduling.manage']),schedulingScopeMiddleware(pool,'signup'),
+    handler(req=>moveJanuary(pool,req.canonicalAccess,req.params.id,req.body)))
   app.get(`${base}/classes/schedule.pdf`,allow('classes.view'),handler(async (req,res)=>{
     const data=await loadScheduleExport(pool,facility(req))
     const pdf=await scheduleExportPdf(data)
