@@ -5,6 +5,7 @@ import { lockRecipient } from './crmFollowUp.js'
 import { createLead } from './leads.js'
 import { acceptedTwilioStatuses } from './leadSalesTwilio.js'
 import { kinConnection, kinRequest, validKinId } from './leadSalesSms.js'
+import { kinSmsFormId, syncKinSmsConsent } from './leadKinSmsConsent.js'
 
 const contactKey = (contact, connection) => contact?.locationId === connection.locationId && validKinId(contact.id)
 const matchesPhone = column => `(
@@ -220,6 +221,9 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
         ? await linkContact(db, facilityId, connection, contact) : 'skipped'
       results[action]++
     }
+    if (env.LEAD_KIN_SMS_CONSENT_FORM_ID === kinSmsFormId) {
+      results.consent = await syncKinSmsConsent(db, facilityId, connection, request)
+    }
     if (env.LEAD_KIN_MIRROR_EMAIL === 'true') {
       const noteUserId = env.LEAD_KIN_NOTE_USER_ID?.trim()
       if (validKinId(noteUserId)) {
@@ -247,7 +251,7 @@ export function startKinLeadSync(pool) {
   if (!Number.isSafeInteger(facilityId) || facilityId < 1 || !process.env.LEAD_KIN_PIPELINE_ID) return
   const run = () => syncKinLeads(pool, facilityId)
     .then(result => {
-      if (result && (result.imported || result.linked || result.skipped || result.notes)) {
+      if (result && (result.imported || result.linked || result.skipped || result.notes || result.consent)) {
         console.info('[lead-kin] sync totals', result)
       }
     })
