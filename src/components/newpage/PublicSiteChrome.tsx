@@ -2,7 +2,7 @@ import { useRef, useState, type MouseEventHandler } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpRight, CalendarDays, Menu, X } from 'lucide-react'
 import { BUSINESS_NAP, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
-import { ENROLL_PATH } from '../../config/enrollSites'
+import { MEMBER_ENROLLMENT_PATH } from '../../config/enrollSites'
 import { TRIAL_NAVIGATION_ANCHOR } from '../../config/publicCatalog'
 import guideIndex from '../../config/publicGuideIndex.json'
 import { useSiteHeaderHeight } from '../../hooks/useSiteHeaderHeight'
@@ -39,7 +39,7 @@ export function PublicSiteHeader({ isLoggedIn, onLogin, adultProgram = false, ho
     </Link>
   )
   const enrollLink = (
-    <Link className="np-nav-enroll" to={ENROLL_PATH} data-analytics-cta="browse_classes" data-analytics-section="navigation" onClick={closeMenu}>
+    <Link className="np-nav-enroll" to={MEMBER_ENROLLMENT_PATH} data-analytics-cta="browse_classes" data-analytics-section="navigation" onClick={closeMenu}>
       Enroll
     </Link>
   )

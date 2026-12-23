@@ -51,6 +51,8 @@
 .np-account-login-submit svg { flex-shrink: 0; }
 .np-account-login .np-account-login-submit:hover:not(:disabled) { background: #a91c24; border-color: #a91c24; }
 .np-account-login .np-account-login-submit:disabled { opacity: .6; cursor: wait; }
+.np-account-login .np-account-login-signup { margin-top: -8px; background: #fff; color: var(--login-red); }
+.np-account-login .np-account-login-signup:hover:not(:disabled) { background: #fff3f2; }
 .np-account-login .np-account-login-switch { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin-top: -12px; padding: 8px; border: 0; background: transparent; color: var(--login-red); font-size: 13px; font-weight: 600; }
 .np-account-login-switch:hover { text-decoration: underline; text-underline-offset: 4px; }
 .np-account-login-notice { margin: 0 0 20px; padding: 13px 15px; border: 1px solid; border-radius: 6px; font-size: 14px; overflow-wrap: anywhere; }
