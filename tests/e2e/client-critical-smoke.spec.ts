@@ -3,9 +3,9 @@ import type { SchedulingCalendarEvent } from '../../src/utils/schedulingApi'
 
 const classDate = '2027-01-12'
 const earlierDate = '2027-01-11'
-const cyclones: SchedulingCalendarEvent = {
+const tornadoes: SchedulingCalendarEvent = {
   id: '30:98:107:2027-01-12', date: classDate, startTime: '18:00', endTime: '19:30',
-  formId: 30, classEventId: 14, programsId: 9, programName: 'Fit & Flip', className: 'Cyclones',
+  formId: 30, classEventId: 14, programsId: 9, programName: 'Fit & Flip', className: 'Tornadoes',
   classDescription: null, skillLevel: null, skillRequirements: null, ageMin: 8, ageMax: 11,
   offeringId: 18, offeringLabel: null, offeringStartDate: null, offeringEndDate: null,
   slotGroupId: 98, timeSlotId: 107, maxParticipants: 6, signupCount: 2, waitlistCount: 0,
@@ -132,14 +132,15 @@ test.describe('Client-critical smoke flows', () => {
   })
 
   test('families can distinguish the two Cyclones programs', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-22T15:00:00Z'))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/gymnastics#gymnastics-level-intermediate')
     const intermediate = page.locator('#gymnastics-level-intermediate')
-    await intermediate.getByRole('link', { name: 'Compare both Cyclones programs' }).click()
+    await intermediate.getByRole('link', { name: 'Compare Tornadoes and Cyclones across programs' }).click()
     await expect(page).toHaveURL('/fit-and-flip#compare-cyclones-classes')
     const comparison = page.locator('#compare-cyclones-classes')
-    await expect(comparison.getByRole('heading', { name: 'Which Cyclones class should I choose?' })).toBeInViewport()
-    await expect(comparison.getByText(/welcomes beginners ages 8–11 and 12–15/)).toBeVisible()
+    await expect(comparison.getByRole('heading', { name: 'How do Tornadoes and Cyclones differ between programs?' })).toBeInViewport()
+    await expect(comparison.getByText(/Tornadoes for ages 8–11 and Cyclones for ages 12–15/)).toBeVisible()
     await comparison.getByRole('link', { name: 'Check the intermediate gymnastics Cyclones skills' }).click()
     await expect(page).toHaveURL('/gymnastics#gymnastics-level-intermediate')
     await expect(intermediate.getByRole('heading', { name: 'Intermediate Cyclones' })).toBeInViewport()
@@ -222,7 +223,7 @@ test.describe('Client-critical smoke flows', () => {
       .toHaveAttribute('href', '/contact#inside-the-gym')
   })
 
-  test('families can reach the conditioning example and Cyclones schedule from strength and in-season guidance', async ({ page }) => {
+  test('families can reach the conditioning example and Fit & Flip schedule from strength and in-season guidance', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const conditioning = page.locator('#conditioning')
     for (const [path, link] of [
@@ -234,7 +235,7 @@ test.describe('Client-critical smoke flows', () => {
       await expect(page).toHaveURL('/fit-and-flip#conditioning')
       await expect(conditioning.getByRole('heading', { name: 'Youth conditioning for sports' })).toBeInViewport()
       await expect(conditioning.getByText(/repeat a short shuttle/)).toBeVisible()
-      await conditioning.getByRole('link', { name: 'See weekly Cyclones class times' }).click()
+      await conditioning.getByRole('link', { name: 'See weekly Fit & Flip class times' }).click()
       await expect(page).toHaveURL('/fit-and-flip#fit-flip-schedule')
       await expect(page.getByRole('heading', { name: 'Recurring Fit & Flip class times' })).toBeInViewport()
     }
@@ -300,6 +301,7 @@ test.describe('Client-critical smoke flows', () => {
   })
 
   test('public homepage renders core CTAs', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-22T15:00:00Z'))
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { level: 1, name: 'Gymnastics & Youth Athletic Training in Bowie, MD' })).toBeVisible()
     const navigation = page.getByRole('navigation', { name: 'Main navigation' })
@@ -417,7 +419,7 @@ test.describe('Client-critical smoke flows', () => {
     await expect(youthTraining.getByRole('heading', { level: 2 })).toBeInViewport()
     await expect(youthTraining.getByText(/comparing Vortex with Redline Athletics or The GOAT Lab/)).toBeVisible()
     await expect(youthTraining.getByRole('link', { name: 'See a Fit & Flip class example' })).toHaveAttribute('href', '/fit-and-flip#fit-flip-class-example')
-    await youthTraining.getByRole('link', { name: 'Check Cyclones trial and drop-in dates' }).click()
+    await youthTraining.getByRole('link', { name: 'Check Fit & Flip trial and drop-in dates' }).click()
     await expect(page).toHaveURL('/drop-in?program=Fit%20%26%20Flip')
 
     await page.goto('/fit-and-flip#speed-agility')
@@ -431,7 +433,7 @@ test.describe('Client-critical smoke flows', () => {
     await expect(page).toHaveURL('/blog/athletic-development-young-athletes#soccer-speed-and-agility')
     const soccer = page.locator('#soccer-speed-and-agility')
     await expect(soccer.getByRole('heading', { name: 'Speed and agility for youth soccer' })).toBeInViewport()
-    await expect(soccer.getByRole('link', { name: 'See weekly Fit & Flip times for both age groups' }))
+    await expect(soccer.getByRole('link', { name: 'See weekly Fit & Flip times for all age groups' }))
       .toHaveAttribute('href', '/fit-and-flip#fit-flip-schedule')
     await expect(soccer.getByRole('link', { name: 'See Bowie FC’s soccer skills programs' }))
       .toHaveAttribute('href', 'https://bowiesoccer.com/programs/')
@@ -668,6 +670,7 @@ test.describe('Client-critical smoke flows', () => {
   })
 
   test('the class board keeps named placement links when the live catalog fails', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-22T15:00:00Z'))
     await page.route('**/api/public/classes-offered', route => route.fulfill({
       status: 503, json: { success: false, message: 'Class catalog unavailable' },
     }))
@@ -675,7 +678,7 @@ test.describe('Client-critical smoke flows', () => {
     await page.goto('/read-board')
     const classes = page.getByRole('region', { name: 'Gymnastics and fitness classes in Bowie' })
     await expect(classes.getByRole('link', { name: 'Dirt Devils and Twisters for ages 2–5' })).toHaveAttribute('href', '/gymnastics#preschool')
-    await expect(classes.getByText('Fit & Flip Cyclones classes for ages 8–11 and 12–15', { exact: false })).toBeVisible()
+    await expect(classes.getByText('Fit & Flip offers Tornadoes for ages 8–11 and Cyclones for ages 12–15', { exact: false })).toBeVisible()
     await expect(classes.getByRole('link', { name: 'Plan your first Typhoons class' })).toHaveAttribute('href', '/adult-gymnastics#adult-availability')
     await classes.getByRole('link', { name: 'Tumbling and trampoline skills in youth classes' }).click()
     await expect(page).toHaveURL('/gymnastics#trampoline-tumbling')
@@ -822,7 +825,7 @@ test.describe('Client-critical smoke flows', () => {
       success: true, data: { programs: [
         { id: developmentalProgram, displayName: 'Development Gymnastics', classes,
           pricingCostOptions: [{ key: 'monthly_flat', enabled: true, amountCents: 99999 }] },
-        { id: 9, displayName: 'Fit & Flip', classes: [enrollmentClass(30, 'Cyclones (8–11)', 'BEGINNER')] },
+        { id: 9, displayName: 'Fit & Flip', classes: [enrollmentClass(30, 'Tornadoes (8–11)', 'BEGINNER')] },
         { id: 13, displayName: 'Vortex Gymnastics Team', classes: [enrollmentClass(31, 'Team', 'ADVANCED')] },
       ] },
     } }))
@@ -912,7 +915,7 @@ test.describe('Client-critical smoke flows', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     const program = 'Fit & Flip'
     const groups = [
-      { id: 41, formId: 30, displayName: 'Cyclones (8–11)', ageMin: 8, priceCents: 15000 },
+      { id: 41, formId: 30, displayName: 'Tornadoes (8–11)', ageMin: 8, priceCents: 15000 },
       { id: 42, formId: 31, displayName: 'Cyclones (12–15)', ageMin: 12, priceCents: 16000 },
     ]
     let scheduleRequests = 0
@@ -962,7 +965,7 @@ test.describe('Client-critical smoke flows', () => {
     await expect(page).toHaveURL('/fit-and-flip#fit-flip-class-pricing')
     const pricing = page.locator('#fit-flip-class-pricing')
     const cards = pricing.locator('.np-youth-booking-classes > li')
-    await expect(cards.getByRole('heading', { level: 4 })).toHaveText(['Cyclones (8–11)', 'Cyclones (12–15)'])
+    await expect(cards.getByRole('heading', { level: 4 })).toHaveText(['Tornadoes (8–11)', 'Cyclones (12–15)'])
     await expect(cards.nth(0).locator('dd')).toHaveText(['$150.00', '$50.00'])
     await expect(cards.nth(1).locator('dd')).toHaveText(['$160.00', '$60.00'])
     await expect(pricing.locator('.np-class-pricing')).toHaveCount(0)
@@ -982,12 +985,12 @@ test.describe('Client-critical smoke flows', () => {
   test('Day view labels full classes and preserves the selected date and time', async ({ page }) => {
     await page.clock.setFixedTime(new Date(`${classDate}T12:00:00`))
     const events = [
-      cyclones,
-      { ...cyclones, id: 'full', className: 'Full Cyclones', slotGroupId: 99, timeSlotId: 108,
+      tornadoes,
+      { ...tornadoes, id: 'full', className: 'Full Tornadoes', slotGroupId: 99, timeSlotId: 108,
         startTime: '19:00', signupCount: 6, spotsRemaining: 0, isFull: true },
-      { ...cyclones, id: 'cancelled', className: 'Cancelled Cyclones', isCancelled: true },
-      { ...cyclones, id: 'assessment', className: 'Trial Assessment', isTrialAssessment: true },
-      { ...cyclones, id: 'past', className: 'Earlier Cyclones', date: earlierDate },
+      { ...tornadoes, id: 'cancelled', className: 'Cancelled Tornadoes', isCancelled: true },
+      { ...tornadoes, id: 'assessment', className: 'Trial Assessment', isTrialAssessment: true },
+      { ...tornadoes, id: 'past', className: 'Earlier Tornadoes', date: earlierDate },
     ]
     await page.route('**/api/scheduling/calendar?*', route => route.fulfill({
       json: { success: true, data: { year: 2027, month: 1, events, tbdPatterns: [] } },
@@ -999,7 +1002,7 @@ test.describe('Client-critical smoke flows', () => {
     await page.goto('/read-board#schedule')
     const calendar = page.locator('section#schedule')
     await calendar.getByRole('button', { name: /^day$/i }).click()
-    await expect(calendar.getByText('Fit & Flip · Cancelled Cyclones', { exact: true })).toBeVisible()
+    await expect(calendar.getByText('Fit & Flip · Cancelled Tornadoes', { exact: true })).toBeVisible()
     await expect(calendar.getByText('Fit & Flip · Trial Assessment', { exact: true })).toBeVisible()
 
     const signup = calendar.getByRole('link', { name: 'Sign Up', exact: true })
@@ -1012,7 +1015,7 @@ test.describe('Client-critical smoke flows', () => {
       `/enroll?form=30&offeringId=18&slotGroupId=99&timeSlotId=108&enrollmentStartDate=${classDate}`)
 
     await calendar.getByRole('button', { name: 'Previous period', exact: true }).click()
-    await expect(calendar.getByText('Fit & Flip · Earlier Cyclones', { exact: true })).toBeVisible()
+    await expect(calendar.getByText('Fit & Flip · Earlier Tornadoes', { exact: true })).toBeVisible()
     await expect(signup).toHaveCount(0)
     await expect(waitlist).toHaveCount(0)
   })
@@ -1029,8 +1032,8 @@ test.describe('Client-critical smoke flows', () => {
       const isToday = start === classDate && params.get('endDate') === classDate
       if (isToday) await holdToday
       const events = start === earlierDate
-        ? [{ ...cyclones, id: 'earlier', date: earlierDate, className: 'Earlier Cyclones' }]
-        : isToday ? [cyclones] : []
+        ? [{ ...tornadoes, id: 'earlier', date: earlierDate, className: 'Earlier Tornadoes' }]
+        : isToday ? [tornadoes] : []
       const response = { json: { success: true, data: { year: 2027, month: 1, events, tbdPatterns: [] } } }
       if (isToday) {
         try {
@@ -1058,7 +1061,7 @@ test.describe('Client-critical smoke flows', () => {
       await calendar.getByRole('button', { name: /^day$/i }).click()
       await todayRequest
       await calendar.getByRole('button', { name: 'Previous period', exact: true }).click()
-      const earlierClass = calendar.getByText('Fit & Flip · Earlier Cyclones', { exact: true })
+      const earlierClass = calendar.getByText('Fit & Flip · Earlier Tornadoes', { exact: true })
       await expect(earlierClass).toBeVisible()
       releaseToday()
       await todayFinished

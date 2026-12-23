@@ -1,7 +1,9 @@
+import { fitFlipAges } from '../../config/januarySchedule'
 import { useEffect } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { ATHLETIC_DEVELOPMENT_GUIDE } from '../../config/athleticDevelopmentGuide'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from '../../config/bowieYouthSportsGuide'
 import { BUSINESS_NAP, CONTACT_INQUIRY_PATH } from '../../config/contact'
 import { GYMNASTICS_VS_TUMBLING_GUIDE } from '../../config/gymnasticsVsTumblingGuide'
@@ -32,7 +34,7 @@ export default function BowieYouthSportsGuide() {
             <p className="athletic-guide-lead">
               Looking for youth sports in Bowie? At Vortex Athletics &amp; Gymnastics, children can start
               gymnastics at age 2 or build strength, jumping skills, and body control in Fit &amp; Flip
-              from ages 8–15. Use this guide to choose a Vortex class that fits your child and their sports schedule.
+              from ages {fitFlipAges}. Use this guide to choose a Vortex class that fits your child and their sports schedule.
             </p>
             <GuideByline datePublished={BOWIE_YOUTH_SPORTS_GUIDE.datePublished} dateModified={BOWIE_YOUTH_SPORTS_GUIDE.dateModified} />
             <div className="athletic-guide-actions">
@@ -182,7 +184,7 @@ export default function BowieYouthSportsGuide() {
               <Link to="/gymnastics#trampoline-tumbling">Find coached floor tumbling in Vortex’s group gymnastics classes</Link>.
               For a class focused on floor or track skills,{' '}
               <Link to={`${GYMNASTICS_VS_TUMBLING_GUIDE.path}#nearby-tumbling-classes`}>choose a Vortex tumbling pathway</Link>{' '}
-              and check what your child needs to know before starting. Fit &amp; Flip offers athletes ages 8–15 coached
+              and check what your child needs to know before starting. Fit &amp; Flip offers athletes ages {fitFlipAges} coached
               strength, jumping, and body control practice alongside their sport.{' '}
               <Link to="/fit-and-flip#body-control">See what Fit &amp; Flip athletes practice</Link>.
             </li>
@@ -205,10 +207,10 @@ export default function BowieYouthSportsGuide() {
               <a href="https://southbowiesharks.org/winter-sports-are-open/sbbgcc-basketball/">Check Sharks winter basketball</a>
             </li>
             <li>
-              <strong>Indoor fitness and athletic development.</strong> Fit &amp; Flip’s Cyclones classes in Bowie
-              combine strength work, jumps, and tumbling for ages 8–11 and 12–15. Check dates for a single class
+              <strong>Indoor fitness and athletic development.</strong> Fit &amp; Flip offers {FIT_AND_FLIP_AGE_GROUPS}.
+              All classes combine strength work, jumps, and tumbling. Check dates for a single class
               or compare times for weekly enrollment.{' '}
-              <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Cyclones drop-in dates</Link> ·{' '}
+              <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Fit &amp; Flip drop-in dates</Link> ·{' '}
               <Link to="/fit-and-flip#fit-flip-schedule">See weekly Fit &amp; Flip times</Link>
             </li>
           </ul>
@@ -247,7 +249,7 @@ export default function BowieYouthSportsGuide() {
             If they want to get stronger or move with more control, look for coached youth fitness. Fit &amp; Flip
             combines strength work, jumps, and gymnastics-inspired movement. It can give a beginner a place to start
             or support a child who already plays a sport. <Link to="/fit-and-flip">Explore Fit &amp; Flip</Link> or{' '}
-            <Link to={FIT_AND_FLIP_DROP_IN_HREF}>check dates for a single Cyclones class</Link>.
+            <Link to={FIT_AND_FLIP_DROP_IN_HREF}>check dates for a single Fit &amp; Flip class</Link>.
           </p>
           <p>
             A single-day class gives your child a chance to try an activity before committing to a weekly schedule.{' '}
@@ -290,12 +292,12 @@ export default function BowieYouthSportsGuide() {
           </p>
           <p>
             <strong>At Vortex, Fit &amp; Flip combines coached strength work, jumps, and gymnastics-inspired body control.</strong>{' '}
-            The 90-minute Cyclones classes serve ages 8–11 and 12–15. Beginners can start with a class,
+            We offer {FIT_AND_FLIP_AGE_GROUPS}. All classes last 90 minutes. Beginners can start with a class,
             and families can choose a single visit or weekly enrollment.
           </p>
           <p>
             <Link to="/fit-and-flip#fit-flip-class-example">See a Fit &amp; Flip class example</Link> ·{' '}
-            <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Cyclones trial and drop-in dates</Link> ·{' '}
+            <Link to={FIT_AND_FLIP_DROP_IN_HREF}>Check Fit &amp; Flip trial and drop-in dates</Link> ·{' '}
             <Link to="/fit-and-flip#fit-flip-class-pricing">Compare Vortex Fit &amp; Flip prices</Link>
           </p>
           <p>
@@ -361,7 +363,7 @@ export default function BowieYouthSportsGuide() {
           <p>
             Parkour, ninja courses, and gymnastics can all involve jumping, balancing, and controlling a landing.
             The class format matters: obstacle-course play and coached skill practice offer different experiences.
-            Vortex’s Fit &amp; Flip focuses on coached strength, jumping, and tumbling for ages 8–15.
+            Vortex’s Fit &amp; Flip focuses on coached strength, jumping, and tumbling for ages {fitFlipAges}.
             If those are the skills your child enjoys,{' '}
             <Link to="/fit-and-flip#body-control">see Vortex’s body-control training</Link> or{' '}
             <Link to="/fit-and-flip#training-fit">find a first Fit &amp; Flip class</Link>.
@@ -379,7 +381,7 @@ export default function BowieYouthSportsGuide() {
           <p>
             The <a href="https://www.cityofbowie.org/104/Gymnasium">city-run Bowie Gymnasium</a> offers court
             activities and has no fitness equipment. For a coached option, Vortex’s 90-minute Cyclones classes
-            for ages 12–15 include strength work, jumps, and tumbling.{' '}
+            for teens include strength work, jumps, and tumbling.{' '}
             <Link to="/fit-and-flip#fit-flip-schedule">See weekly Cyclones class times</Link>.
           </p>
         </section>
@@ -436,7 +438,7 @@ export default function BowieYouthSportsGuide() {
             </li>
           </ul>
           <p className="mt-4">
-            At Vortex, eligible athletes ages 8–15 can <Link to="/fit-and-flip#training-fit">look for a free Fit &amp; Flip trial</Link>.
+            At Vortex, eligible athletes ages {fitFlipAges} can <Link to="/fit-and-flip#training-fit">look for a free Fit &amp; Flip trial</Link>.
           </p>
         </section>
 

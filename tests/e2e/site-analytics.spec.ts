@@ -41,7 +41,7 @@ async function mockSite(page: Page) {
       data = {
         program: 'fit-flip', age, ageBand: age >= 12 ? { min: 12, max: 15 } : { min: 8, max: 11 }, classes: [],
         sessions: [{
-          classId: 104, slotGroupId: 200, className: age >= 12 ? 'Cyclones (12–15)' : 'Cyclones', date: '2027-01-12',
+          classId: 104, slotGroupId: 200, className: age >= 12 ? 'Cyclones (12–15)' : 'Tornadoes (8–11)', date: '2027-01-12',
           startTime: '16:00:00', endTime: '17:00:00', enrolledCount: 3, spotsRemaining: 4, isFull: false,
         }],
       }
@@ -209,14 +209,14 @@ test('records trial decision points without collecting age, class dates, or a fa
   await page.getByRole('button', { name: /Choose Fit & Flip/ }).click()
   await page.getByLabel('Your child’s age').fill('10')
   await page.getByRole('button', { name: 'Find available classes' }).click()
-  await page.getByRole('button', { name: /Cyclones.*spot/ }).click()
+  await page.getByRole('button', { name: /Tornadoes.*spot/ }).click()
   await page.getByRole('button', { name: 'Yes, use our free trial' }).click()
   await expect.poll(() => events.filter(event => /^trial_/.test(event.eventName)).map(event => event.eventName)).toEqual([
     'trial_start', 'trial_availability', 'trial_class_select', 'trial_registration_start',
   ])
   const trial = events.filter(event => event.eventName.startsWith('trial_'))
   expect(trial.find(event => event.eventName === 'trial_availability')?.properties).toEqual({ program_slug: 'fit-flip', outcome: 'available' })
-  expect(JSON.stringify(trial.map(event => event.properties))).not.toMatch(/age|2027-01-12|cyclones|potty|slotGroupId|memberId/i)
+  expect(JSON.stringify(trial.map(event => event.properties))).not.toMatch(/age|2027-01-12|cyclones|tornadoes|potty|slotGroupId|memberId/i)
 })
 
 test('homepage trial links keep the original source when opened by fragment', async ({ page }) => {
@@ -297,6 +297,7 @@ test('attributes consented training film views to the canonical page', async ({ 
 })
 
 test('opens a preselected trial from the program page and credits the signup to that page', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-22T15:00:00Z'))
   const events = await mockSite(page)
   await page.goto('/blog/athletic-development-young-athletes')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -311,7 +312,7 @@ test('opens a preselected trial from the program page and credits the signup to 
   await fitTrial.click()
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('heading', { name: 'How old is your athlete?' })).toBeVisible()
-  await expect(dialog.getByText('Cyclones classes are grouped into ages 8–11 and 12–15.', { exact: false })).toBeVisible()
+  await expect(dialog.getByText('We offer Tornadoes for ages 8–11 and Cyclones for ages 12–15.', { exact: false })).toBeVisible()
   await expect(dialog.getByText('Enter the age your child will be on the day they attend.', { exact: false })).toBeVisible()
   await dialog.getByLabel('Your child’s age').fill('12')
   const availability = page.waitForRequest(request => new URL(request.url()).pathname === '/api/public/free-trials')

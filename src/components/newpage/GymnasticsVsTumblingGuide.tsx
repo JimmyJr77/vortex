@@ -1,7 +1,9 @@
+import { fitFlipAges } from '../../config/januarySchedule'
 import { useEffect } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from '../../config/bowieYouthSportsGuide'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { contactInquiryHref, CONTACT_INQUIRY_PATH } from '../../config/contact'
 import { GYMNASTICS_VS_TUMBLING_GUIDE } from '../../config/gymnasticsVsTumblingGuide'
 import { PRESCHOOL_GYMNASTICS_GUIDE } from '../../config/preschoolGymnasticsGuide'
@@ -110,8 +112,8 @@ export default function GymnasticsVsTumblingGuide() {
             <li>
               <strong>To build strength and power for tumbling, cheer, or another sport.</strong> Explore{' '}
               <Link to="/fit-and-flip#body-control">Fit &amp; Flip</Link>. Coaches combine resistance work
-              and jump training with drills on trampolines and tumble tracks. Fit &amp; Flip Cyclones trial
-              groups cover ages 8–11 and 12–15.
+              and jump training with drills on trampolines and tumble tracks. We offer trials in
+              {' '}{FIT_AND_FLIP_AGE_GROUPS}.
             </li>
             <li>
               <strong>To focus on a particular floor or track skill.</strong> Tell Vortex what your child can do
@@ -188,7 +190,7 @@ export default function GymnasticsVsTumblingGuide() {
               <Link to="/gymnastics#beginner">See beginner skills and classes</Link> or{' '}
               <Link to="/gymnastics#open-free-trial">find a Tornadoes trial</Link> for ages 6–17.</li>
             <li><strong>Build strength and body control.</strong> Fit &amp; Flip combines strength work, jumps, and
-              gymnastics-inspired movement for ages 8–15.{' '}
+              gymnastics-inspired movement for ages {fitFlipAges}.{' '}
               <Link to="/fit-and-flip#body-control">See how Vortex trains body control</Link>.</li>
             <li><strong>Work toward a specific skill.</strong> Share your child’s age, experience, and goal.{' '}
               <Link to={contactInquiryHref('trampoline-tumbling')}>Ask Vortex about tumbling placement</Link>{' '}
@@ -208,7 +210,7 @@ export default function GymnasticsVsTumblingGuide() {
           </p>
           <p>
             At Vortex, Fit &amp; Flip uses trampolines and tumble tracks as part of strength and body-control
-            training for ages 8–15.{' '}
+            training for ages {fitFlipAges}.{' '}
             <Link to="/fit-and-flip#body-control">See how Fit &amp; Flip uses trampolines</Link>.
           </p>
           <p>

@@ -59,7 +59,13 @@ export function trialAgeOnDate(dateOfBirth, classDate) {
   return atYear - year - (atMonth < month || (atMonth === month && atDay < day) ? 1 : 0)
 }
 
-export function fitFlipAgeBand(age) {
+export function fitFlipAgeBand(age, january = false) {
+  if (january) {
+    if (age >= 7 && age <= 9) return { min: 7, max: 9 }
+    if (age >= 10 && age <= 12) return { min: 10, max: 12 }
+    if (age >= 13 && age <= 15) return { min: 13, max: 15 }
+    return null
+  }
   if (age >= 8 && age <= 11) return { min: 8, max: 11 }
   if (age >= 12 && age <= 15) return { min: 12, max: 15 }
   return null
@@ -81,11 +87,18 @@ export function matchesFreeTrialClass(row, program, age, qualification = {}) {
   if ((min != null && age < min) || (max != null && age > max)) return false
   if (row.isTrialAssessment === true && (program !== 'gymnastics' || qualification.gymnasticsTrack !== 'experienced')) return false
   if (program === 'fit-flip') {
-    const band = fitFlipAgeBand(age)
-    // Both introductory cohort names are used in the staff-managed catalog.
-    if (!band || !fitFlip || !/\b(?:cyclones?|tornado(?:e)?s?)\b/i.test(row.className ?? '')) return false
+    const january = min === 7 || min === 10 || min === 13
+    const band = fitFlipAgeBand(age, january)
+    // Follow the published class metadata, including the original two-group catalog.
+    if (!band || !fitFlip || !/\b(?:twisters?|cyclones?|tornado(?:e)?s?)\b/i.test(row.className ?? '')) return false
     // Prefer canonical age metadata; names support older configured classes without both bounds.
-    if (min != null && max != null) return min === band.min && max === band.max
+    if (min != null && max != null) {
+      if (january) {
+        const name = { 7: 'Twisters', 10: 'Tornadoes', 13: 'Cyclones' }[min]
+        if (!row.className.toLowerCase().includes(name.toLowerCase())) return false
+      }
+      return min === band.min && max === band.max
+    }
     return new RegExp(`\\b${band.min}\\s*[-–—]\\s*${band.max}\\b`).test(row.className ?? '')
   }
   if (fitFlip || !/gymnastics/i.test(`${row.programName ?? ''} ${row.sportName ?? ''}`)) return false
@@ -128,7 +141,8 @@ export function filterFreeTrialCatalog(catalog, { program, age, now = new Date()
   return {
     program,
     age,
-    ageBand: program === 'fit-flip' ? fitFlipAgeBand(age) : null,
+    ageBand: program === 'fit-flip' ? fitFlipAgeBand(age, catalog.classes.some(row =>
+      [7,10,13].includes(Number(row.ageMin)) && /fit\s*(?:&|and)?\s*flip/i.test(row.programName ?? ''))) : null,
     ...(program === 'gymnastics' ? { gymnasticsRouting: gymnasticsRouting(age) } : {}),
     classes: catalog.classes.filter(row => classIds.has(row.classId)).map(row => ({ ...row, benefitType: 'free_trial', totalCents: 0 })),
     sessions,

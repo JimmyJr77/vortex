@@ -243,3 +243,33 @@ test('trial assessment schedules only offer the free-trial availability setting'
   await expect(detailAvailability(page, 'Mon')).toHaveText('Free trials: Blocked')
   expect(writes).toEqual([{ scope: 'class', timeSlotId: 101, allowFreeTrials: false }])
 })
+
+test('January placement review groups original times under each athlete', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('vortex_admin', 'true')
+    localStorage.setItem('adminToken', 'e2e-admin-token')
+    localStorage.setItem('vortex-admin-info', JSON.stringify({ id: 1, name: 'Class Manager' }))
+    localStorage.setItem('vortex_admin_portal', 'new-admin')
+  })
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    let data: unknown = []
+    if (path === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: ['classes.view','members.view'], roles: ['ADMIN'], user: { id: 1 } }
+    if (path === '/api/admin/new-admin/classes') data = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 1 }
+    if (path === '/api/admin/new-admin/january-schedule') data = {
+      applied: false, schedule: [], total: 2,
+      waiting: [1,3].map(day => ({ name: 'Test Athlete', member: 5, family: 6, day, id: day,
+        age: 9, start: '16:00', end: '17:30', form: 22, title: 'Cyclones', program: 'Development Gymnastics',
+        status: 'confirmed', since: '2026-09-01', groupId: 33, slotId: 34, reason: 'No exact match' })),
+    }
+    await route.fulfill({ json: { success: true, data } })
+  })
+  await page.goto('/')
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Classes & schedules', exact: true }).click()
+  await page.getByRole('button', { name: 'January Orphan schedule' }).click()
+  const entry = page.getByRole('article').filter({ hasText: 'Test Athlete' })
+  await expect(entry).toHaveCount(1)
+  await expect(entry).toContainText('2 weekly spots')
+  for (const day of ['Mon','Wed']) await expect(entry).toContainText('Cyclones (Intermediate) · ' + day + ' 4:00 pm – 5:30 pm')
+  await expect(entry).toContainText('Enrollment #3 · confirmed since 2026-09-01')
+})

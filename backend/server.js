@@ -123,6 +123,7 @@ import { ensureCoachingWhyLayerSchema } from './platform/ensureCoachingWhyLayerS
 import { ensureCoachingNeedsEngineSchema } from './platform/ensureCoachingNeedsEngineSchema.js'
 import { logWarn, reportError } from './observability/logger.js'
 import { startAccountInviteReminderScheduler } from './email/accountInviteReminderService.js'
+import { startJanuaryTransition } from './scheduling/januaryTransition.js'
 import { startDailyRosterScheduler } from './scheduling/dailyRosterScheduler.js'
 import { isIsolatedAdminDevelopment } from './newAdmin/localDevelopment.js'
 import { startMessageThreadAutoArchiveScheduler } from './platform/messageThreadAutoArchiveService.js'
@@ -11898,6 +11899,7 @@ const startServer = async () => {
         console.log(`[Server ${workerId}] 🚀 Server running on port ${PORT} (worker ${workerId})`)
         registerEmailPool(pool)
         if (!isIsolatedAdminDevelopment(process.env)) {
+        startJanuaryTransition(pool)
         startDailyRosterScheduler(pool)
         startAccountInviteReminderScheduler(pool)
         startMessageThreadAutoArchiveScheduler(pool)

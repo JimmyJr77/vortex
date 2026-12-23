@@ -4,6 +4,8 @@ import type { FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, ChevronDown, Clock3, LoaderCircle, RefreshCw, Users } from 'lucide-react'
 import { CONTACT_INQUIRY_PATH, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
+import { januarySchedule } from '../../config/januarySchedule'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { fetchFreeTrialAvailability, type FreeTrialAvailability, type FreeTrialProgram, type FreeTrialSession, type GymnasticsTrialAnswers } from '../../utils/freeTrialApi'
 import NewPageTrialRegistration from './NewPageTrialRegistration'
 import './NewPageFreeTrial.css'
@@ -217,7 +219,7 @@ export default function NewPageFreeTrial({
       <form className="np-trial-age-form" onSubmit={submitAge}>
         <label htmlFor="np-trial-age">Your child’s age</label>
         <div className="np-trial-age-input"><input id="np-trial-age" type="number" inputMode="numeric" min="1" max="17" step="1" required value={ageInput} onChange={event => { setAgeInput(event.target.value); setError('') }} aria-describedby="np-trial-age-help" autoComplete="off" placeholder="e.g. 10" /><span>years old</span></div>
-        <p id="np-trial-age-help">Enter the age your child will be on the day they attend. {program === 'fit-flip' ? 'Cyclones classes are grouped into ages 8–11 and 12–15. ' : ''} We’ll confirm eligibility using their date of birth at registration.</p>
+        <p id="np-trial-age-help">Enter the age your child will be on the day they attend. {program === 'fit-flip' ? `We offer ${FIT_AND_FLIP_AGE_GROUPS}. ` : ''} We’ll confirm eligibility using their date of birth at registration.</p>
         {error && <p className="np-trial-error" role="alert">{error}</p>}
         <button className="np-button" type="submit">Find available classes <ArrowRight size={18} /></button>
       </form>
@@ -264,11 +266,11 @@ export default function NewPageFreeTrial({
           <CalendarDays size={30} />
           <h3>{isEvaluation ? 'No evaluation times available right now.' : 'No trial dates available right now.'}</h3>
           <p>
-            {isEvaluation ? 'There are no published private evaluation openings for this age right now. Contact us to arrange a placement evaluation.' : program === 'fit-flip' && age !== null && (age < 8 || age > 15)
-              ? 'The Cyclones trial groups cover ages 8–11 and 12–15. Our team can help find an option for your athlete.'
+            {isEvaluation ? 'There are no published private evaluation openings for this age right now. Contact us to arrange a placement evaluation.' : program === 'fit-flip' && age !== null && (age < (januarySchedule ? 7 : 8) || age > 15)
+              ? `We offer ${FIT_AND_FLIP_AGE_GROUPS}. Our team can help find an option for your athlete.`
               : `There aren’t any published ${programName} trial dates for this age in the current schedule. Contact us and we’ll help you find their starting point.`}
           </p>
-          {availability && program === 'fit-flip' && age !== null && age >= 6 && age <= 17 && (age < 8 || age > 15) && (
+          {availability && program === 'fit-flip' && age !== null && age >= 6 && age <= 17 && (age < (januarySchedule ? 7 : 8) || age > 15) && (
             <p>
               Gymnastics classes for ages 6–17 teach floor-tumbling skills. Beginners can look for Tornadoes; athletes with gymnastics experience can book a free private evaluation.{' '}
               <Link

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const fitAndFlip = 'Fit & Flip'
 const bookingPath = `/enroll?program=${encodeURIComponent(fitAndFlip)}`
-const younger = 'Cyclones ages 8–11'
+const younger = 'Tornadoes ages 8–11'
 const older = 'Cyclones ages 12–15'
 const currentDay = '2026-11-17'
 const staleDescription = 'Legacy catalog wording about ninja course dynamics.'
@@ -343,10 +343,15 @@ for (const [path, searchLabel] of [['/enroll', 'Search classes'], ['/drop-in', '
     await search.fill('adulthood')
     await expect(adultLink).toHaveCount(0)
 
-    await search.fill('Cyclones')
+    await search.fill('Tornadoes')
     await expect(page.getByText(younger, { exact: true })).toBeVisible()
+    await expect(page.getByText(older, { exact: true })).toHaveCount(0)
+    await expect(tornadoes).toBeVisible()
+    await search.fill('Cyclones')
+    await expect(page.getByText(younger, { exact: true })).toHaveCount(0)
     await expect(page.getByText(older, { exact: true })).toBeVisible()
     await expect(intermediate).toBeVisible()
+    await search.clear()
     const age = page.getByRole('spinbutton', { name: 'Age on class date' })
     await age.fill('11')
     await expect(page.getByText(younger, { exact: true })).toBeVisible()
@@ -373,3 +378,16 @@ for (const [path, searchLabel] of [['/enroll', 'Search classes'], ['/drop-in', '
     await expect(page.getByText(older, { exact: true })).toBeVisible()
   })
 }
+
+test('January offers three Fit & Flip age groups and accepts a seven-year-old in the trial finder', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2027-01-01T05:01:00Z'))
+  await page.route('**/api/**', route => route.fulfill({ json: { success: true, data: { classes: [], sessions: [], programs: [] } } }))
+  await page.goto('/fit-and-flip')
+  await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
+  await expect(page.locator('#fit-flip-schedule')).toContainText('Twisters for ages 7–9, Tornadoes for ages 10–12, and Cyclones for ages 13–15')
+  await page.locator('.np-program-hero').getByRole('link', { name: 'Find a free Fit & Flip trial' }).click()
+  await page.getByLabel('Your child’s age').fill('7')
+  await page.getByRole('button', { name: 'Find available classes' }).click()
+  await expect(page.getByText('No trial dates available right now.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Find a gymnastics starting class' })).toHaveCount(0)
+})

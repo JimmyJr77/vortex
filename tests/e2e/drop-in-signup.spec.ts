@@ -33,7 +33,7 @@ const adultSession = {
   ...session, ...adultDropInClass, slotGroupId: 201, startTime: '19:00', endTime: '20:30', allowsFreeTrial: true,
 }
 const fitFlipDropInClass = {
-  ...dropInClass, formId: 7, classId: 14, className: 'Cyclones (8-11)',
+  ...dropInClass, formId: 7, classId: 14, className: 'Tornadoes (8-11)',
   classDescription: null, programId: 9, programName: fitFlipProgram, ageMin: 8, ageMax: 11,
 }
 const fitFlipSession = {
@@ -210,7 +210,7 @@ test('signed-in Fit & Flip families choose the eligible athlete before reviewing
   })
 
   await page.goto(fitFlipDropInUrl)
-  await page.getByRole('button', { name: /Cyclones \(8-11\).*Nonmember/i }).click()
+  await page.getByRole('button', { name: /Tornadoes \(8-11\).*Nonmember/i }).click()
   await expect(page).toHaveURL(`/drop-in?signupSlot=202&signupDate=${classDate}&program=Fit+%26+Flip`)
   await expect(page.getByRole('heading', { name: 'Who’s attending this drop-in?' })).toBeVisible()
   await expect(page.getByRole('radio')).toHaveCount(1)
@@ -374,7 +374,7 @@ test('general drop-in catalog retains its curated programs when Typhoons is avai
   ])
 })
 
-test('Fit & Flip drop-in link shows Cyclones dates and keeps the program through signup', async ({ page }) => {
+test('Fit & Flip drop-in link shows Tornadoes and Cyclones dates and keeps the program through signup', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2027-01-10T17:00:00Z'))
   await mockDropInApi(page, { includeFitFlipClass: true, includeBothFitFlipCohorts: true })
   await page.goto('/fit-and-flip')
@@ -384,9 +384,9 @@ test('Fit & Flip drop-in link shows Cyclones dates and keeps the program through
   await findDates.click()
   await expect(page).toHaveURL(fitFlipDropInUrl)
 
-  const availableDates = page.getByRole('heading', { name: 'Available Cyclones drop-in dates', exact: true })
-  const dateOption = page.getByRole('button', { name: /Cyclones.*Jan 12, 2027.*6:00 PM.*7:30 PM/ })
-  const cyclones = page.getByRole('button', { name: /Cyclones.*View drop-in times/ })
+  const availableDates = page.getByRole('heading', { name: 'Available Fit & Flip drop-in dates', exact: true })
+  const dateOption = page.getByRole('button', { name: /Tornadoes.*Jan 12, 2027.*6:00 PM.*7:30 PM/ })
+  const tornadoes = page.getByRole('button', { name: /Tornadoes.*View drop-in times/ })
   const gymnastics = page.getByRole('button', { name: /Beginner Gymnastics.*View drop-in times/ })
   await expect(page.getByRole('heading', { name: 'Fit & Flip drop-ins.', exact: true })).toBeVisible()
   await expect(availableDates).toBeVisible()
@@ -405,7 +405,7 @@ test('Fit & Flip drop-in link shows Cyclones dates and keeps the program through
   await ageGroup.selectOption({ label: 'Ages 8–11' })
   await expect(olderDates).toHaveCount(0)
   await expect(dateOption.getByText('Accepts free trials', { exact: true })).toHaveCount(0)
-  await expect(cyclones).toHaveCount(0)
+  await expect(tornadoes).toHaveCount(0)
   await expect(gymnastics).toHaveCount(0)
 
   await dateOption.click()
@@ -423,7 +423,7 @@ test('Fit & Flip drop-in link shows Cyclones dates and keeps the program through
 
   await page.getByRole('link', { name: 'Browse all drop-in classes', exact: true }).click()
   await expect(page).toHaveURL('/drop-in')
-  await expect(cyclones).toBeVisible()
+  await expect(tornadoes).toBeVisible()
   await expect(gymnastics).toBeVisible()
 })
 
