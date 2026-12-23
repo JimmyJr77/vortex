@@ -176,14 +176,22 @@ export async function checkJanuaryTransition(pool) {
   } finally { db.release() }
 }
 
-export function startJanuaryTransition(pool) {
-  if (process.env.RENDER_SERVICE_NAME !== 'vortex-backend' || process.env.NODE_ENV !== 'production') return
-  const tick=async()=>{
+// Only the deployed HTTP server calls this. RENDER_GIT_COMMIT is also the
+// release marker exposed by /api/health. The service display name can change.
+export function startJanuaryTransition(pool, { environment = process.env, scheduleNext = setTimeout } = {}) {
+  if (!/^[0-9a-f]{12,40}$/i.test(environment.RENDER_GIT_COMMIT ?? '')) return
+  const tick = async () => {
+    let delay
     try {
       if (await checkJanuaryTransition(pool)) return
-    } catch(err) { console.error('[january-schedule] retrying:', err.message) }
-    const delay = Date.parse('2027-01-01T05:00:00Z') - Date.now()
-    setTimeout(tick, delay > 0 ? Math.min(delay, 3600000) : 60000).unref()
+      const remaining = Date.parse('2027-01-01T05:00:00Z') - Date.now()
+      delay = remaining > 0 ? Math.min(remaining, 3600000) : 60000
+    } catch (err) {
+      // Other startup jobs briefly compete for the same small connection pool.
+      console.error('[january-schedule] retrying:', err.message)
+      delay = 60000
+    }
+    scheduleNext(tick, delay).unref()
   }
-  void tick()
+  return tick()
 }
