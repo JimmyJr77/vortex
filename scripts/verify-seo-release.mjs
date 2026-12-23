@@ -625,7 +625,7 @@ const verifyHtml = (
       `${label}: the article breadcrumb must link to the guide index`)
   }
   if (pagePath === '/' && shouldIndex) {
-    assert(h1s[0] === 'Gymnastics & youth athletic training in Bowie, MD',
+    assert(h1s[0] === 'Gymnastics & Youth Athletic Training in Bowie, MD',
       `${label}: the homepage heading must identify the programs and Bowie location`)
     const heroDescription = html.match(/<ul\b[^>]*\bclass=["']np-hero-description["'][^>]*>[\s\S]*?<\/ul>/i)?.[0] ?? ''
     const heroLinks = anchorUrls(heroDescription)

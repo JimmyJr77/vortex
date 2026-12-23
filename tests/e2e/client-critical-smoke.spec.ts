@@ -301,7 +301,7 @@ test.describe('Client-critical smoke flows', () => {
 
   test('public homepage renders core CTAs', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('heading', { level: 1, name: 'Gymnastics & youth athletic training in Bowie, MD' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Gymnastics & Youth Athletic Training in Bowie, MD' })).toBeVisible()
     const navigation = page.getByRole('navigation', { name: 'Main navigation' })
     const contact = navigation.getByRole('link', { name: 'Contact Us', exact: true })
     await expect(navigation.getByRole('link', { name: /Training Blog/i })).toHaveCount(0)
