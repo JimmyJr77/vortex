@@ -1,33 +1,84 @@
-import { classes, forms, schedule, effectiveDate, key, readJanuaryRoster, matchJanuary } from './january2027.js'
+import { classes, forms, schedule, effectiveDate, key } from './january2027.js'
+import { activeJanuary, projectedJanuary } from './januaryAvailability.js'
+import { id, inputError } from '../newAdmin/common.js'
 
 // A one-time, explicitly armed transition. No deployment or database restore
 // should enable this on its own. Only the Bowie database gets an armed row.
 const facilityId = 1
 async function planState(db, lock = false) {
   if (!(await db.query("SELECT to_regclass('public.bowie_january_2027') AS plan")).rows[0].plan) return null
-  return (await db.query(`SELECT applied_at, worker_seen_at, assignments,
+  return (await db.query(`SELECT applied_at, worker_seen_at, assignments, history,
       (CURRENT_TIMESTAMP AT TIME ZONE 'America/New_York')::date >= effective_date AS due
     FROM public.bowie_january_2027 WHERE facility_id=$1 AND effective_date=$2::date
     ${lock ? 'FOR UPDATE' : ''}`, [facilityId,effectiveDate])).rows[0]
 }
 
+async function readPlan(db, state) {
+  if (state.applied_at) {
+    return { effectiveDate, applied:true, total:state.assignments.length, ...await activeJanuary(db,facilityId,state) }
+  }
+  const { roster, review } = await projectedJanuary(db,facilityId,state.history?.choices)
+  return { effectiveDate, applied:false, total:roster.length, ...review }
+}
+
 export async function januaryReview(db, facility) {
   if (Number(facility) !== facilityId) return null
   const state = await planState(db)
-  if (!state) return null
-  const roster = state.applied_at ? state.assignments : await readJanuaryRoster(db,facilityId)
-  const open = roster.filter(row => row.reason)
-  const current = state.applied_at ? (await db.query(`SELECT s.id::int, s.member_id::int AS member, m.family_id::int AS family, s.slot_group_id::int AS "groupId",
-    trim(m.first_name)||' '||trim(m.last_name) AS name FROM scheduling_signup s
-    JOIN member m ON m.id=s.member_id WHERE s.id=ANY($1::bigint[]) AND m.facility_id=$2
-    AND s.status IN ('confirmed','paused','waitlisted') AND s.orphaned_at IS NULL AND s.archived_at IS NULL`,
-  [open.map(r=>r.id),facilityId])).rows : []
-  const waiting = open.flatMap(row => {
-    if (!state.applied_at) return [row]
-    const live = current.find(s => s.id===row.id && s.groupId===row.hold && s.member===row.member)
-    return live ? [{...row,name:live.name,family:live.family}] : []
-  })
-  return { effectiveDate, applied: Boolean(state.applied_at), total: roster.length, waiting, schedule }
+  return state ? readPlan(db,state) : null
+}
+
+async function lockSchedule(db) {
+  await db.query(`LOCK TABLE scheduling_signup,drop_in_registration,scheduling_class_swap,
+    scheduling_slot_group,scheduling_time_slot,scheduling_form,scheduling_offering,program IN SHARE ROW EXCLUSIVE MODE`)
+}
+
+export async function moveJanuary(pool, access, signupId, body = {}) {
+  if (Number(access.facilityId) !== facilityId) throw inputError('January schedule not found.',404)
+  const enrollment = id(signupId,'enrollment')
+  const actor = id(access.userId,'staff user')
+  if (typeof body?.code !== 'string' || !body.code) throw inputError('Choose a January class.')
+  const db = await pool.connect()
+  try {
+    await db.query('BEGIN')
+    await db.query("SET LOCAL lock_timeout='2s'")
+    await db.query("SET LOCAL statement_timeout='10s'")
+    const state = await planState(db,true)
+    if (!state || body.applied !== Boolean(state.applied_at) || (state.due && !state.applied_at)) {
+      throw inputError('The January schedule is changing. Refresh and try again.',409)
+    }
+    // Serialize with cutover and with standard enrollment/booking writes.
+    await lockSchedule(db)
+    const review = await readPlan(db,state)
+    const row = [...review.waiting,...review.placed].find(r=>r.id===enrollment)
+    if (!row || row.member!==body.member || row.groupId!==body.groupId || row.slotId!==body.slotId ||
+        (row.manual ?? null)!==(body.previous ?? null)) {
+      throw inputError('This enrollment has changed. Review the refreshed schedule.',409)
+    }
+    const target = review.schedule.find(s=>s.code===body.code)
+    if (!target || row.blocked[body.code] || row.manual===body.code) {
+      throw inputError('Choose another class. ' + (row.blocked[body.code] || 'This time is unavailable.'),409)
+    }
+    const choice = { member:row.member, groupId:row.groupId, slotId:row.slotId,
+      code:target.code, actor, savedAt:new Date().toISOString() }
+    if (review.applied) {
+      const changed = await db.query(`UPDATE scheduling_signup SET form_id=$1,slot_group_id=$2,time_slot_id=$3
+        WHERE id=$4 AND member_id=$5 AND slot_group_id=$6 AND form_id=$7 AND status=$8
+          AND archived_at IS NULL AND orphaned_at IS NULL RETURNING id`,
+        [target.form,target.group,target.slot,row.id,row.member,row.hold,row.form,row.status])
+      if (changed.rows.length!==1) throw inputError('This enrollment has changed. Refresh the schedule.',409)
+    }
+    // Store the destination separately from the original enrollment snapshot.
+    const history = state.history ?? {}
+    history.choices = { ...history.choices, [enrollment]:choice }
+    await db.query('UPDATE public.bowie_january_2027 SET history=$1::jsonb WHERE facility_id=$2',
+      [JSON.stringify(history),facilityId])
+    await db.query('COMMIT')
+    return { enrollment, code:target.code, applied:review.applied }
+  } catch (error) {
+    await db.query('ROLLBACK')
+    if (['55P03','40P01'].includes(error.code)) throw inputError('Another booking is in progress. Try again.',409)
+    throw error
+  } finally { db.release() }
 }
 
 async function createTwisters(db) {
@@ -69,9 +120,8 @@ async function makeGroup(db,form,offering,slot) {
   return {form,group,slot:time}
 }
 
-async function applySchedule(db) {
-  await db.query(`LOCK TABLE scheduling_signup,drop_in_registration,scheduling_class_swap,
-    scheduling_slot_group,scheduling_time_slot,scheduling_form,scheduling_offering,program IN SHARE ROW EXCLUSIVE MODE`)
+async function applySchedule(db, choices) {
+  await lockSchedule(db)
   const catalog = (await db.query(`SELECT f.id::int AS form,p.id::int AS program,o.id::int AS offering,p.display_name AS title,
       p.age_min,p.age_max,p.abridged_name,p.enrollment_sort_order,f.title AS "formTitle"
     FROM scheduling_form f JOIN program p ON p.id=f.program_id JOIN programs pr ON pr.id=p.programs_id
@@ -87,7 +137,7 @@ async function applySchedule(db) {
     WHERE g.is_active AND g.form_id=ANY($1::bigint[]) ORDER BY g.id`,[forms])).rows
   if (old.length!==40 || new Set(old.map(r=>r.group)).size!==old.length || old.some(r=>!r.slot || !r.day))
     throw new Error('Bowie recurring schedule changed since review')
-  const roster=await readJanuaryRoster(db,facilityId)
+  const { roster, visits } = await projectedJanuary(db,facilityId,choices)
   const active = (await db.query(`SELECT id::int,status FROM scheduling_signup WHERE form_id=ANY($1::bigint[])
     AND archived_at IS NULL AND orphaned_at IS NULL AND (cancel_effective_date IS NULL OR cancel_effective_date>$2)
     AND (status IN ('confirmed','paused','waitlisted') OR (status='pending_setup' AND reserved_until>now()))`,[forms,effectiveDate])).rows
@@ -96,14 +146,10 @@ async function applySchedule(db) {
   const swaps = await db.query(`SELECT id FROM scheduling_class_swap WHERE
     (source_form_id=ANY($1::bigint[]) AND source_date>=$2) OR (target_form_id=ANY($1::bigint[]) AND target_date>=$2) LIMIT 1`,[forms,effectiveDate])
   if (swaps.rows.length) throw new Error('Review future class swaps')
-  const visits = (await db.query(`SELECT d.id::int,d.form_id::int AS form,d.slot_group_id::int AS "groupId",d.class_date::text AS date,
-       extract(year from age($2::date,m.date_of_birth))::int AS age,d.status
-    FROM drop_in_registration d LEFT JOIN member m ON m.id=d.member_id AND m.facility_id=$3
-    WHERE d.form_id=ANY($1::bigint[]) AND d.class_date>=$2 AND d.status IN ('confirmed','account_required','payment_pending') AND (d.status='confirmed' OR d.expires_at IS NULL OR d.expires_at>now())`,[forms,effectiveDate,facilityId])).rows
   const targets=new Map()
   for(const visit of visits){
     const source=old.find(s=>s.group===visit.groupId && s.form===visit.form)
-    const target=source && matchJanuary({...source,age:visit.age})
+    const target=source && visit.target
     if(!target || target.day!==source.day || visit.status!=='confirmed')
       throw new Error('Review future one-time bookings')
     const visitKey=key(target)+'/'+visit.date
@@ -152,7 +198,7 @@ async function applySchedule(db) {
   await db.query('UPDATE scheduling_slot_group SET is_active=false,updated_at=now() WHERE id=ANY($1::bigint[])',[retire])
   const saved=roster.map(({name,family,...row})=>row)
   await db.query(`UPDATE public.bowie_january_2027 SET applied_at=now(),assignments=$1::jsonb,history=$2::jsonb
-    WHERE facility_id=$3 AND applied_at IS NULL`,[JSON.stringify(saved),JSON.stringify({catalog,old,visits,slots:[...assignments.values()]}),facilityId])
+    WHERE facility_id=$3 AND applied_at IS NULL`,[JSON.stringify(saved),JSON.stringify({choices,catalog,old,visits,slots:[...assignments.values()]}),facilityId])
 }
 
 export async function checkJanuaryTransition(pool) {
@@ -164,7 +210,7 @@ export async function checkJanuaryTransition(pool) {
     const state=await planState(db,true)
     if (!state) { await db.query('COMMIT'); return true }
     if (state && !state.applied_at) {
-      if (state.due) await applySchedule(db)
+      if (state.due) await applySchedule(db,state.history?.choices)
       else if (!state.worker_seen_at) await db.query(
         'UPDATE public.bowie_january_2027 SET worker_seen_at=now() WHERE facility_id=$1', [facilityId])
     }

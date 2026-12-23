@@ -67,7 +67,7 @@ export default function Classes(props: ClassesProps) {
       {canReview && <button type="button" aria-current={tab === 'january' ? 'page' : undefined} onClick={() => setTab('january')}
         className={`px-5 py-3 text-sm font-semibold border-b-2 ${tab === 'january' ? 'border-vortex-red text-gray-900' : 'border-transparent text-gray-500'}`}>January Orphan schedule</button>}
     </nav>
-    {tab === 'january' && canReview ? <Suspense fallback={<Loading />}><JanuarySchedule revision={props.revision} onMember={props.onMember} /></Suspense> : tab === 'classes' ? <ClassesList {...props} showArchived={showArchived} onToggleArchived={toggleArchived} /> : <Suspense fallback={<Loading />}><ClassMaster key={props.revision} showArchived={showArchived} onToggleArchived={toggleArchived} /></Suspense>}
+    {tab === 'january' && canReview ? <Suspense fallback={<Loading />}><JanuarySchedule canMove={allowed(props.access, 'members.edit') && allowed(props.access, 'scheduling.manage')} revision={props.revision} onMember={props.onMember} /></Suspense> : tab === 'classes' ? <ClassesList {...props} showArchived={showArchived} onToggleArchived={toggleArchived} /> : <Suspense fallback={<Loading />}><ClassMaster key={props.revision} showArchived={showArchived} onToggleArchived={toggleArchived} /></Suspense>}
   </div>
 }
 
