@@ -246,14 +246,14 @@ test('staff book a linked lead trial and can reopen it to issue another', async 
     bookingWrites.push(body)
     const id = 49 + bookingWrites.length
     record.hasFreeTrialUsed = true
-    record.freeTrials = [...record.freeTrials ?? [], { id, memberId: 100, childName: 'Casey Rivera', childIndex: 0, date: body.freeTrial.classDate, className: 'Cyclones', status: 'confirmed' }]
+    record.freeTrials = [...record.freeTrials ?? [], { id, memberId: 100, childName: 'Casey Rivera', childIndex: 0, date: body.freeTrial.classDate, className: 'Tornadoes (8–11)', status: 'confirmed' }]
     return route.fulfill({ json: { success: true, data: { id, memberId: 100, status: 'confirmed', benefitType: 'free_trial', totalCents: 0, classDate: body.freeTrial.classDate } } })
   })
   await page.route('**/api/public/free-trials?*', route => {
     availability.push(new URL(route.request().url()).searchParams)
     return route.fulfill({ json: { success: true, data: { program: 'fit-flip', sessions: [
-      { classId: 20, className: 'Cyclones', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
-      { classId: 20, className: 'Cyclones', slotGroupId: 30, date: '2026-12-08', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
+      { classId: 20, className: 'Tornadoes (8–11)', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
+      { classId: 20, className: 'Tornadoes (8–11)', slotGroupId: 30, date: '2026-12-08', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
     ] } } })
   })
   const initialRequests = requests.length
@@ -317,7 +317,7 @@ test('a matching contact must be explicitly linked before staff can find or book
   await page.route('**/api/public/free-trials?*', route => {
     availability.push(route.request().url())
     return route.fulfill({ json: { success: true, data: { program: 'fit-flip', sessions: [
-      { classId: 20, className: 'Cyclones', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1 },
+      { classId: 20, className: 'Tornadoes (8–11)', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1 },
     ] } } })
   })
   await (await rowCell(page, 'Matched Inquiry', 'Actions')).getByRole('button', { name: /^Free trial$/i }).click()

@@ -1,3 +1,4 @@
+import { fitFlipAges } from './januarySchedule'
 import publicArticles from './publicArticles.json'
 import searchPhotos from './publicSearchPhotos.json'
 
@@ -7,7 +8,7 @@ export const BOWIE_YOUTH_SPORTS_GUIDE = {
   title: 'Youth Sports & Athletics in Bowie, MD | Vortex',
   heading: 'A parent’s guide to youth sports in Bowie, MD',
   description:
-    'Explore youth sports in Bowie, MD, with Vortex gymnastics for ages 2–17 and Fit & Flip for ages 8–15. Find class times, prices, and a first trial.',
+    `Explore youth sports in Bowie, MD, with Vortex gymnastics for ages 2–17 and Fit & Flip for ages ${fitFlipAges}. Find class times, prices, and a first trial.`,
   image: searchPhotos.fitAndFlip,
   imageSrcSet: searchPhotos.fitAndFlipSrcSet,
   cardImage: searchPhotos.fitAndFlip,

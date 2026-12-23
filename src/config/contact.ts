@@ -1,3 +1,4 @@
+import { januarySchedule } from './januarySchedule'
 import searchPhotos from './publicSearchPhotos.json'
 
 /** Public contact email shown in footer, contact form, etc. */
@@ -107,9 +108,9 @@ export const GOOGLE_REVIEW_URL =
 export const BUSINESS_HOURS = [
   {
     days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'],
-    opens: '16:00',
+    opens: januarySchedule ? '15:00' : '16:00',
     closes: '20:30',
-    label: 'Mon-Fri: 4:00-8:30 PM',
+    label: januarySchedule ? 'Mon-Fri: 3:00-8:30 PM' : 'Mon-Fri: 4:00-8:30 PM',
   },
   {
     days: ['Saturday'],

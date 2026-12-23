@@ -1,6 +1,7 @@
 import { trackBookingConfirmation, trackEvent } from '../utils/analyticsClient'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../config/fitAndFlipCopy'
 import { CalendarDays, LayoutGrid, Loader2, Search, X } from 'lucide-react'
 import { checkoutDropIn, fetchNonmemberDropIns, type DropInClass, type DropInSession } from '../utils/dropInApi'
 import { fetchClassesOffered, type PublicProgramOffered } from '../utils/publicClassesApi'
@@ -41,11 +42,11 @@ const SCOPED_DROP_IN_COPY = {
   },
   [FIT_AND_FLIP_BOOKING_PROGRAM]: {
     heading: 'Fit & Flip drop-ins.',
-    intro: 'Reserve one coach-led Cyclones class in Bowie. Choose a date for your child’s age group, 8–11 or 12–15.',
+    intro: `Reserve one coach-led class in Bowie. We offer ${FIT_AND_FLIP_AGE_GROUPS}.`,
     programHref: '/fit-and-flip#fit-flip-schedule',
     programLink: 'Fit & Flip weekly times and tuition',
-    datesHeading: 'Available Cyclones drop-in dates',
-    empty: 'There are no Cyclones drop-in openings right now.',
+    datesHeading: 'Available Fit & Flip drop-in dates',
+    empty: 'There are no Fit & Flip drop-in openings right now.',
     contactLink: 'Ask about Fit & Flip',
   },
 } as const
@@ -369,7 +370,7 @@ export default function DropInPage() {
             </label>
           )}
           {error || displayedSessions.length === 0 ? <p className="rounded-xl border border-gray-200 bg-white p-5 text-gray-700">
-            {error ? 'We couldn’t load the current drop-in dates.' : selectedCohort ? 'There are no Cyclones drop-in openings for this age group right now.' : scopedCopy.empty}{' '}
+            {error ? 'We couldn’t load the current drop-in dates.' : selectedCohort ? 'There are no Fit & Flip drop-in openings for this age group right now.' : scopedCopy.empty}{' '}
             <Link className="font-semibold text-vortex-red underline" to="/contact">{scopedCopy.contactLink}</Link>.
           </p> : <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {displayedSessions.map((session) => <li key={`${session.slotGroupId}:${session.date}:${session.startTime}`}>

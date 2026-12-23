@@ -18,7 +18,7 @@ async function mockTrialApi(page: Page, confirmation = true) {
       data: {
         program: 'fit-flip', age: 10, ageBand: { min: 8, max: 11 }, classes: [],
         sessions: [{
-          classId: 104, slotGroupId: 200, className: 'Cyclones', date: '2027-01-12',
+          classId: 104, slotGroupId: 200, className: 'Tornadoes (8–11)', date: '2027-01-12',
           startTime: '16:00:00', endTime: '17:00:00', enrolledCount: 3, spotsRemaining: 4, isFull: false,
         }],
       },
@@ -126,6 +126,7 @@ test('the tumbling guide opens the gymnastics trial finder for both placement pa
 })
 
 test('the Fit & Flip trial finder gives younger and older youth a gymnastics path after an empty result', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-22T15:00:00Z'))
   await page.setViewportSize({ width: 390, height: 844 })
   const requests: string[] = []
   await page.route('**/api/public/free-trials?*', route => {
@@ -213,7 +214,7 @@ test('mobile new-family trial requires waivers and registers the child without c
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Your child’s age').fill('10')
   await dialog.getByRole('button', { name: 'Find available classes' }).click()
-  await dialog.getByRole('button', { name: /Cyclones.*spot/ }).click()
+  await dialog.getByRole('button', { name: /Tornadoes.*spot/ }).click()
   await dialog.getByRole('button', { name: 'Yes, use our free trial' }).click()
   await completeGuardianAndChild(page)
   await page.getByRole('button', { name: 'Confirm free trial · $0', exact: true }).click()

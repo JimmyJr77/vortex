@@ -1,7 +1,9 @@
+import { fitFlipAges } from '../../config/januarySchedule'
 import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowUpRight } from 'lucide-react'
 import { ATHLETIC_DEVELOPMENT_GUIDE } from '../../config/athleticDevelopmentGuide'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from '../../config/bowieYouthSportsGuide'
 import { CONTACT_INQUIRY_PATH } from '../../config/contact'
 import trainingFilm from '../../config/publicTrainingVideo.json'
@@ -45,7 +47,7 @@ export default function AthleticDevelopmentGuide() {
             <h1 id="athletic-guide-title">{ATHLETIC_DEVELOPMENT_GUIDE.heading}</h1>
             <p className="athletic-guide-lead">
               Athleticism development is the practice of building movement skills that children can use in
-              sports and active play. At Vortex in Bowie, Fit &amp; Flip gives ages 8–15 coached practice in
+              sports and active play. At Vortex in Bowie, Fit &amp; Flip gives ages {fitFlipAges} coached practice in
               strength, jumping, and gymnastics-inspired body control. See how our training approach builds
               skills over time and what to look for in your child’s first class.
             </p>
@@ -103,8 +105,8 @@ export default function AthleticDevelopmentGuide() {
               <Link to="/gymnastics#beginner">See beginner gymnastics</Link>.
             </li>
             <li>
-              <strong>Ages 8–15.</strong> A coach can help your child work toward a goal such as landing a jump in
-              balance. Fit &amp; Flip has Cyclones classes for ages 8–11 and 12–15.{' '}
+              <strong>Ages {fitFlipAges}.</strong> A coach can help your child work toward a goal such as landing a jump in
+              balance. Fit &amp; Flip offers {FIT_AND_FLIP_AGE_GROUPS}.{' '}
               <Link to="/fit-and-flip#training-fit">Find a first Fit &amp; Flip class</Link>.
             </li>
             <li>
@@ -197,7 +199,7 @@ export default function AthleticDevelopmentGuide() {
             more demanding jumps, and how they adjust when landings change as your child tires.{' '}
             <a href="https://www.nsca.com/globalassets/about/position-statements/position_stand_youth_resistance_training---2009.pdf">Read the NSCA’s guidance on youth training</a>.
             {' '}<Link to="/fit-and-flip#explosiveness">See how Fit &amp; Flip teaches jumps and landings</Link>{' '}
-            or <Link to="/fit-and-flip#training-fit">find a first class for ages 8–15</Link>.
+            or <Link to="/fit-and-flip#training-fit">find a first class for ages {fitFlipAges}</Link>.
           </p>
         </section>
 
@@ -246,9 +248,9 @@ export default function AthleticDevelopmentGuide() {
               <a href="https://bowiesoccer.com/programs/">See Bowie FC’s soccer skills programs</a>.
             </p>
             <p>
-              For coached strength, jumps, and movement work alongside soccer, Fit &amp; Flip has Cyclones
-              groups for ages 8–11 and 12–15 in Bowie.{' '}
-              <Link to="/fit-and-flip#fit-flip-schedule">See weekly Fit &amp; Flip times for both age groups</Link>.
+              For coached strength, jumps, and movement work alongside soccer, Fit &amp; Flip offers
+              {' '}{FIT_AND_FLIP_AGE_GROUPS} in Bowie.{' '}
+              <Link to="/fit-and-flip#fit-flip-schedule">See weekly Fit &amp; Flip times for all age groups</Link>.
             </p>
           </div>
         </section>
@@ -310,7 +312,7 @@ export default function AthleticDevelopmentGuide() {
             <Link to={`${trainingFilm.path}#strength-and-handstand`}>See a kettlebell swing in the Vortex training film</Link>.
           </p>
           <p>
-            At Vortex, Fit &amp; Flip has Cyclones groups for ages 8–11 and 12–15. Ask the coach what movement
+            At Vortex, Fit &amp; Flip offers {FIT_AND_FLIP_AGE_GROUPS}. Ask the coach what movement
             your child would start with.
             {' '}<Link to="/fit-and-flip#training-fit">See Fit &amp; Flip options for beginners</Link>.
           </p>
@@ -358,7 +360,7 @@ export default function AthleticDevelopmentGuide() {
             <h3 className="athletic-guide-subheading">Should my child start with a class or a performance assessment?</h3>
             <p>
               Start with a class if you want to see how your child responds to coaching and whether they enjoy
-              the activities. A Fit &amp; Flip trial is a regular 90-minute Cyclones class for ages 8–11 or 12–15.{' '}
+              the activities. A Fit &amp; Flip trial is a regular 90-minute class. We offer {FIT_AND_FLIP_AGE_GROUPS}.{' '}
               <Link to="/fit-and-flip#training-fit">See what to expect in a Fit &amp; Flip trial</Link>.
             </p>
             <p>

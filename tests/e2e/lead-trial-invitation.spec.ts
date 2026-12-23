@@ -38,7 +38,7 @@ test('trial invitations save information and waivers before offering child-speci
       expect(completed).toBe(true)
       const program = new URL(request.url()).searchParams.get('program')
       data = { program, sessions: [
-        { classId: 20, className: program === 'fit-flip' ? 'Cyclones 8–11' : 'Tornadoes', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
+        { classId: 20, className: program === 'fit-flip' ? 'Tornadoes 8–11' : 'Tornadoes', slotGroupId: 30, date: '2026-12-01', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 1, timeZone: 'America/New_York' },
         { classId: 21, className: 'Other facility class', slotGroupId: 31, date: '2026-12-02', startTime: '16:00', endTime: '17:00', isFull: false, facilityId: 2 },
         { classId: 22, className: 'Full class', slotGroupId: 32, date: '2026-12-03', startTime: '16:00', endTime: '17:00', isFull: true, facilityId: 1 },
       ] }

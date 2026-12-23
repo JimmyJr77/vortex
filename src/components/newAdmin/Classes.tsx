@@ -13,6 +13,7 @@ import ArchiveVisibilityButton from '../classSetup/ArchiveVisibilityButton'
 import { button, cell, Dialog, Empty, ErrorNotice, input, Loading, Pager, primary, Status } from './shared'
 import { allowed, request, useRead, useSearch, type Access, type Page } from './api'
 
+const JanuarySchedule = lazyWithRetry(() => import('./JanuarySchedule'))
 const Scheduling = lazyWithRetry(() => import('./ScheduleEditor'))
 const ClassModal = lazyWithRetry(() => import('../programs/ClassEventModal'))
 interface ClassRow { monthlyPriceCents?: number | null; costAmountCents?: number; costUnit?: string; scheduleGroups?: ClassScheduleGroup[]; otherScheduleGroups?: ClassScheduleGroup[]; id: number; formId: number | null; programsId: number | null; name: string; programName: string | null; isActive: boolean; archived: boolean; capacity: number; enrolledCount: number; waitlistCount: number; reservedCount?: number; details: ClassEventFormData }
@@ -56,14 +57,17 @@ function scheduleTimeLabel(slot: ScheduleTime) {
 }
 
 export default function Classes(props: ClassesProps) {
-  const [tab, setTab] = useState<'classes' | 'master'>('classes')
+  const [tab, setTab] = useState<'classes' | 'master' | 'january'>('classes')
+  const canReview = allowed(props.access, 'classes.view') && allowed(props.access, 'members.view')
   const [showArchived, setShowArchived] = useState(false)
   const toggleArchived = () => setShowArchived(current => !current)
   return <div className="space-y-4">
     <nav aria-label="Classes & schedules tabs" className="portal-section-tabs flex gap-1 border-b border-gray-200">
       {([['classes', 'Classes & schedules'], ['master', 'Class Master']] as const).map(([id, label]) => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)} className={`px-5 py-3 text-sm font-semibold border-b-2 ${tab === id ? 'border-vortex-red text-gray-900' : 'border-transparent text-gray-500'}`}>{label}</button>)}
+      {canReview && <button type="button" aria-current={tab === 'january' ? 'page' : undefined} onClick={() => setTab('january')}
+        className={`px-5 py-3 text-sm font-semibold border-b-2 ${tab === 'january' ? 'border-vortex-red text-gray-900' : 'border-transparent text-gray-500'}`}>January Orphan schedule</button>}
     </nav>
-    {tab === 'classes' ? <ClassesList {...props} showArchived={showArchived} onToggleArchived={toggleArchived} /> : <Suspense fallback={<Loading />}><ClassMaster key={props.revision} showArchived={showArchived} onToggleArchived={toggleArchived} /></Suspense>}
+    {tab === 'january' && canReview ? <Suspense fallback={<Loading />}><JanuarySchedule revision={props.revision} onMember={props.onMember} /></Suspense> : tab === 'classes' ? <ClassesList {...props} showArchived={showArchived} onToggleArchived={toggleArchived} /> : <Suspense fallback={<Loading />}><ClassMaster key={props.revision} showArchived={showArchived} onToggleArchived={toggleArchived} /></Suspense>}
   </div>
 }
 

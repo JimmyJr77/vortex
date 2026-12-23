@@ -1,7 +1,9 @@
+import { fitFlipAges } from '../../config/januarySchedule'
 import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, Pause, Play, Plus, Star } from 'lucide-react'
 import { BUSINESS_HOURS, BUSINESS_NAP, GOOGLE_DIRECTIONS_URL, INSIDE_THE_GYM_PATH, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { MEMBER_ENROLLMENT_PATH, startMemberEnrollment } from '../../config/enrollSites'
 import SeoHead from '../SeoHead'
 import ParallaxGym from '../ParallaxGym'
@@ -79,9 +81,9 @@ const programs = {
     name: 'Fit & Flip', eyebrow: 'ATHLETIC DEVELOPMENT. WITH AN EDGE.',
     image: searchPhotos.fitAndFlip, alt: 'A Vortex athlete developing aerial body control on a trampoline',
     summary: 'Get stronger. Become more explosive. Learn to own your movement—on the floor, in the air, and in your sport.',
-    detail: 'Athletic development for ages 8–15, built around the Triad of Athleticism: Strength, Explosiveness, and Body Control. Purposeful strength and power training meets gymnastics-inspired tumbling and movement for athletes across sports.',
+    detail: `Athletic development for ages ${fitFlipAges}, built around the Triad of Athleticism: Strength, Explosiveness, and Body Control. Purposeful strength and power training meets gymnastics-inspired tumbling and movement for athletes across sports.`,
     points: ['Strength and explosiveness to support more powerful movement and tumbling.', 'Gymnastics-inspired body control, coordination, aerial awareness, and landing mechanics.', 'For cheer, acro, dance, gymnasts seeking extra physical development, and athletes in every sport.'],
-    audience: 'For ages 8–15: cheer, acro, dance, gymnasts, and all-sport athletes.',
+    audience: `For ages ${fitFlipAges}: cheer, acro, dance, gymnasts, and all-sport athletes.`,
     tags: ['Strength & explosiveness', 'Tumbling & body control'], page: '/fit-and-flip', linkText: 'Explore Fit & Flip youth training',
     href: startMemberEnrollment(PUBLIC_PROGRAMS['/fit-and-flip'].primaryAction.href),
   },
@@ -115,10 +117,10 @@ const startingClasses = [
     },
   },
   {
-    ages: 'Ages 8–15',
+    ages: `Ages ${fitFlipAges}`,
     shortName: 'Fit & Flip',
     name: 'Fit & Flip youth fitness',
-    detail: 'Cyclones classes build strength, speed, and body control for sports and general fitness. See times for ages 8–11 and 12–15.',
+    detail: `We offer ${FIT_AND_FLIP_AGE_GROUPS}. All classes build strength, speed, and body control.`,
     href: '/fit-and-flip#fit-flip-schedule',
     analyticsKey: 'explore_fit-flip',
     guide: {
@@ -150,9 +152,9 @@ const triad = [
 
 const goals = [
   { title: 'Learn gymnastics and floor-tumbling skills', subtitle: 'Beginner foundations or placement for experienced gymnasts', program: 'gymnastics' as Program, text: 'Start with Gymnastics and choose by age and experience. Ages 2–5 have caregiver or preschool pathways. For ages 6–17, new gymnasts can look for Tornadoes; those with gymnastics or tumbling experience start with a Trial Assessment.' },
-  { title: 'Build stronger, more powerful tumbling', subtitle: 'Fit & Flip for cheer, acro, dance, and tumbling athletes ages 8–15', program: 'fit-flip' as Program, text: 'For ages 8–15, Fit & Flip develops strength, explosiveness, and body control to support tumbling. To learn floor-tumbling skills or find a gymnastics level, start with Gymnastics.' },
-  { title: 'Become a better all-around athlete', subtitle: 'Athletic development for ages 8–15 across sports', program: 'fit-flip' as Program, text: 'For ages 8–15, start with Fit & Flip. Strength, explosiveness, and gymnastics-inspired body control come together to build a more capable athlete for your sport.' },
-  { title: 'Add strength and power to my gymnastics', subtitle: 'Extra physical development for gymnasts ages 8–15', program: 'fit-flip' as Program, text: 'Gymnasts ages 8–15 can add Fit & Flip alongside gymnastics. Give strength, explosiveness, and body control dedicated attention to support your gymnastics development.' },
+  { title: 'Build stronger, more powerful tumbling', subtitle: `Fit & Flip for cheer, acro, dance, and tumbling athletes ages ${fitFlipAges}`, program: 'fit-flip' as Program, text: `For ages ${fitFlipAges}, Fit & Flip develops strength, explosiveness, and body control to support tumbling. To learn floor-tumbling skills or find a gymnastics level, start with Gymnastics.` },
+  { title: 'Become a better all-around athlete', subtitle: `Athletic development for ages ${fitFlipAges} across sports`, program: 'fit-flip' as Program, text: `For ages ${fitFlipAges}, start with Fit & Flip. Strength, explosiveness, and gymnastics-inspired body control come together to build a more capable athlete for your sport.` },
+  { title: 'Add strength and power to my gymnastics', subtitle: `Extra physical development for gymnasts ages ${fitFlipAges}`, program: 'fit-flip' as Program, text: `Gymnasts ages ${fitFlipAges} can add Fit & Flip alongside gymnastics. Give strength, explosiveness, and body control dedicated attention to support your gymnastics development.` },
 ] as const
 
 const faqs = HOME_FAQS.map(({ question, answer }) => [question, answer] as const)

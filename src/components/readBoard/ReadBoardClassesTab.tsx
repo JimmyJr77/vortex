@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { FIT_AND_FLIP_AGE_GROUPS } from '../../config/fitAndFlipCopy'
 import { fetchClassesOffered } from '../../utils/publicClassesApi'
 import { getAdultBookingProgram, getPublicBookingPrograms } from '../../utils/publicBookingPrograms'
 import ClassesOfferedList from '../classes/ClassesOfferedList'
@@ -52,7 +53,7 @@ const ReadBoardClassesTab = () => {
           </li>
           <li>
             <Link to="/fit-and-flip#fit-flip-schedule">Fit &amp; Flip youth fitness</Link>
-            <p>Fit &amp; Flip Cyclones classes for ages 8–11 and 12–15 combine strength, jumps, and body control.</p>
+            <p>Fit &amp; Flip offers {FIT_AND_FLIP_AGE_GROUPS}. All classes combine strength, jumps, and body control.</p>
           </li>
           <li>
             <Link to="/adult-gymnastics">Typhoons adult gymnastics</Link>

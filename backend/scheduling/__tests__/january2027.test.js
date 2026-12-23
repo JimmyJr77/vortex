@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { key, matchJanuary, placements, schedule } from '../january2027.js'
+import { matchesFreeTrialClass, filterFreeTrialCatalog } from '../freeTrials.js'
+import { januaryReview } from '../januaryTransition.js'
+
+test('January keeps exact gymnastics sessions and holds changed times without merging weekly spots', () => {
+  assert.equal(schedule.length,50)
+  assert.equal(new Set(schedule.map(key)).size,50)
+  const rows=placements([
+    { id: 1, member: 7, form: 9, day: 1, start: '16:00', end: '17:30' },
+    { id: 2, member: 7, form: 9, day: 1, start: '17:30', end: '19:00' },
+    { id: 3, member: 8, form: 22, day: 1, start: '16:00', end: '17:30' },
+    { id: 4, member: 8, form: 22, day: 3, start: '16:00', end: '17:30' },
+    { id: 5, member: 9, form: 14, day: 5, start: '17:30', end: '19:00' },
+    { id: 6, member: 10, form: 9, day: 6, start: '10:00', end: '11:30' },
+  ])
+  assert.deepEqual(rows.filter(r=>r.reason).map(r=>r.id),[2,3,4,5,6])
+  assert.equal(key(rows[0].target),key(rows[0]))
+  assert.deepEqual(rows.filter(r=>r.member===8).map(r=>r.day),[1,3])
+  assert.equal(schedule.filter(r=>r.form===38).length,17)
+  assert.equal(schedule.filter(r=>r.form===11).length,6)
+  assert.equal(schedule.filter(r=>r.form===29).length,3)
+})
+
+test('Mommy & Me uses Saturday morning, protecting capacity and duplicate enrollments',()=>{
+  const rows=placements([1,2,3,4,4,5].map((member,i)=>({id:i+1,member,form:11,status:'confirmed'})))
+  assert.deepEqual(rows.slice(0,4).map(r=>key(r.target)),Array(4).fill('11/6/09:00/10:00'))
+  assert.match(rows[4].reason,/already/)
+  assert.match(rows[5].reason,/capacity/)
+})
+
+test('Fit & Flip follows age at transition, preserving each weekday, with concurrent trials',()=>{
+  for (const [min,max,form] of [[7,9,'twisters'],[10,12,30],[13,15,31]]) {
+    for(const day of [2,3,4,5]) for(const age of [min,max]) {
+      const slot=matchJanuary({day,form:30,age})
+      assert.equal(key(slot),[form,day,'19:00','20:30'].join('/'))
+      const row={ageMin:min,ageMax:max,programName:'Fit & Flip',className:slot.title}
+      assert.ok(matchesFreeTrialClass(row,'fit-flip',age))
+      assert.deepEqual(filterFreeTrialCatalog({classes:[row],sessions:[]},{program:'fit-flip',age}).ageBand,{min,max})
+      assert.ok(!matchesFreeTrialClass(row,'fit-flip',max+1))
+    }
+  }
+  for(const age of [6,16,21,null]) assert.ok(!matchJanuary({form:30,day:3,age}))
+})
+
+test('staff placement report never crosses facilities',async()=>{
+  assert.equal(await januaryReview({},2),null)
+})

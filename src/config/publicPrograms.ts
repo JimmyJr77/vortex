@@ -1,8 +1,9 @@
+import { januarySchedule } from './januarySchedule'
 import type { Faq } from './faqs'
 import { ATHLETIC_DEVELOPMENT_GUIDE } from './athleticDevelopmentGuide'
 import { BOWIE_YOUTH_SPORTS_GUIDE } from './bowieYouthSportsGuide'
 import { BUSINESS_FACILITY_PHOTO, contactInquiryHref, CONTACT_INQUIRY_PATH, GYMNASTICS_EQUIPMENT_PATH } from './contact'
-import { FIT_AND_FLIP_PUBLIC_COPY } from './fitAndFlipCopy'
+import { FIT_AND_FLIP_AGE_GROUPS, FIT_AND_FLIP_PUBLIC_COPY } from './fitAndFlipCopy'
 import { GYMNASTICS_TEAM_PUBLIC_DESCRIPTION } from './publicCatalog'
 import { GYMNASTICS_VS_TUMBLING_GUIDE } from './gymnasticsVsTumblingGuide'
 import { GYMNASTICS_CLASS_ATTIRE } from './gymnasticsFaqs'
@@ -171,7 +172,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
             id: 'gymnastics-level-intermediate',
             heading: 'Intermediate Cyclones',
             description: 'Coaches look for forward and backward rolls, a handstand, a cartwheel, a round-off, a front limber, and a kickover from a bridge. They also check split readiness. A cartwheel gives the coach one skill to build on as they check the rest.',
-            link: { href: '/fit-and-flip#compare-cyclones-classes', label: 'Compare both Cyclones programs', analyticsKey: 'compare_cyclones_programs' },
+            link: { href: '/fit-and-flip#compare-cyclones-classes', label: 'Compare Tornadoes and Cyclones across programs', analyticsKey: 'compare_cyclones_programs' },
           },
           {
             id: 'gymnastics-level-advanced',
@@ -230,7 +231,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
           {
             id: 'fit-flip-trampoline',
             heading: 'Practice trampoline skills in Fit & Flip',
-            description: 'Fit & Flip Cyclones uses trampoline and tumble-track drills to practice takeoffs, landings, and body control. Check class times for ages 8–11 or 12–15.',
+            description: `Fit & Flip uses trampoline and tumble-track drills to practice takeoffs, landings, and body control. Check times for ${FIT_AND_FLIP_AGE_GROUPS}.`,
             links: [
               { href: '/fit-and-flip#fit-flip-schedule', label: 'Check Fit & Flip class times', analyticsKey: 'read_fit_flip_schedule' },
               { href: '/fit-and-flip#body-control', label: 'See trampoline and tumbling in Fit & Flip', analyticsKey: 'read_fit_flip_body_control' },
@@ -380,7 +381,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
       id: 'fit-flip-schedule',
       pricingId: 'fit-flip-class-pricing',
       heading: 'Recurring Fit & Flip class times',
-      description: 'Check weekly Cyclones times for ages 8–11 and 12–15. The schedule lists the days offered for each age group. Choose a recurring weekday during enrollment, where you can check spots and start dates.',
+      description: `Check weekly times for ${FIT_AND_FLIP_AGE_GROUPS}. Choose a recurring weekday during enrollment, where you can check spots and start dates.`,
       programName: FIT_AND_FLIP_BOOKING_PROGRAM,
     },
     sections: [
@@ -393,7 +394,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
           {
             id: 'apply-athleticism-accelerator',
             heading: 'Practice the Athleticism Accelerator in Fit & Flip',
-            description: 'Fit & Flip Cyclones brings the framework into a 90-minute group class. Choose the group for ages 8–11 or 12–15, then check its weekly times or try one class.',
+            description: `Fit & Flip brings the framework into 90-minute classes. We offer ${FIT_AND_FLIP_AGE_GROUPS}. Check weekly times or try one class.`,
             links: [
               { href: '/fit-and-flip#fit-flip-schedule', label: 'See weekly Fit & Flip class times', analyticsKey: 'read_fit_flip_schedule' },
               { href: '/fit-and-flip#training-fit', label: 'See how to try a Fit & Flip class', analyticsKey: 'read_fit_flip_first_class' },
@@ -436,7 +437,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
       {
         id: 'fit-flip-class-example',
         heading: 'What happens in a Fit & Flip class?',
-        description: 'In a 90-minute Cyclones class, coaches combine strength work, jumps, and gymnastics-inspired body control. Here’s how a coach might connect those activities around one goal: landing steadily on two feet.',
+        description: 'In a 90-minute Fit & Flip class, coaches combine strength work, jumps, and gymnastics-inspired body control. Here’s how a coach might connect those activities around one goal: landing steadily on two feet.',
         topics: [
           { id: 'landing-rehearsal', heading: 'Rehearse the landing', description: 'A coach can show how to settle into a balanced landing position and pause there. Practicing it on the floor gives a beginner time to find their balance before adding a jump.' },
           { id: 'strength-practice', heading: 'Build strength for the same movement', description: 'A bodyweight squat lets an athlete practice lowering and standing with control. When they can repeat the movement consistently, the coach can decide whether light resistance is appropriate.' },
@@ -475,7 +476,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
                 label: 'Fit training around practices and games',
                 analyticsKey: 'read_youth_sports_training_schedule',
               },
-              { href: '/fit-and-flip#fit-flip-schedule', label: 'See weekly Cyclones class times', analyticsKey: 'read_fit_flip_schedule' },
+              { href: '/fit-and-flip#fit-flip-schedule', label: 'See weekly Fit & Flip class times', analyticsKey: 'read_fit_flip_schedule' },
             ],
           },
         ],
@@ -496,7 +497,7 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
             id: 'first-fit-flip-class',
             heading: 'Find a first class',
             description:
-              'Beginners can try a regular 90-minute Cyclones class without prior sports or gymnastics experience. Choose an available trial or drop-in date, or browse recurring classes for a weekly option.',
+              'Beginners can try a regular 90-minute Fit & Flip class without prior sports or gymnastics experience. Choose an available trial or drop-in date, or browse recurring classes for a weekly option.',
             links: [
               { href: '/fit-and-flip#fit-flip-class-pricing', label: 'Compare monthly and drop-in prices', analyticsKey: 'compare_fit_flip_class_prices' },
               { href: `${ATHLETIC_DEVELOPMENT_GUIDE.path}#youth-performance-assessment`, label: 'Compare a trial class with a youth performance assessment', analyticsKey: 'compare_youth_performance_assessment' },
@@ -504,14 +505,14 @@ export const PUBLIC_PROGRAMS: Record<PublicProgramPath, PublicProgram> = {
           },
           {
             id: 'compare-cyclones-classes',
-            heading: 'Which Cyclones class should I choose?',
-            description: 'Fit & Flip Cyclones welcomes beginners ages 8–11 and 12–15 for strength, jumps, and body control. Developmental gymnastics Cyclones is the intermediate level for gymnasts who can already demonstrate the entry skills with control.',
+            heading: 'How do Tornadoes and Cyclones differ between programs?',
+            description: `Fit & Flip welcomes beginners in all age groups. We offer ${FIT_AND_FLIP_AGE_GROUPS}. In developmental gymnastics, Tornadoes is the beginner level and Cyclones is the intermediate level for gymnasts who can demonstrate the entry skills with control.`,
             link: { href: '/gymnastics#gymnastics-level-intermediate', label: 'Check the intermediate gymnastics Cyclones skills', analyticsKey: 'read_gymnastics_placement' },
           },
           {
             id: 'fit-flip-trial-age',
-            heading: 'Which Cyclones age group should I choose?',
-            description: 'Use your child’s age on the class date. An 11-year-old who will have turned 12 by the date they attend belongs in the 12–15 group. Children ages 6–7 who want a coached movement class can try beginner gymnastics with Tornadoes and work on balance, rolls, and controlled landings.',
+            heading: 'Which Fit & Flip class should I choose?',
+            description: 'Use your child’s age on the class date. ' + (januarySchedule ? 'A child who turns 10 by the class date belongs in Tornadoes. A child who turns 13 belongs in Cyclones.' : 'An 11-year-old who will have turned 12 by the date they attend belongs in Cyclones (ages 12–15).') + ' Children ages 6–7 who want a coached movement class can try beginner gymnastics with Tornadoes and work on balance, rolls, and controlled landings.',
             links: [
               { href: '/gymnastics#first-visit', label: 'Find a beginner gymnastics trial for ages 6–7', analyticsKey: 'read_gymnastics_first_visit' },
               { href: `${BOWIE_YOUTH_SPORTS_GUIDE.path}#fitness-without-a-team`, label: 'Compare Bowie fitness options by age', analyticsKey: 'read_bowie_youth_sports_guide' },

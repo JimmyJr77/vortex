@@ -30,6 +30,11 @@ import {
   YOUTH_ATHLETIC_GUIDE_PATH,
 } from './seo-config.mjs'
 
+const januarySchedule = Date.now() >= Date.parse('2027-01-01T05:00:00Z')
+const weekdayHours = januarySchedule ? 'Mon-Fri: 3:00-8:30 PM' : 'Mon-Fri: 4:00-8:30 PM'
+const fitFlipAgeGroups = januarySchedule
+  ? 'Twisters for ages 7–9, Tornadoes for ages 10–12, and Cyclones for ages 13–15'
+  : 'Tornadoes for ages 8–11 and Cyclones for ages 12–15'
 const root = process.cwd()
 const live = process.argv.includes('--live')
 const legacyLandingRedirects = JSON.parse(
@@ -655,7 +660,7 @@ const verifyHtml = (
         ageLinks.some((url) => url.href === canonicalFor(HUB_ORIGIN, path)),
         `${label}: the starting class details and age navigation must link directly to ${path}`)
     }
-    for (const ages of ['2–5', '6–17', '8–15', '18 and up']) {
+    for (const ages of ['2–5', '6–17', januarySchedule ? '7–15' : '8–15', '18 and up']) {
       assert(startingClasses.includes(`Ages ${ages}`), `${label}: the guide to starting classes is missing ages ${ages}`)
     }
     for (const path of [PRESCHOOL_GYMNASTICS_GUIDE_PATH, GYMNASTICS_VS_TUMBLING_GUIDE_PATH,
@@ -665,7 +670,7 @@ const verifyHtml = (
     }
     const visit = html.match(/<section\b[^>]*\sid=["']visit["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const visitLinks = anchorUrls(visit)
-    assert(/<address\b[^>]*>4961 Tesla Dr Suite E/i.test(visit) && visit.includes('Mon-Fri: 4:00-8:30 PM') &&
+    assert(/<address\b[^>]*>4961 Tesla Dr Suite E/i.test(visit) && visit.includes(weekdayHours) &&
       visit.includes('Sat: 9:00 AM-12:00 PM') && visit.includes('Sunday: Closed'),
       `${label}: the homepage visit section must show the published address and hours`)
     assert(visitLinks.some((url) => url.href === canonicalFor(HUB_ORIGIN, '/read-board#schedule')),
@@ -852,8 +857,8 @@ const verifyHtml = (
       assert(mainLinks.some(url => url.href === `${HUB_ORIGIN}${BOWIE_YOUTH_SPORTS_GUIDE_PATH}#youth-team-training`),
         `${label}: Fit & Flip must link coaches to local youth team training options`)
       const frameworkBooking = mainHtml.match(/<article\b[^>]*\sid=["']apply-athleticism-accelerator["'][^>]*>[\s\S]*?<\/article>/i)?.[0] ?? ''
-      assert(/ages 8–11 or 12–15/i.test(frameworkBooking),
-        `${label}: the Athleticism Accelerator booking article must explain both Cyclones age groups`)
+      assert(frameworkBooking.includes(fitFlipAgeGroups),
+        `${label}: the Athleticism Accelerator booking article must explain the Tornadoes and Cyclones age groups`)
       const frameworkLinks = anchorUrls(frameworkBooking)
       assert(['#fit-flip-schedule', '#training-fit'].every(hash => frameworkLinks.some(url => url.href === `${canonical}${hash}`)),
         `${label}: the Athleticism Accelerator booking article must link to recurring times and first-class options`)
@@ -868,7 +873,7 @@ const verifyHtml = (
       assert(['landing-rehearsal', 'strength-practice', 'jump-practice'].every((topic) => exampleTopics.includes(topic)),
         `${label}: missing the three parts of the Fit & Flip landing example`)
       const schedule = mainHtml.match(/<section\b[^>]*\sid=["']fit-flip-schedule["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
-      assert(/<h2\b[^>]*>Recurring Fit &amp; Flip class times<\/h2>/i.test(schedule) && /8–11 and 12–15/.test(schedule),
+      assert(/<h2\b[^>]*>Recurring Fit &amp; Flip class times<\/h2>/i.test(schedule) && schedule.includes(fitFlipAgeGroups),
         `${label}: missing the crawlable Fit & Flip schedule heading or age groups`)
       const scheduleIntro = schedule.match(/<p\b[^>]*>[\s\S]*?<\/p>/i)?.[0] ?? ''
       assert(/Choose a recurring weekday during enrollment/i.test(scheduleIntro),
@@ -884,7 +889,7 @@ const verifyHtml = (
         priceLinks.some(url => url.origin === HUB_ORIGIN && url.pathname === '/enroll' && url.searchParams.get('program') === 'Fit & Flip') &&
         mainLinks.some(url => url.href === `${HUB_ORIGIN}/fit-and-flip#training-fit`),
         `${label}: missing the Fit & Flip booking box and its recurring enrollment, trial, and drop-in links`)
-      assert(excludesDropIns || hasDropInProgramLink(mainLinks, 'Fit & Flip'), `${label}: missing a crawlable link for Cyclones drop-in dates`)
+      assert(excludesDropIns || hasDropInProgramLink(mainLinks, 'Fit & Flip'), `${label}: missing a crawlable link for Fit & Flip drop-in dates`)
       const firstClass = mainHtml.match(/<section\b[^>]*\sid=["']training-fit["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
       const firstClassLinks = anchorUrls(firstClass)
       assert(pageIds.has('compare-cyclones-classes') &&
@@ -902,7 +907,7 @@ const verifyHtml = (
         `${label}: the Fit & Flip trial finder must work as a native link before startup`)
       assert(anchorUrls(firstClass).some((url) => url.href === `${HUB_ORIGIN}/fit-and-flip#fit-flip-class-pricing`),
         `${label}: missing the price comparison link from the Fit & Flip first-class options`)
-      assert(/Use your child’s age on the class date/.test(firstClass) && /12–15 group/.test(firstClass) &&
+      assert(/Use your child’s age on the class date/.test(firstClass) && firstClass.includes(januarySchedule ? 'turns 13 belongs in Cyclones' : 'Cyclones (ages 12–15)') &&
         /parent or legal guardian/.test(firstClass) && /no payment card is required/.test(firstClass),
         `${label}: missing the Fit & Flip trial age, registration, or payment guidance`)
     }
@@ -1087,12 +1092,12 @@ const verifyHtml = (
         `${label}: missing the speed and agility coaching examples, video moment, or research link`)
       const soccer = speedAgility.match(/<div\b[^>]*\sid=["']soccer-speed-and-agility["'][^>]*>[\s\S]*?<\/div>/i)?.[0] ?? ''
       const soccerLinks = anchorUrls(soccer)
-      assert(/Speed and agility for youth soccer/.test(soccer) && /8–11 and 12–15/.test(soccer) &&
+      assert(/Speed and agility for youth soccer/.test(soccer) && soccer.includes(fitFlipAgeGroups) &&
         soccerLinks.some(url => url.href === `${fitAndFlipCanonical}#fit-flip-schedule`) &&
         soccerLinks.some(url => url.href === `${watchUrl}#change-of-direction`) &&
         soccerLinks.some(url => url.href === 'https://bowiesoccer.com/programs/') &&
         soccerLinks.some(url => url.href === 'https://pubmed.ncbi.nlm.nih.gov/40293724/'),
-        `${label}: missing the crawlable youth soccer example, sources, or Cyclones schedule link`)
+        `${label}: missing the crawlable youth soccer example, sources, or Fit & Flip schedule link`)
       assert(tags(progression, 'ol').length === 1 && tags(progression, 'li').length === 4,
         `${label}: expected the four coaching stages in an ordered list`)
       for (const hash of ['#movement-progression', '#strength-training-readiness', '#progress', '#youth-performance-assessment', '#balance-during-a-growth-spurt', '#youth-plyometrics']) {
@@ -1138,7 +1143,7 @@ const verifyHtml = (
         assert(links.some((url) => url.href === `${fitAndFlipCanonical}${hash}`),
           `${label}: missing the crawlable Fit & Flip guide link to ${hash}`)
       }
-      assert(hasDropInProgramLink(links, 'Fit & Flip'), `${label}: missing the guide link to Cyclones drop-in dates`)
+      assert(hasDropInProgramLink(links, 'Fit & Flip'), `${label}: missing the guide link to Fit & Flip drop-in dates`)
       assert(links.some(url => url.href === `${bowieGuideCanonical}#compare-athletic-training`),
         `${label}: missing the link to compare Bowie youth athletic training providers`)
     }
@@ -1158,7 +1163,7 @@ const verifyHtml = (
     }
     const classes = html.match(/<section\b[^>]*\baria-labelledby=["']read-board-classes-heading["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const classLinks = anchorUrls(classes)
-    assert(/Fit &amp; Flip Cyclones classes for ages 8–11 and 12–15/.test(classes) &&
+    assert(classes.includes(fitFlipAgeGroups) &&
       /Dirt Devils and Twisters/.test(classes) && /Tornadoes, gymnastics Cyclones, and Vortex A4 Elite/.test(classes) &&
       /Typhoons adult gymnastics/.test(classes),
       `${label}: missing crawlable youth fitness age groups or adult gymnastics class information`)
@@ -1186,7 +1191,7 @@ const verifyHtml = (
       assert(links.some((url) => url.href === canonicalFor(HUB_ORIGIN, path)),
         `${label}: missing the crawlable guide link to ${path}`)
     }
-    assert(hasDropInProgramLink(links, 'Fit & Flip'), `${label}: missing the guide link to Cyclones drop-in dates`)
+    assert(hasDropInProgramLink(links, 'Fit & Flip'), `${label}: missing the guide link to Fit & Flip drop-in dates`)
     const nearbyGymnastics = content.match(/<section\b[^>]*\sid=["']youth-gymnastics-classes["'][^>]*>[\s\S]*?<\/section>/i)?.[0] ?? ''
     const nearbyGymnasticsLinks = anchorUrls(nearbyGymnastics)
     assert(tags(content, 'a').some(tag => attribute(tag, 'href') === '#youth-gymnastics-classes'),
@@ -1632,9 +1637,9 @@ const verifyHtml = (
     const showsFacilityHours = ['/', '/contact', '/support', ...HUB_PROGRAM_PATHS].includes(pagePath)
     if (showsFacilityHours) {
       const hours = location?.openingHoursSpecification ?? []
-      assert(hours.length === 2 && hours[0]?.opens === '16:00' && hours[0]?.closes === '20:30' &&
+      assert(hours.length === 2 && hours[0]?.opens === (januarySchedule ? '15:00' : '16:00') && hours[0]?.closes === '20:30' &&
         hours[1]?.opens === '09:00' && hours[1]?.closes === '12:00' &&
-        decodeHtml(html).includes('Mon-Fri: 4:00-8:30 PM') && decodeHtml(html).includes('Sat: 9:00 AM-12:00 PM'),
+        decodeHtml(html).includes(weekdayHours) && decodeHtml(html).includes('Sat: 9:00 AM-12:00 PM'),
         `${label}: structured facility hours must match the visible hours`)
     } else {
       assert(!location?.openingHoursSpecification, `${label}: facility hours in structured data must be visible on the page`)
