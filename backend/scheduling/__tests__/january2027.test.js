@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { key, matchJanuary, placements, schedule } from '../january2027.js'
 import { matchesFreeTrialClass, filterFreeTrialCatalog } from '../freeTrials.js'
-import { januaryReview } from '../januaryTransition.js'
+import { januaryReview, startJanuaryTransition } from '../januaryTransition.js'
 
 test('January keeps exact gymnastics sessions and holds changed times without merging weekly spots', () => {
   assert.equal(schedule.length,50)
@@ -46,4 +46,36 @@ test('Fit & Flip follows age at transition, preserving each weekday, with concur
 
 test('staff placement report never crosses facilities',async()=>{
   assert.equal(await januaryReview({},2),null)
+})
+
+test('January scheduler registers on the deployed server regardless of service name, never on local startup or an unarmed database', async () => {
+  const delays = []
+  const options = {
+    environment: { RENDER_GIT_COMMIT: 'a'.repeat(40), RENDER_SERVICE_NAME: 'renamed-service' },
+    scheduleNext: (_, delay) => { delays.push(delay); return { unref() {} } },
+  }
+  let armed = false
+  const queries = []
+  const pool = { async connect() {
+    return {
+      async query(sql) {
+        queries.push(sql)
+        if (sql.includes('to_regclass')) return { rows: [{ plan: armed ? 'bowie_january_2027' : null }] }
+        if (sql.includes('FOR UPDATE')) return { rows: [{ due: false, applied_at: null, worker_seen_at: null }] }
+        return { rows: [] }
+      },
+      release() {},
+    }
+  } }
+  await startJanuaryTransition(pool, { ...options, environment: {} })
+  assert.equal(queries.length, 0)
+  await startJanuaryTransition(pool, options)
+  assert.equal(delays.length, 0)
+  assert.ok(!queries.some(q => q.startsWith('UPDATE')))
+  armed = true
+  await startJanuaryTransition(pool, options)
+  assert.equal(delays.length, 1)
+  assert.equal(queries.filter(q => q.startsWith('UPDATE')).length, 1)
+  assert.ok(queries.some(q => q.includes('SET worker_seen_at=now()')))
+  assert.equal(queries.at(-1), 'COMMIT')
 })
