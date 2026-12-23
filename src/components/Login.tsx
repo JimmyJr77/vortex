@@ -2,16 +2,18 @@ import brandLogo from '../assets/vortex-athletics-gymnastics-logo.webp'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, X, Lock, Mail } from 'lucide-react'
 import { getApiUrl } from '../utils/api'
-import type { PortalAccount } from '../utils/portalSession'
+import { getAvailablePortals, type PortalAccount } from '../utils/portalSession'
 import './Login.css'
 
 interface LoginProps {
   isOpen: boolean
-  onClose: () => void
+  onClose: (signedIn?: boolean) => void
   onSuccess: (token: string, account: PortalAccount) => void
+  forEnrollment?: boolean
+  onSignUp?: () => void
 }
 
-export default function Login({ isOpen, onClose, onSuccess }: LoginProps) {
+export default function Login({ isOpen, onClose, onSuccess, forEnrollment = false, onSignUp }: LoginProps) {
   const [emailOrUsername, setEmailOrUsername] = useState('')
   const [password, setPassword] = useState('')
   const [passwordVisible, setPasswordVisible] = useState(false)
@@ -56,9 +58,13 @@ export default function Login({ isOpen, onClose, onSuccess }: LoginProps) {
 
       const data = await response.json()
 
-      if (response.ok && data.success) {
+      if (response.ok && data.success && data.token && data.member) {
+        if (forEnrollment && !getAvailablePortals(data.member).includes('member')) {
+          setError('This account does not have member access. Sign in with a member account to enroll.')
+          return
+        }
         onSuccess(data.token, data.member)
-        onClose()
+        onClose(true)
         setEmailOrUsername('')
         setPassword('')
       } else {
@@ -119,12 +125,13 @@ export default function Login({ isOpen, onClose, onSuccess }: LoginProps) {
       <div className="np-account-login-header">
         <div className="np-account-login-brand-row">
           <img className="np-account-login-logo" src={brandLogo} width="1086" height="171" alt="Vortex Athletics & Gymnastics" />
-          <button type="button" className="np-account-login-close" onClick={onClose} aria-label="Close account login"><X size={20} aria-hidden="true" /></button>
+          <button type="button" className="np-account-login-close" onClick={() => onClose()} aria-label="Close account login"><X size={20} aria-hidden="true" /></button>
         </div>
         <h2 id={id + '-title'}>{forgotMode ? 'Reset Account Password' : 'Account Login'}</h2>
         <p id={id + '-description'} className="np-account-login-description">
           {forgotMode
             ? 'Choose your account type, then enter the email you use to sign in.'
+            : forEnrollment ? 'Sign in or sign up to enroll in a class.'
             : 'Welcome back. Sign in to access your Vortex account.'}
         </p>
       </div>
@@ -206,6 +213,11 @@ export default function Login({ isOpen, onClose, onSuccess }: LoginProps) {
             <span>{isSubmitting ? (forgotMode ? 'Submitting...' : 'Logging in...') : (forgotMode ? 'Send Temporary Password' : 'Login')}</span>
             {!isSubmitting && <ArrowRight size={18} aria-hidden="true" />}
           </button>
+          {!forgotMode && onSignUp && (
+            <button type="button" disabled={isSubmitting} className="np-account-login-submit np-account-login-signup" onClick={onSignUp}>
+              Sign up
+            </button>
+          )}
           <button
             type="button"
             className="np-account-login-switch"

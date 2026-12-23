@@ -3,6 +3,7 @@ import { lazyWithRetry } from './utils/chunkLoadRecovery'
 import { Routes, Route, useLocation, useNavigate, Navigate, matchPath } from 'react-router-dom'
 import HubSeo from './components/HubSeo'
 import { getContactInquiryMessage } from './config/contact'
+import { MEMBER_ENROLLMENT_PATH, memberEnrollmentReturn } from './config/enrollSites'
 import {
   loadHomePage, loadPublicProgramPage, loadSiteHeader, loadSiteFooter, publicGuideLoaders, publicPageLoaders,
   type PublicSnapshotPage,
@@ -125,12 +126,14 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
   }, [memberToken])
   const [showMemberDashboard, setShowMemberDashboard] = useState(false)
   const [adultEnrollmentLocationKey, setAdultEnrollmentLocationKey] = useState<string | null>(null)
+  const location = useLocation()
+  const isMemberEnrollment = new URLSearchParams(location.search).get('enrollment') === 'browse'
   const [activePortal, setActivePortal] = useState<PortalId>(() => {
+    if (isMemberEnrollment || location.pathname === '/signup/family') return 'website'
     // The redesign preview should open even when a portal session is stored.
     if (window.location.pathname.replace(/\/$/, '') === '/newpage') return 'website'
     return hasAdminSession() ? (localStorage.getItem('vortex_admin_portal') === 'new-admin' ? 'new-admin' : 'admin') : 'website'
   })
-  const location = useLocation()
   const isCredentialSetup = Boolean(matchPath('/signup/lead', location.pathname)) || Boolean(matchPath('/billing/request', location.pathname))
   const isLandingPage = location.pathname === '/' || Boolean(matchPath('/newpage', location.pathname))
   const isPublicRegistrationPage = ['/billing/request', '/signup/family', '/signup/invite', '/signup/lead', '/verify-email', '/registration/receipt', '/waivers-memberships'].some(path => Boolean(matchPath(path, location.pathname)))
@@ -174,9 +177,24 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     // "website" on every location change — that kicks users out of admin/coach/
     // member while they are still logged in. Explicit portal links and Stripe
     // returns are the exception.
-    const storedToken = localStorage.getItem('vortex_member_token')
-    const storedMember = localStorage.getItem('vortex_member')
+    const storedToken = getMemberSessionToken()
+    if (isMemberEnrollment) {
+      const account = storedToken ? getLoggedInMemberAccount() : null
+      const canEnroll = getAvailablePortals(account).includes('member')
+      setMemberToken(storedToken)
+      setMember(account)
+      setActivePortal(canEnroll ? 'member' : 'website')
+      setShowMemberDashboard(canEnroll)
+      setIsLoginOpen(!canEnroll)
+      // Browser Back should leave enrollment just like closing the dialog.
+      return () => {
+        setIsLoginOpen(false)
+        setShowMemberDashboard(false)
+        setActivePortal('website')
+      }
+    }
 
+    const storedMember = localStorage.getItem('vortex_member')
     if (storedToken && storedMember) {
       try {
         const storedAccount = JSON.parse(storedMember) as PortalAccount
@@ -195,7 +213,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
         clearPortalSession()
       }
     }
-  }, [location.pathname, location.search])
+  }, [location.pathname, location.search, isMemberEnrollment])
 
   // Embedded registration can sign a family in without changing the page.
   useEffect(() => {
@@ -222,10 +240,10 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     const params = new URLSearchParams(location.search)
     const requiresAccount =
       params.get('login') === '1' || params.has('billing') || params.has('enrollment')
-    if (requiresAccount && !localStorage.getItem('vortex_member_token')) {
+    if (!isMemberEnrollment && requiresAccount && !localStorage.getItem('vortex_member_token')) {
       setIsLoginOpen(true)
     }
-  }, [location.search])
+  }, [location.search, isMemberEnrollment])
 
   const handleContactClick = () => {
     trackEngagement('form_open', 'Contact Form', location.pathname)
@@ -248,7 +266,7 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     setMemberToken(token)
     setMember(accountData)
     // Keep public checkout flows open after account login.
-    if (['/store', '/drop-in', '/enroll'].includes(location.pathname)) {
+    if (!isMemberEnrollment && ['/store', '/drop-in', '/enroll'].includes(location.pathname)) {
       setActivePortal('website')
       setShowMemberDashboard(false)
     } else {
@@ -275,12 +293,14 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
     setMember(null)
     setShowMemberDashboard(false)
     setActivePortal('website')
+    if (isMemberEnrollment) navigate('/', { replace: true })
   }
 
   const switchPortal = (portal: PortalId) => {
     if (portal === 'website') {
       setActivePortal('website')
       setShowMemberDashboard(false)
+      if (isMemberEnrollment) navigate('/', { replace: true })
       return
     }
 
@@ -367,6 +387,12 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
         <MemberDashboard 
           member={member} 
           onLogout={handleMemberLogout}
+          onSessionExpired={isMemberEnrollment ? () => {
+            clearPortalSession()
+            setShowMemberDashboard(false)
+            setActivePortal('website')
+            setIsLoginOpen(true)
+          } : undefined}
           onReturnToWebsite={() => switchPortal('website')}
           onOpenStore={() => {
             switchPortal('website')
@@ -491,8 +517,18 @@ function App({ snapshotPage }: { snapshotPage?: PublicSnapshotPage }) {
       /></Suspense>}
 
       {isLoginOpen !== null && <Suspense fallback={null}><Login
+        key={location.key}
         isOpen={isLoginOpen}
-        onClose={() => setIsLoginOpen(false)}
+        forEnrollment={isMemberEnrollment}
+        onClose={signedIn => {
+          setIsLoginOpen(false)
+          if (isMemberEnrollment && !signedIn) navigate('/', { replace: true })
+        }}
+        onSignUp={() => {
+          setIsLoginOpen(false)
+          const destination = isMemberEnrollment ? memberEnrollmentReturn(location.search) : MEMBER_ENROLLMENT_PATH
+          navigate('/signup/family?return=' + encodeURIComponent(destination))
+        }}
         onSuccess={handleAccountLoginSuccess}
       /></Suspense>}
 

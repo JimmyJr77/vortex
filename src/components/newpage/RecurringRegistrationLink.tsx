@@ -1,10 +1,11 @@
 import { ArrowUpRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { startMemberEnrollment } from '../../config/enrollSites'
 
 export default function RecurringRegistrationLink({ href, className, section, dropInHref }: {
   href: string; className?: string; section: string; dropInHref?: string
 }) {
-  const enrollment = <Link to={href} className="np-button np-booking-register"
+  const enrollment = <Link to={startMemberEnrollment(href)} className="np-button np-booking-register"
     aria-label={className ? `Enroll now — ${className}` : undefined}
     data-analytics-cta="browse_classes" data-analytics-section={section}>
     Enroll now <ArrowUpRight size={16} aria-hidden="true" />

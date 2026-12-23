@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Calendar, Search, Edit2, CheckCircle, MapPin, Award, Users, Trophy, Eye, X, ChevronLeft, ChevronRight, UserPlus, Home, LayoutGrid, Dumbbell, TrendingUp, MessageSquare, CreditCard, FileText, Menu, Bell, CircleHelp, ShoppingBag } from 'lucide-react'
 import { getApiUrl } from '../utils/api'
+import { getPublicBookingProgramName } from '../utils/publicBookingPrograms'
 import { getHubSiteUrl } from '../utils/crossDomainConsent'
 import DateOfBirthInput from './DateOfBirthInput'
 import { formatDateForDisplay, getTodayDateString, parseDateOnly } from '../utils/dateUtils'
@@ -38,6 +39,7 @@ import { firstVisiblePortalTab, isPortalTabVisible, buildPortalNavRenderList, ty
 interface MemberDashboardProps {
   member: unknown
   onLogout: () => void
+  onSessionExpired?: () => void
   onReturnToWebsite?: () => void
   onOpenStore?: () => void
   availablePortals?: PortalId[]
@@ -245,27 +247,19 @@ interface MemberWaiver {
 
 export default function MemberDashboard({
   onLogout,
+  onSessionExpired,
   onOpenStore,
   availablePortals = ['member'],
   onSwitchPortal,
   onCredentialsChanged,
 }: MemberDashboardProps) {
-  const [activeTab, setActiveTab] = useState<MemberTab>('home')
+  const [activeTab, setActiveTab] = useState<MemberTab>(() =>
+    new URLSearchParams(window.location.search).get('enrollment') === 'browse' ? 'classes' : 'home')
   useEffect(() => {
     if (activeTab !== 'store') return
     if (onOpenStore) onOpenStore()
     else window.location.assign(getHubSiteUrl('/store'))
   }, [activeTab, onOpenStore])
-  const [invitedEnrollment] = useState(() => {
-    const params = new URLSearchParams(window.location.search)
-    if (params.get('enrollment') !== 'browse') return undefined
-    return {
-      memberId: Number(params.get('memberId')),
-      programsId: Number(params.get('programsId')),
-      classEventId: Number(params.get('classEventId')),
-      enrollmentStartDate: params.get('enrollmentStartDate'),
-    }
-  })
   const [openMessageThreadId, setOpenMessageThreadId] = useState<number | null>(null)
   const [messagesMaximized, setMessagesMaximized] = useState(false)
   const [eventMessagesLoadingId, setEventMessagesLoadingId] = useState<number | null>(null)
@@ -355,6 +349,20 @@ export default function MemberDashboard({
   const [enrollments, setEnrollments] = useState<MemberEnrollmentRow[]>([])
   const [enrollmentsLoading, setEnrollmentsLoading] = useState(false)
   const [classesOffered, setClassesOffered] = useState<PublicProgramOffered[]>([])
+  const invitedEnrollment = useMemo(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('enrollment') !== 'browse') return undefined
+    const formId = Number(params.get('form'))
+    const programName = params.get('program')
+    const program = classesOffered.find(item => item.classes.some(c => c.formId === formId))
+      ?? classesOffered.find(item => (getPublicBookingProgramName(item.displayName) ?? item.displayName) === programName)
+    return {
+      memberId: Number(params.get('memberId')),
+      programsId: program?.id ?? Number(params.get('programsId')),
+      classEventId: program?.classes.find(c => c.formId === formId)?.id ?? Number(params.get('classEventId')),
+      enrollmentStartDate: params.get('enrollmentStartDate'),
+    }
+  }, [classesOffered])
   const [classesOfferedLoading, setClassesOfferedLoading] = useState(false)
   const [classesOfferedError, setClassesOfferedError] = useState<string | null>(null)
   const [multiClassPasses, setMultiClassPasses] = useState<MemberMultiClassPassBalance[]>([])
@@ -914,6 +922,10 @@ export default function MemberDashboard({
       
       console.log('[MemberDashboard] Response status:', response.status, response.statusText)
       
+      if ((response.status === 401 || response.status === 403) && onSessionExpired && token === localStorage.getItem('vortex_member_token')) {
+        onSessionExpired()
+        return
+      }
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ message: 'Unknown error' }))
         console.error('[MemberDashboard] Error response:', errorData)
@@ -1311,7 +1323,6 @@ export default function MemberDashboard({
       setActiveTab('classes')
       setEnrollmentConfirmMessage('Your account is ready. Review your family’s combined order and pay by credit card. Enrollment is confirmed once tuition and any annual registration fee due are paid.')
     }
-    if (enrollmentStatus === 'browse') setActiveTab('classes')
 
     if (billingStatus === 'update' || billingStatus === 'portal-return') {
       setActiveTab('billing')

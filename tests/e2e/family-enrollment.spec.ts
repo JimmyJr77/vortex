@@ -187,6 +187,121 @@ async function fillPrimaryAdult(page: Page, username = 'fixture-parent', onUsern
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
 }
 
+const portalMember = { id: 101, firstName: 'Parent', lastName: 'Example', availablePortals: ['member'] }
+
+async function setupMemberEntry(page: Page) {
+  const requests = await setup(page, { stripe: true })
+  await page.route('**/api/members/login', route => route.fulfill({ json: { success: true, token: 'member-session', member: portalMember } }))
+  await page.route('**/api/members/me', route => {
+    if (route.request().headers().authorization !== 'Bearer member-session') return route.fulfill({ status: 401, json: { success: false } })
+    return json(route, { ...portalMember, isActive: true, householdAccess: { isPayer: true } })
+  })
+  await page.route('**/api/members/portal-config', route => json(route, { stripeEnabled: true, hiddenTabs: [] }))
+  await page.route('**/api/members/multi-class-passes', route => json(route, []))
+  await page.route('**/api/public/classes-offered', route => json(route, { programs: [{
+    id: 1, displayName: 'Test Gymnastics', primarySportName: 'Gymnastics',
+    classes: [{ id: 2, displayName: 'Test Class', formId: 3, enrollVisible: true }],
+  }] }))
+  return requests
+}
+
+test('Enroll prompts guests to sign in and takes them straight to member classes', async ({ page }) => {
+  await setupMemberEntry(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
+  await page.getByRole('main').getByRole('link', { name: 'Enroll', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Account Login' })
+  await expect(dialog).toContainText('Sign in or sign up to enroll in a class.')
+  await expect(dialog.getByRole('button', { name: 'Sign up' })).toBeVisible()
+  await dialog.getByLabel('Email, username, or phone number').fill('parent@example.invalid')
+  await dialog.getByLabel('Password', { exact: true }).fill('FixtureOnly123!')
+  await dialog.getByRole('button', { name: 'Login', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Classes Offered' })).toBeVisible()
+  await expect(page.getByLabel('Enroll athlete', { exact: true })).toHaveValue('101')
+  await expect(page.getByRole('checkbox', { name: /Monday/ })).toBeVisible()
+})
+
+test('leaving Enroll clears its message and the next signup still returns to classes', async ({ page }) => {
+  await setupMemberEntry(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
+  const enroll = page.getByRole('banner').getByRole('link', { name: 'Enroll', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Account Login' })
+  await enroll.click()
+  await expect(dialog).toBeVisible()
+  await page.goBack()
+  await expect(dialog).toBeHidden()
+  await page.getByRole('button', { name: 'Member login' }).click()
+  await expect(dialog).toContainText('Welcome back.')
+  await page.keyboard.press('Escape')
+  await enroll.click()
+  await dialog.getByRole('button', { name: 'Sign up', exact: true }).click()
+  await expect(page).toHaveURL(url => url.pathname === '/signup/family' && url.searchParams.get('return') === '/?enrollment=browse')
+  await expect(page.getByText(/Step 1 of 3/)).toBeVisible()
+})
+
+test('a class-specific enrollment requires a member account and keeps the selected class', async ({ page }) => {
+  await setupMemberEntry(page)
+  await page.route('**/api/members/login', route => route.fulfill({ json: {
+    success: true, token: 'staff-session', member: { id: 102, availablePortals: ['coach'] },
+  } }), { times: 1 })
+  await page.goto('/enroll?program=Test%20Gymnastics&form=3&enrollment=browse')
+  const dialog = page.getByRole('dialog', { name: 'Account Login' })
+  await dialog.getByLabel('Email, username, or phone number').fill('coach')
+  await dialog.getByLabel('Password', { exact: true }).fill('FixtureOnly123!')
+  const login = dialog.getByRole('button', { name: 'Login', exact: true })
+  await login.click()
+  await expect(dialog.getByRole('alert')).toContainText('Sign in with a member account')
+  await dialog.getByLabel('Email, username, or phone number').fill('parent@example.invalid')
+  await login.click()
+  await expect(page.getByLabel('Enroll athlete', { exact: true })).toBeVisible()
+  await expect(page.getByPlaceholder('Search classes…')).toHaveValue('Test Class')
+  await expect(page.getByRole('combobox', { name: 'Program', exact: true })).toHaveValue('1')
+})
+
+test('mobile Enroll restores a member session and asks for login again if it expired', async ({ page }) => {
+  await setupMemberEntry(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
+  await page.evaluate(member => {
+    localStorage.setItem('vortex_member_token', 'member-session')
+    localStorage.setItem('vortex_member', JSON.stringify(member))
+  }, portalMember)
+  await page.reload()
+  await page.getByRole('button', { name: 'Open menu' }).click()
+  await page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Enroll', exact: true }).click()
+  await expect(page.getByLabel('Enroll athlete', { exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Account Login' })).toHaveCount(0)
+  await page.evaluate(() => localStorage.setItem('vortex_member_token', 'expired'))
+  await page.reload()
+  await expect(page.getByRole('dialog', { name: 'Account Login' })).toContainText('Sign in or sign up to enroll in a class.')
+})
+
+test('Member login signup creates the account before class selection and checkout', async ({ page }) => {
+  const requests = await setupMemberEntry(page)
+  await page.route('**/api/signup/waivers', route => json(route, [{ id: 1, name: 'Test waiver', body: 'Test terms', version: '1', is_required: true }]))
+  await page.route('**/api/signup/family', route => {
+    expect(route.request().postDataJSON().enrollments).toEqual([])
+    return json(route, { payerMemberId: 101, pendingEnrollments: [] })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Necessary only', exact: true }).click()
+  await page.getByRole('button', { name: 'Member login' }).click()
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click()
+  await fillPrimaryAdult(page)
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await page.getByRole('checkbox', { name: /agree to Test waiver/ }).check()
+  await page.getByRole('checkbox', { name: 'I AGREE TO THE SELECTED WAIVERS ABOVE' }).check()
+  await page.getByPlaceholder('Legal name').fill('Parent Example')
+  await page.getByRole('button', { name: 'Create account', exact: true }).click()
+  await expect(page.getByLabel('Enroll athlete', { exact: true })).toHaveValue('101')
+  await chooseClass(page, '2027-01-04')
+  await page.getByRole('button', { name: 'Enroll (1)', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Family checkout' })).toContainText('Test Class')
+  expect(requests.batches).toEqual([])
+})
+
 test('paid classes cannot fall back to direct signup when Stripe is disabled', async ({ page }) => {
   const requests = await setup(page, { paid: true })
   await page.goto(fixture)

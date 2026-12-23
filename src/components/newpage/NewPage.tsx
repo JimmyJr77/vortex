@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, useState, type MouseEvent } f
 import { Link, useLocation } from 'react-router-dom'
 import { ArrowDown, ArrowRight, ArrowUpRight, Check, Pause, Play, Plus, Star } from 'lucide-react'
 import { BUSINESS_HOURS, BUSINESS_NAP, GOOGLE_DIRECTIONS_URL, INSIDE_THE_GYM_PATH, SOCIAL_PROFILES, TEAM_EMAIL, TEAM_PHONE, TEAM_PHONE_E164 } from '../../config/contact'
-import { ENROLL_PATH } from '../../config/enrollSites'
+import { MEMBER_ENROLLMENT_PATH, startMemberEnrollment } from '../../config/enrollSites'
 import SeoHead from '../SeoHead'
 import ParallaxGym from '../ParallaxGym'
 import PublicBrandImage from './PublicBrandImage'
@@ -73,7 +73,7 @@ const programs = {
     points: ['Foundations across artistic, rhythmic, acrobatic, aerobic, and trampoline & tumbling gymnastics.', 'Progressive skill development supported by purposeful physical preparation.', 'Developmental and team pathways with the same commitment to growth. Only team athletes compete.'],
     audience: 'For athletes learning and progressing in gymnastics.',
     tags: ['Foundational skills', 'Developmental & team'], page: '/gymnastics', linkText: 'Explore youth gymnastics',
-    href: PUBLIC_PROGRAMS['/gymnastics'].primaryAction.href,
+    href: startMemberEnrollment(PUBLIC_PROGRAMS['/gymnastics'].primaryAction.href),
   },
   'fit-flip': {
     name: 'Fit & Flip', eyebrow: 'ATHLETIC DEVELOPMENT. WITH AN EDGE.',
@@ -83,7 +83,7 @@ const programs = {
     points: ['Strength and explosiveness to support more powerful movement and tumbling.', 'Gymnastics-inspired body control, coordination, aerial awareness, and landing mechanics.', 'For cheer, acro, dance, gymnasts seeking extra physical development, and athletes in every sport.'],
     audience: 'For ages 8–15: cheer, acro, dance, gymnasts, and all-sport athletes.',
     tags: ['Strength & explosiveness', 'Tumbling & body control'], page: '/fit-and-flip', linkText: 'Explore Fit & Flip youth training',
-    href: PUBLIC_PROGRAMS['/fit-and-flip'].primaryAction.href,
+    href: startMemberEnrollment(PUBLIC_PROGRAMS['/fit-and-flip'].primaryAction.href),
   },
 } as const
 
@@ -338,12 +338,9 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
                 <a href="#starting-classes" className="np-button" data-analytics-cta="explore_programs" data-analytics-section="hero">
                   Explore programs <ArrowRight size={18} aria-hidden="true" />
                 </a>
-                <Link to={ENROLL_PATH} className="np-button np-hero-enroll" data-analytics-cta="browse_classes" data-analytics-section="hero">
+                <Link to={MEMBER_ENROLLMENT_PATH} className="np-button np-hero-enroll" data-analytics-cta="browse_classes" data-analytics-section="hero">
                   Enroll <ArrowRight size={18} aria-hidden="true" />
                 </Link>
-                <button className="np-text-button" onClick={() => openMedia('training_film')}>
-                  <span className="np-play-outline"><Play size={13} fill="currentColor" /></span>See us in motion
-                </button>
               </div>
             </div>
             <div className="np-hero-visual">
@@ -358,7 +355,13 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
                 <span className="np-media-label"><span /> THE WORK. THE PROGRESS. THE POSSIBILITY.</span>
                 <div className="np-media-caption"><div><span>THIS IS VORTEX.</span><strong>A higher standard<br />of development.</strong></div><button className="np-media-control" aria-label={!motionPaused && videoPlaying ? 'Pause background video' : 'Play background video'} onClick={() => { setBackgroundCanPlay(true); setMotionPaused(!motionPaused && videoPlaying) }}>{!motionPaused && videoPlaying ? <Pause size={19} /> : <Play size={19} />}</button></div>
               </div>
-              <div className="np-hero-note"><span className="np-note-icon"><ArrowUpRight size={23} /></span><span>Big goals.<br /><strong>Built from the ground up.</strong></span><span className="np-note-index">01—03</span></div>
+              <div className="np-hero-note">
+                <button type="button" className="np-text-button" aria-haspopup="dialog" onClick={() => openMedia('training_film')}>
+                  <span className="np-note-icon"><Play size={15} fill="currentColor" aria-hidden="true" /></span>
+                  See us in motion
+                </button>
+                <span className="np-note-index" aria-hidden="true">01—03</span>
+              </div>
             </div>
           </div>
           <div className="np-container np-sport-strip"><span>BUILT HERE. APPLIED EVERYWHERE.</span><div>
@@ -524,7 +527,7 @@ export default function NewPage({ onLogin, isLoggedIn }: { onLogin: () => void; 
           <div><Brand footer /><p>Gymnastics. Athletic development.<br />Built for more.</p></div>
           <div>
             <span className="np-footer-label">COME TRAIN WITH US</span>
-            <Link to="/enroll">Class enrollment</Link>
+            <Link to={MEMBER_ENROLLMENT_PATH}>Class enrollment</Link>
             <Link to="/contact">Contact &amp; location</Link>
             <a href={`tel:${TEAM_PHONE_E164}`}>{TEAM_PHONE}</a>
             <a href={`mailto:${TEAM_EMAIL}`}>{TEAM_EMAIL}</a>

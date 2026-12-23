@@ -103,7 +103,7 @@ test('published adult times and prices use the shared class card layout', async 
   await expect(card.locator('dt')).toHaveText(['Base monthly tuition', 'Nonmember drop-in'])
   await expect(card.locator('dd')).toHaveText(['$150.00', '$50.00'])
   await expect(card.getByRole('link', { name: `Enroll now — ${adultName}`, exact: true }))
-    .toHaveAttribute('href', `${adultBookingPath}&form=${adultFormId}`)
+    .toHaveAttribute('href', `${adultBookingPath}&form=${adultFormId}&enrollment=browse`)
   await expect(card.getByRole('link', { name: 'Non-member drop-in', exact: true })).toHaveAttribute('href', adultDropInPath)
   await expect(summary).toContainText('Catalog checked Nov 28, 2026.')
   await expect(summary).toContainText('Paid monthly enrollment requires an active annual membership.')
@@ -215,7 +215,7 @@ test('the adult hero stays in place while recurring times load on mobile', async
   await expect(schedule.getByText('Monday · 7:00 PM – 8:30 PM', { exact: true })).toBeVisible()
   const after = await heroImage.evaluate(image => image.getBoundingClientRect().top + window.scrollY)
   expect(Math.abs(before - after)).toBeLessThanOrEqual(1)
-  await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId)
+  await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId + '&enrollment=browse')
 })
 
 test('adults see one set of current prices with a direct recurring registration path', async ({ page }) => {
@@ -251,12 +251,12 @@ test('adults see one set of current prices with a direct recurring registration 
   await expect(booking.getByText(/Paid monthly enrollment requires an active annual membership/)).toBeVisible()
   await expect(booking.getByRole('link', { name: 'Check drop-in dates', exact: true })).toHaveAttribute('href', adultDropInPath)
   const registration = booking.getByRole('link', { name: `Enroll now — ${adultName}` })
-  await expect(registration).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId)
+  await expect(registration).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId + '&enrollment=browse')
   expect(pricingRequests).toEqual(expect.arrayContaining([{ type: 'monthly', authorization: undefined }, { type: 'drop-in', authorization: undefined }]))
   await registration.click()
-  await expect(page).toHaveURL(adultBookingPath + '&form=' + adultFormId)
-  await expect(page.getByRole('heading', { name: adultName, exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Monday.*7:00 PM/ })).toBeVisible()
+  await expect(page).toHaveURL(adultBookingPath + '&form=' + adultFormId + '&enrollment=browse')
+  await expect(page.getByRole('dialog', { name: 'Account Login' })).toContainText('Sign in or sign up to enroll in a class.')
+  await expect(page.getByRole('button', { name: 'Sign up', exact: true })).toBeVisible()
 })
 
 test('registration remains available when monthly tuition cannot be verified', async ({ page }) => {
@@ -273,7 +273,7 @@ test('registration remains available when monthly tuition cannot be verified', a
   const booking = page.locator('#adult-class-pricing')
   await expect(booking.getByText('$52.50', { exact: true })).toBeVisible()
   await expect(booking.getByText('See registration', { exact: true })).toBeVisible()
-  await expect(booking.getByRole('link', { name: `Enroll now — ${adultName}` })).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId)
+  await expect(booking.getByRole('link', { name: `Enroll now — ${adultName}` })).toHaveAttribute('href', adultBookingPath + '&form=' + adultFormId + '&enrollment=browse')
   await expect(booking.getByRole('link', { name: 'Check drop-in dates', exact: true })).toHaveAttribute('href', adultDropInPath)
 })
 
@@ -289,7 +289,7 @@ for (const [scenario, mockOptions, expectsFormRequest] of [
     await expect(page.getByText('Check registration for current class times, prices, and availability.')).toBeVisible()
     const schedule = page.getByRole('region', { name: scheduleHeading, exact: true })
     await expect(schedule.getByRole('list')).toHaveCount(0)
-    await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath)
+    await expect(schedule.getByRole('link', { name: /Enroll now/ }).first()).toHaveAttribute('href', adultBookingPath + '&enrollment=browse')
     await expect(page.getByRole('link', { name: 'See recurring class times', exact: true })).toHaveAttribute('href', adultBookingPath)
     await expect.poll(() => formRequests.length > 0).toBe(expectsFormRequest)
     expect(formRequests.every((path) => path === `/api/scheduling/forms/${adultFormId}`)).toBe(true)

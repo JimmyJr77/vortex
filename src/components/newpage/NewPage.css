@@ -107,11 +107,6 @@
 .np-hero-buttons .np-hero-enroll:hover {
   background: #fff2f2;
 }
-.np-hero-buttons .np-text-button {
-  grid-column: 1 / -1;
-  justify-self: center;
-  min-height: 44px;
-}
 @container (max-width: 440px) {
   .np-hero-buttons .np-button {
     padding-inline: 8px;
@@ -134,15 +129,6 @@
 }
 .np-text-button:hover {
   color: var(--np-red);
-}
-.np-play-outline {
-  border: 1px solid #b5b8af;
-  border-radius: 100%;
-  height: 30px;
-  width: 30px;
-  display: grid;
-  place-items: center;
-  padding-left: 2px;
 }
 .np-hero-visual {
   position: relative;
@@ -199,7 +185,7 @@
 }
 .np-media-caption {
   position: absolute;
-  /* Keep the caption above the overlapping Big goals card at every breakpoint. */
+  /* Keep the caption above the training film button. */
   bottom: 88px;
   left: 30px;
   right: 30px;
@@ -240,7 +226,7 @@
   bottom: 0;
   left: -26px;
   right: 28px;
-  padding: 20px 25px;
+  padding: 16px 25px;
   background: #fff;
   display: flex;
   align-items: center;
@@ -248,11 +234,15 @@
   box-shadow: 0 9px 26px #272c2510;
   border: 1px solid #eeefeb;
   border-radius: 4px;
-  font-size: 11px;
-  line-height: 1.7;
 }
-.np-hero-note strong {
-  font-weight: 600;
+.np-hero-note .np-text-button {
+  min-height: 44px;
+  font-size: 14px;
+}
+.np-hero-note button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .np-note-icon {
   color: var(--np-red);
@@ -260,6 +250,7 @@
   place-items: center;
   width: 35px;
   height: 35px;
+  padding-left: 2px;
   border: 1px solid #eee0dd;
   border-radius: 50%;
 }
@@ -1211,7 +1202,6 @@
     left: -15px;
     right: 15px;
     padding: 16px;
-    font-size: 10px;
     gap: 10px;
   }
   .np-note-index {
@@ -1343,10 +1333,6 @@
   .np-hero-buttons {
     margin-top: 24px;
   }
-  .np-play-outline {
-    width: 27px;
-    height: 27px;
-  }
   .np-hero-visual {
     margin-left: 10px;
     padding-bottom: 26px;
@@ -1368,16 +1354,6 @@
   }
   .np-media-caption strong {
     font-size: 29px;
-  }
-  .np-hero-note {
-    left: -10px;
-    right: 20px;
-    padding: 18px 20px;
-    font-size: 11px;
-    gap: 15px;
-  }
-  .np-note-index {
-    display: block;
   }
   .np-sport-strip>div {
     flex-wrap: wrap;
@@ -1638,11 +1614,6 @@
     padding-block: 13px;
     font-size: 12px;
   }
-  .np-hero-buttons .np-text-button {
-    font-size: 12px;
-    gap: 8px;
-    line-height: 1.5;
-  }
   .np-text-button {
     min-height: 44px;
     font-size: 14px;
@@ -1675,12 +1646,7 @@
   .np-hero-note {
     left: 12px;
     right: 12px;
-    padding: 15px 17px;
-    font-size: 12px;
-    gap: 13px;
-  }
-  .np-note-index {
-    display: none;
+    padding: 12px 17px;
   }
   .np-sport-strip {
     padding-top: 23px;
@@ -1987,7 +1953,6 @@
   .np-triad-equation {
     font-size: 14px;
   }
-  .np-hero-note,
   .np-sport-strip>div,
   .np-pathways p,
   .np-goal-options small {

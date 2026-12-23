@@ -1,5 +1,5 @@
 import { resolveStubSite } from '../config/stubSites'
-import { ENROLL_PATH, type EnrollSiteKey } from '../config/enrollSites'
+import { ENROLL_PATH, MEMBER_ENROLLMENT_PATH, type EnrollSiteKey } from '../config/enrollSites'
 
 export function getCurrentEnrollSiteKey(): EnrollSiteKey {
   if (typeof window === 'undefined') return 'athletics'
@@ -36,6 +36,7 @@ export function getSiteEnrollHref(options: SiteEnrollHrefOptions = {}): string {
   const params = new URLSearchParams()
   const site = getCurrentEnrollSiteKey()
 
+  if (site === 'athletics' && !options.programName) return MEMBER_ENROLLMENT_PATH
   if (site === 'gymnastics') params.set('sportFilter', 'Gymnastics')
   if (site === 'basketball') params.set('sportFilter', 'Basketball')
   if (options.programName) params.set('program', options.programName)

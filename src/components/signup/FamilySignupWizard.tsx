@@ -470,7 +470,7 @@ export default function FamilySignupWizard({
     if (leadRegistration) setWaivers(leadRegistration.waivers)
     try {
       const [programsRes, waiversRes] = await Promise.all([
-        isFreeTrial || isTrialInvitation ? Promise.resolve(null) : fetch(`${apiUrl}/api/signup/catalog/programs`),
+        isFreeTrial || isWaiversMemberships ? Promise.resolve(null) : fetch(`${apiUrl}/api/signup/catalog/programs`),
         leadRegistration ? Promise.resolve(null) : fetch(`${apiUrl}/api/signup/waivers`),
       ])
       const programsData = programsRes ? await programsRes.json() : { data: [] }
@@ -486,7 +486,7 @@ export default function FamilySignupWizard({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load programs or waivers.')
     }
-  }, [apiUrl, leadRegistration, isFreeTrial, isTrialInvitation])
+  }, [apiUrl, leadRegistration, isFreeTrial, isWaiversMemberships])
 
   useEffect(() => {
     void loadCatalogAndWaivers()
@@ -586,7 +586,7 @@ export default function FamilySignupWizard({
   }, [isAdminEdit, accountLoaded, primaryAdult.memberId])
 
   useEffect(() => {
-    if (!returnTo || isFreeTrial) return
+    if (!returnTo || isFreeTrial || isWaiversMemberships) return
     try {
       const url = new URL(returnTo, window.location.origin)
       const formId = url.searchParams.get('form')
@@ -616,7 +616,7 @@ export default function FamilySignupWizard({
     } catch {
       // ignore invalid return URL
     }
-  }, [returnTo, apiUrl, isFreeTrial])
+  }, [returnTo, apiUrl, isFreeTrial, isWaiversMemberships])
 
   const loadClassesForProgram = useCallback(async (programsId: number) => {
     if (classesByProgram[programsId]) return
@@ -1527,7 +1527,9 @@ export default function FamilySignupWizard({
         const loginDestination = new URL(destination, window.location.origin)
         loginDestination.searchParams.set('login', '1')
         setSuccessDestination(destination === '/?enrollment=checkout' ? destination : `${loginDestination.pathname}${loginDestination.search}${loginDestination.hash}`)
-        setSuccessMessage('Account created. Your class selections are awaiting checkout. Sign in to pay by credit card.')
+        setSuccessMessage(isWaiversMemberships
+          ? 'Your account is ready. Sign in to choose a class.'
+          : 'Account created. Your class selections are awaiting checkout. Sign in to pay by credit card.')
         return
       }
       if (returnTo) {
@@ -1890,7 +1892,7 @@ export default function FamilySignupWizard({
       {error && <div id="signup-error" ref={errorRef} role="alert" tabIndex={-1} className="scroll-mt-32 rounded-lg bg-red-50 text-red-700 px-4 py-3 text-sm">{error}
         {existingAccountEmail && !isAdmin && (onExistingAccount
           ? <button type="button" className="ml-2 underline font-semibold" onClick={() => onExistingAccount(existingAccountEmail)}>Sign in to existing account</button>
-          : <a href="/?login=1" className="ml-2 underline font-semibold">Sign in or reset password</a>)}
+          : <a href={isWaiversMemberships && returnTo ? returnTo : '/?login=1'} className="ml-2 underline font-semibold">Sign in or reset password</a>)}
         {invalidField && <button type="button" className="ml-2 underline font-semibold" onClick={() => {
           const field = wizardRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
             || Array.from(wizardRef.current?.querySelectorAll<HTMLElement>('[data-field]') || []).find(node => node.dataset.field === invalidField)
@@ -2070,7 +2072,7 @@ export default function FamilySignupWizard({
           paymentPolicyAcknowledged={paymentPolicyAcknowledged}
           onPaymentPolicyAcknowledgedChange={setPaymentPolicyAcknowledged}
         />
-        {(isFreeTrial || dropInSignup) && waivers.length === 0 && <button type="button" onClick={() => void loadCatalogAndWaivers()} className="font-semibold text-vortex-red">
+        {(isFreeTrial || dropInSignup || (isWaiversMemberships && returnTo)) && waivers.length === 0 && <button type="button" onClick={() => void loadCatalogAndWaivers()} className="font-semibold text-vortex-red">
           Try loading waivers again
         </button>}
         </>
