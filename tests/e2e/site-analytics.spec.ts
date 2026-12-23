@@ -156,7 +156,7 @@ test('uses explicit analytics consent, preserves campaign labels and records one
   const events = await mockSite(page)
   const query = '?utm_source=school_newsletter&utm_medium=email&utm_campaign=fall_trials&utm_term=visitor%40example.invalid&session_id=private-token'
   await page.goto('/' + query, { referer: 'https://search.example.invalid/path?email=visitor%40example.invalid' })
-  await expect(page.getByRole('heading', { level: 1, name: 'Gymnastics & youth athletic training in Bowie, MD' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Gymnastics & Youth Athletic Training in Bowie, MD' })).toBeVisible()
   await page.getByRole('button', { name: 'Necessary only' }).click()
   await page.getByRole('link', { name: 'Explore programs', exact: true }).click()
   await expect(page).toHaveURL('/' + query + '#starting-classes')
