@@ -112,13 +112,14 @@ test('January choices preserve separate weekly spots, enforce age, and reject ov
 test('staff moves recheck access, the original enrollment and available capacity before saving',async()=>{
   await assert.rejects(moveJanuary({}, {facilityId:2,userId:1},1,{code:'x'}),{statusCode:404})
   const sql=[]
+  let savedChoice
   const row={id:7,form:14,member:9,groupId:1,slotId:1,status:'confirmed',age:9}
   const db={release(){},async query(q,values) {
     sql.push(q)
     if(q.includes('to_regclass')) return {rows:[{plan:true}]}
     if(q.includes('FOR UPDATE')) return {rows:[{due:false,applied_at:null}]}
     if(q.includes('FROM scheduling_signup')) return {rows:[row]}
-    if(q.includes('SET history=')) assert.equal(JSON.parse(values[0]).choices['7'].actor,5)
+    if(q.includes('SET history=')) savedChoice=JSON.parse(values[0]).choices['7']
     return {rows:[]}
   }}
   const pool={connect:async()=>db}
@@ -128,8 +129,39 @@ test('staff moves recheck access, the original enrollment and available capacity
     await assert.rejects(moveJanuary(pool,staff,7,{...body,...bad}),{statusCode:409})
     assert.equal(sql.at(-1),'ROLLBACK')
   }
-  await moveJanuary(pool,staff,7,body)
+  await moveJanuary(pool,staff,7,{...body,overrideAge:true})
+  assert.equal(savedChoice.actor,5)
+  assert.equal(savedChoice.overrideAge,false)
   assert.equal(sql.at(-1),'COMMIT')
   assert.equal(sql.filter(q=>q.startsWith('UPDATE')).length,1)
   assert.ok(!sql.some(q=>q.includes('UPDATE scheduling_signup')))
+  const restricted={...body,code:'31/2/19:00/20:30'}
+  await assert.rejects(moveJanuary(pool,staff,7,{...restricted,overrideAge:'true'}),{statusCode:409})
+  await moveJanuary(pool,staff,7,{...restricted,overrideAge:true})
+  assert.equal(savedChoice.overrideAge,true)
+  assert.equal(savedChoice.actor,5)
+})
+
+test('January override follows one saved spot and never bypasses seat or conflict checks',()=>{
+  const roster = () => placements([2,4].map(day=>({id:day,member:7,age:6,form:30,groupId:day,slotId:day,
+    day,start:'18:00',end:'19:30',status:'confirmed'})))
+  const times = availability(schedule.filter(s=>s.form==='twisters').map(s=>({...s,min:7,max:9})),[],[])
+  const [tue,wed,thu,fri]=times
+  wed.remaining=0
+  const visits=[{member:7,target:thu}]
+  const first=applyChoices(roster(),{},times,visits)
+  assert.deepEqual(first.waiting[0].ageOverrideCodes,[tue.code,fri.code])
+  assert.equal(first.waiting[0].blocked[wed.code],'Full')
+  assert.equal(first.waiting[0].blocked[thu.code],'Time conflict')
+  const choice={code:tue.code,member:7,groupId:2,slotId:2,overrideAge:true}
+  for (const change of [{overrideAge:false},{overrideAge:'true'},{code:wed.code},{code:thu.code}]) {
+    assert.equal(applyChoices(roster(),{2:{...choice,...change}},times,visits).placed.length,0)
+  }
+  const review=applyChoices(roster(),{2:choice},times,visits)
+  assert.equal(review.placed[0].overrideAge,true)
+  assert.equal(review.placed[0].target.form,'twisters')
+  assert.equal(review.waiting[0].blocked[tue.code],'Time conflict')
+  assert.equal(review.waiting[0].blocked[fri.code],'Ages 7–9')
+  assert.equal(tue.remaining,11)
+  assert.equal(blockedReason({age:null},fri,[],true),'Check birthdate')
 })
