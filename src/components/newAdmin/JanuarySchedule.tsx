@@ -10,6 +10,7 @@ type Placement = Time & {
   member: number; family: number | null; name: string; age: number | null; status: string
   id: number; form: number; groupId: number; slotId: number; since: string
   program: string; reason: string; blocked: Record<string, string>; manual?: string
+  ageOverrideCodes?: string[]; overrideAge?: boolean
 }
 type Review = { applied: boolean; waiting: Placement[]; placed?: Placement[]; total: number; schedule: Slot[] }
 type Props = { revision: number; onMember: (id: number) => void; canMove: boolean }
@@ -27,27 +28,45 @@ const spaces = (slot: Slot) => slot.remaining ? `${slot.remaining} of ${slot.cap
 const source = (row: Placement) => row.title + (row.form === 9 ? ' (Beginner)' : row.form === 22 ? ' (Intermediate)' : '')
 
 function Picker({ row, review, busy, close, save }: {
-  row: Placement; review: Review; busy: boolean; close: () => void; save: (slot: Slot) => void
+  row: Placement; review: Review; busy: boolean; close: () => void; save: (slot: Slot, overrideAge: boolean) => void
 }) {
-  const available = (s: Slot) => s.remaining > 0 && !row.blocked[s.code] && row.manual !== s.code
+  const [overrideAge, setOverrideAge] = useState(false)
+  const needsOverride = (s: Slot) => row.ageOverrideCodes?.includes(s.code) === true
+  const options = review.schedule.filter(s => s.remaining > 0 && row.manual !== s.code && (!row.blocked[s.code] || needsOverride(s)))
   const classes = Array.from(new Map(review.schedule.map(s => [s.form, s])).values())
-  const options = review.schedule.filter(available)
-  const initial = options.find(s => s.form === row.form) ?? options.find(s => s.fit === [30,31].includes(row.form)) ?? options[0]
+  const eligible = options.filter(s => !needsOverride(s))
+  const sameProgram = (s: Slot) => s.fit === [30,31].includes(row.form)
+  const initial = eligible.find(s => s.form === row.form) ?? eligible.find(sameProgram)
+    ?? options.find(s => s.form === row.form) ?? options.find(sameProgram) ?? eligible[0] ?? options[0]
   const [form, setForm] = useState(String(initial?.form ?? classes[0]?.form))
   const [code, setCode] = useState('')
   const slots = review.schedule.filter(s => String(s.form) === form).sort((a,b) => a.day-b.day || a.start.localeCompare(b.start))
+  const restricted = slots.find(needsOverride)
+  const available = (s: Slot) => options.includes(s) && (!needsOverride(s) || overrideAge)
   const chosen = slots.find(s => s.code === code && available(s))
   return <Dialog title="Choose a January class" onClose={() => { if (!busy) close() }}>
     <p className="text-lg font-bold">{row.name} · Age {row.age ?? 'unknown'}</p>
     <p className="mb-4 text-sm text-slate-600">Original enrollment #{row.id} · {row.program} · {source(row)} · {when(row)}</p>
     <label className="block text-sm font-semibold">January class
-      <select className={input} value={form} disabled={busy} onChange={e => { setForm(e.target.value); setCode('') }}>
+      <select className={input} value={form} disabled={busy} onChange={e => { setForm(e.target.value); setCode(''); setOverrideAge(false) }}>
         {classes.map(s => {
-          const count = options.filter(slot => slot.form === s.form).length
-          return <option value={s.form} key={s.form}>{title(s)} · {count} available {count === 1 ? 'time' : 'times'}</option>
+          const times = options.filter(slot => slot.form === s.form)
+          const count = times.length
+          const requiresOverride = times.some(needsOverride)
+          return <option value={s.form} key={s.form}>{title(s)} · {count} {count === 1 ? 'time' : 'times'} {requiresOverride ? 'with age override' : 'available'}</option>
         })}
       </select>
     </label>
+    {restricted && <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p>{row.name} will be {row.age} on January 1. This class is for {row.blocked[restricted.code].toLowerCase()}.</p>
+      <label className="mt-2 flex cursor-pointer items-center gap-2 font-semibold">
+        <input type="checkbox" checked={overrideAge} disabled={busy} onChange={e => {
+          setOverrideAge(e.target.checked)
+          setCode('')
+        }} />
+        Override age restriction for this placement only
+      </label>
+    </div>}
     <fieldset disabled={busy} className="my-4">
       <legend className="mb-2 text-sm font-semibold">Weekly time · Eastern</legend>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -55,7 +74,7 @@ function Picker({ row, review, busy, close, save }: {
           <input type="radio" name="january-time" value={s.code} disabled={!available(s)} checked={code === s.code} onChange={() => setCode(s.code)} />
           <span><strong className="block">{when(s)}</strong>
             <span className={available(s) ? 'font-semibold text-emerald-800' : ''}>{spaces(s)}</span>
-            {s.code === row.manual ? ' · Saved' : s.remaining > 0 && row.blocked[s.code] ? ' · ' + row.blocked[s.code] : null}
+            {s.code === row.manual ? ' · Saved' : !available(s) && s.remaining > 0 && row.blocked[s.code] ? ' · ' + row.blocked[s.code] : null}
           </span>
         </label>)}
       </div>
@@ -65,7 +84,7 @@ function Picker({ row, review, busy, close, save }: {
     <p className="text-sm text-slate-600">{review.applied ? 'This moves the weekly enrollment immediately.' : 'This saves a January 1 placement. December stays unchanged.'} No family notification will be sent.</p>
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       <button className={button} onClick={close} disabled={busy}>Cancel</button>
-      <button className={primary} disabled={!chosen || busy} onClick={() => chosen && save(chosen)}>
+      <button className={primary} disabled={!chosen || busy} onClick={() => chosen && save(chosen, overrideAge && needsOverride(chosen))}>
         {busy ? 'Saving…' : review.applied ? 'Move enrollment' : 'Save January placement'}
       </button>
     </div>
@@ -91,14 +110,14 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
   }
   const families = new Set(data.waiting.map(row => row.family).filter(Boolean))
   const edit = (row: Placement) => { setEditing(row); setNotice(''); setFailure('') }
-  const save = async (slot: Slot) => {
+  const save = async (slot: Slot, overrideAge: boolean) => {
     if (!editing || busy) return
     const { id, member, groupId, slotId, manual } = editing
     setBusy(true)
     try {
       await request(path + '/' + id + '/move', { method: 'POST', headers: { 'Content-Type':'application/json' },
-        body: JSON.stringify({ member, groupId, slotId, previous:manual, code:slot.code, applied:data.applied }) })
-      setNotice(editing.name + (data.applied ? ' moved to ' : ' saved for January · ') + title(slot) + ' · ' + when(slot))
+        body: JSON.stringify({ member, groupId, slotId, previous:manual, code:slot.code, applied:data.applied, overrideAge:overrideAge || undefined }) })
+      setNotice(editing.name + (data.applied ? ' moved to ' : ' saved for January · ') + title(slot) + ' · ' + when(slot) + (overrideAge ? ' · Age override' : ''))
     } catch (e) {
       setFailure(e instanceof Error ? e.message : 'Unable to move this enrollment.')
     } finally {
@@ -130,7 +149,7 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
         const target = data.schedule.find(s => s.code === row.manual)
         return <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 border-b py-3 text-sm">
           <div><strong>{row.name} · #{row.id}</strong> · {source(row)} · {when(row)}
-            {target && <p className="font-semibold text-emerald-800">→ {title(target)} · {when(target)}</p>}</div>
+            {target && <p className="font-semibold text-emerald-800">→ {title(target)} · {when(target)}{row.overrideAge && ' · Age override'}</p>}</div>
           {canMove && <button className={button} disabled={loading || busy} onClick={() => edit(row)}>Change placement</button>}
         </div>
       })}

@@ -8,17 +8,23 @@ const ageRanges = new Map([
   ['twisters',[7,9]], [30,[10,12]], [31,[13,15]],
 ])
 
-export function blockedReason(row, slot, occupied) {
-  if (slot.remaining <= 0) return 'Full'
-  if (row.age == null) return 'Check birthdate'
+function ageRestriction(row, slot) {
   if (row.age < slot.min || (slot.max != null && row.age > slot.max)) {
     return slot.max == null ? 'Ages ' + slot.min + '+' : 'Ages ' + slot.min + '–' + slot.max
   }
+  return null
+}
+
+// Check every non-overridable condition first. A time may be both a conflict
+// and outside the age band, in which case staff cannot select it.
+export function blockedReason(row, slot, occupied, overrideAge = false) {
+  if (slot.remaining <= 0) return 'Full'
+  if (row.age == null) return 'Check birthdate'
   if (occupied.some(other => other.member === row.member && row.member != null && other !== row &&
       other.target?.day === slot.day && other.target.start < slot.end && slot.start < other.target.end)) {
     return 'Time conflict'
   }
-  return null
+  return overrideAge === true ? null : ageRestriction(row,slot)
 }
 
 // A recurring seat must be available on every date, including the busiest
@@ -46,11 +52,14 @@ export function reviewRows(roster, slots, occupied) {
   for (const row of roster) {
     if (!row.reason && !row.manual) continue
     const blocked = {}
+    const ageOverrideCodes = []
     for (const slot of slots) {
-      const reason = blockedReason(row,slot,occupied)
+      const hardBlock = blockedReason(row,slot,occupied,true)
+      const reason = hardBlock || ageRestriction(row,slot)
       if (reason) blocked[slot.code] = reason
+      if (reason && !hardBlock) ageOverrideCodes.push(slot.code)
     }
-    const result = { ...row, blocked }
+    const result = { ...row, blocked, ageOverrideCodes }
     if (row.manual) placed.push(result)
     else waiting.push(result)
   }
@@ -64,7 +73,7 @@ export function applyChoices(roster, choices, slots, visits, pending = []) {
     if (!choice || !row.reason || choice.member !== row.member ||
         choice.groupId !== row.groupId || choice.slotId !== row.slotId) continue
     const slot = slots.find(s => s.code === choice.code)
-    const blocked = slot ? blockedReason(row,slot,occupied) : 'Time no longer offered'
+    const blocked = slot ? blockedReason(row,slot,occupied,choice.overrideAge) : 'Time no longer offered'
     if (blocked) {
       row.reason = 'Saved January time needs review · ' + blocked
       continue
@@ -72,6 +81,7 @@ export function applyChoices(roster, choices, slots, visits, pending = []) {
     row.originalReason = row.reason
     row.reason = null
     row.manual = choice.code
+    row.overrideAge = choice.overrideAge === true
     row.target = schedule.find(s => key(s) === choice.code)
     if (row.status === 'confirmed') slot.remaining--
   }

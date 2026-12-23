@@ -55,11 +55,12 @@ export async function moveJanuary(pool, access, signupId, body = {}) {
       throw inputError('This enrollment has changed. Review the refreshed schedule.',409)
     }
     const target = review.schedule.find(s=>s.code===body.code)
-    if (!target || row.blocked[body.code] || row.manual===body.code) {
+    const overrideAge = body.overrideAge === true && row.ageOverrideCodes.includes(body.code)
+    if (!target || (row.blocked[body.code] && !overrideAge) || row.manual===body.code) {
       throw inputError('Choose another class. ' + (row.blocked[body.code] || 'This time is unavailable.'),409)
     }
     const choice = { member:row.member, groupId:row.groupId, slotId:row.slotId,
-      code:target.code, actor, savedAt:new Date().toISOString() }
+      code:target.code, overrideAge, actor, savedAt:new Date().toISOString() }
     if (review.applied) {
       const changed = await db.query(`UPDATE scheduling_signup SET form_id=$1,slot_group_id=$2,time_slot_id=$3
         WHERE id=$4 AND member_id=$5 AND slot_group_id=$6 AND form_id=$7 AND status=$8

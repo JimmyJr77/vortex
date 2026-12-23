@@ -327,3 +327,59 @@ test('January placements show seats, save one time and refresh the remaining enr
   await expect(page.getByText('This time is full.')).toBeVisible()
   await expect(pick).toHaveCount(1)
 })
+
+test('January age override is explicit, resets on class change and leaves full or conflicting times locked',async({page})=>{
+  await page.addInitScript(()=>{
+    localStorage.setItem('vortex_admin','true')
+    localStorage.setItem('adminToken','e2e-admin-token')
+    localStorage.setItem('vortex-admin-info',JSON.stringify({id:1,name:'Staff'}))
+    localStorage.setItem('vortex_admin_portal','new-admin')
+  })
+  const row = { name:'Test Athlete', member:5, family:6, age:6, start:'18:00', end:'19:30', form:30,
+    title:'Tornadoes', program:'Fit & Flip', status:'confirmed', since:'2026-09-01', reason:'Outside ages 7–15',
+    id:1,day:2,groupId:11,slotId:21,blocked:{a:'Ages 7–9',b:'Full',c:'Time conflict'},ageOverrideCodes:['a'] }
+  const schedule = ['a','b','c'].map((code,i)=>({code,form:'twisters',fit:true,title:'Twisters',day:i+2,
+    start:'19:00',end:'20:30',capacity:12,remaining:i===1?0:3}))
+  let saved=false
+  await page.route('**/api/**',async route=>{
+    const req=route.request()
+    const url=new URL(req.url()).pathname
+    let data:unknown=[]
+    if(url.endsWith('/access/me')) data={isMasterAdmin:false,permissions:['classes.view','members.view','members.edit','scheduling.manage'],roles:['ADMIN'],user:{id:1}}
+    if(url.endsWith('/new-admin/classes')) data={rows:[],total:0,page:1,pageSize:25,totalPages:1}
+    if(url.endsWith('/january-schedule')) data={applied:false,total:1,
+      schedule:[...schedule,{code:'d',form:9,fit:false,title:'Beginners',day:5,start:'16:00',end:'17:30',capacity:8,remaining:3}],
+      waiting:saved?[]:[row],placed:saved?[{...row,manual:'a',overrideAge:true}]:[]}
+    if(url.endsWith('/january-schedule/1/move')){
+      expect(req.postDataJSON()).toEqual({member:5,groupId:11,slotId:21,code:'a',applied:false,overrideAge:true})
+      saved=true
+    }
+    await route.fulfill({json:{success:true,data}})
+  })
+  await page.goto('/')
+  await page.getByRole('navigation',{name:'Admin sections'}).getByRole('button',{name:'Classes & schedules',exact:true}).click()
+  await page.getByRole('button',{name:'January Orphan schedule'}).click()
+  await page.getByRole('button',{name:'Choose January class'}).click()
+  const dialog=page.getByRole('dialog')
+  const override=dialog.getByRole('checkbox',{name:/Override age restriction/})
+  const time=dialog.getByRole('radio',{name:/Tue/})
+  const save=dialog.getByRole('button',{name:'Save January placement'})
+  await expect(override).not.toBeChecked()
+  await expect(time).toBeDisabled()
+  await override.check()
+  await time.check()
+  await expect(dialog.getByRole('radio',{name:/Wed.*Full/})).toBeDisabled()
+  await expect(dialog.getByRole('radio',{name:/Thu.*Time conflict/})).toBeDisabled()
+  await override.uncheck()
+  await expect(save).toBeDisabled()
+  await override.check()
+  await dialog.getByRole('combobox').selectOption('9')
+  await expect(override).toHaveCount(0)
+  await dialog.getByRole('combobox').selectOption('twisters')
+  await expect(override).not.toBeChecked()
+  await override.check()
+  await time.check()
+  await save.click()
+  await page.getByText('Saved January placements · 1').click()
+  await expect(page.getByText(/→ Fit & Flip · Twisters.*Age override/)).toBeVisible()
+})
