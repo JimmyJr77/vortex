@@ -1717,9 +1717,9 @@ export async function createEnrollmentCheckoutSession(
           ],
         )
       })
-      throw checkoutIdempotencyConflict(
-        'This enrollment Checkout expired. Start it again with a new Idempotency-Key.',
-      )
+      const error = checkoutIdempotencyConflict('This enrollment checkout expired. Please try again.')
+      error.checkoutExpired = replay.payment_status === 'unpaid' && !replay.payment_intent
+      throw error
     }
     if (replay?.status === 'open') {
       const replayExpiresAt = Number(replay.expires_at)
@@ -1730,14 +1730,12 @@ export async function createEnrollmentCheckoutSession(
       }
       const refreshed = await withBillingAccountCollectionLock(pool, account.id, async (db) => db.query(
         `UPDATE stripe_pending_enrollment
-            SET status = CASE WHEN status = 'expired' THEN 'pending' ELSE status END,
-                stripe_checkout_session_url = $3,
+            SET stripe_checkout_session_url = $3,
                 expires_at = to_timestamp($4::double precision),
-                error_message = CASE WHEN status = 'expired' THEN NULL ELSE error_message END,
                 updated_at = now()
           WHERE id = $1
             AND stripe_checkout_session_id = $2
-            AND status IN ('pending', 'processing', 'failed', 'expired')
+            AND status IN ('pending', 'processing', 'failed')
             AND COALESCE(error_message, '') NOT LIKE $5
           RETURNING status, error_message`,
         [
@@ -1748,7 +1746,8 @@ export async function createEnrollmentCheckoutSession(
           `${PAID_ENROLLMENT_QUARANTINE_PREFIX}%`,
         ],
       ).then((result) => result.rows[0] ?? null))
-      if (refreshed) existingRequest = { ...existingRequest, ...refreshed }
+      if (!refreshed) throw checkoutIdempotencyConflict('The checkout changed. Please refresh and review your order.')
+      existingRequest = { ...existingRequest, ...refreshed }
     }
     if (existingRequest.status === 'completed') {
       throw checkoutIdempotencyConflict(
