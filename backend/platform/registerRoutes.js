@@ -26,6 +26,7 @@ import {
 } from '../email/sendEmail.js'
 import { composeEmailHtml, emailButtonHtml, EMAIL_LAYOUT_VERSION, escapeHtml } from '../email/emailHtml.js'
 import { publicAppUrl } from '../email/publicAppUrl.js'
+import { recoverPurchaseCheckout } from '../billing/purchaseCheckoutRecovery.js'
 import { API_BUILD_ID } from '../buildInfo.js'
 import { loadPortalConfig, savePortalConfig } from './portalSettings.js'
 import { missingRequiredWaiverIds } from './waiverCompletion.js'
@@ -3518,6 +3519,43 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
     }
   })
 
+  async function purchaseConflictResponse(error, res, account, payerId) {
+    if (error.checkoutExpired) {
+      return res.status(409).json({ success: false, message: error.message, checkoutRecovery: { state: 'expired' } })
+    }
+    if (error.ownerStatus !== 'pending' || !['annual_membership', 'enrollment'].includes(error.ownerKind)) return null
+    try {
+      const checkoutRecovery = await recoverPurchaseCheckout(pool, await getStripeClient(), {
+        accountId: account.id, payerId, kind: error.ownerKind, id: error.ownerId,
+      })
+      return res.status(409).json({ success: false, checkoutRecovery,
+        message: checkoutRecovery.state === 'released' ? 'Previous checkout expired. Please try again.'
+          : 'An unpaid checkout is still open. Review it before starting another payment.' })
+    } catch {
+      return res.status(409).json({ success: false, message: 'We could not verify the previous payment. Check Billing or contact staff before trying again.' })
+    }
+  }
+
+  app.post('/api/members/billing/close-unpaid-checkout', ...memberBillingAuthMiddleware(pool, jwtSecret), async (req, res) => {
+    if (!isStripeEnabled()) return res.status(503).json({ success: false, message: 'Payments are unavailable.' })
+    try {
+      const payerId = linkedPlatformMemberId(req.platformAuth)
+      const facilityId = req.platformAuth.user.facility_id ?? null
+      const familyId = await resolveActiveMemberBillingFamilyId(pool, { memberId: payerId, facilityId })
+      const account = familyId && await ensureCustomerBillingAccount(pool, familyId, facilityId)
+      if (!account || Number(account.payer_member_id) !== payerId) {
+        return res.status(403).json({ success: false, message: 'Only the family payer can close a checkout.' })
+      }
+      const { kind, id, amountCents } = req.body ?? {}
+      const data = await recoverPurchaseCheckout(pool, await getStripeClient(), {
+        accountId: account.id, payerId, kind, id, amountCents, close: true,
+      })
+      res.json({ success: true, data })
+    } catch {
+      res.status(409).json({ success: false, message: 'We could not confirm that the old checkout closed. Check Billing or contact staff before trying again.' })
+    }
+  })
+
   app.post('/api/members/billing/annual-membership-checkout', ...memberBillingAuthMiddleware(pool, jwtSecret), async (req, res) => {
     if (!isStripeEnabled()) {
       return res.status(503).json({
@@ -3587,6 +3625,7 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
       }
       res.json({ success: true, data: result })
     } catch (err) {
+      if (await purchaseConflictResponse(err, res, account, payerMemberId)) return
       console.error('[stripe] annual-membership-checkout:', err)
       const status = err.status && Number.isFinite(err.status) ? err.status : 500
       res.status(status).json({
@@ -3760,6 +3799,7 @@ export function registerPlatformRoutes(app, pool, { jwtSecret }) {
       }
       res.json({ success: true, data: { url: result.url, pendingEnrollmentId: result.pendingEnrollmentId } })
     } catch (err) {
+      if (await purchaseConflictResponse(err, res, account, memberId)) return
       console.error('[stripe] enrollment-checkout-session:', err)
       const status = err?.statusCode ?? (err?.code === 'ENROLLMENT_START_DATE_REQUIRED' ? 400 : 500)
       res.status(status).json({ success: false, message: err.message || 'Failed to start enrollment checkout.' })

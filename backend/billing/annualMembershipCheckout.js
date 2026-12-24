@@ -1065,9 +1065,13 @@ export async function createAnnualRequestAndActivateWaived(pool, {
 
       const activePurchaseCheckout = await findActivePurchaseCheckoutOwner(db, account.id)
       if (activePurchaseCheckout) {
-        throw checkoutIdempotencyConflict(
+        const conflict = checkoutIdempotencyConflict(
           'This household already has a payable enrollment or annual-membership Checkout. Resume or reconcile it before opening another purchase Checkout.',
         )
+        conflict.ownerKind = activePurchaseCheckout.owner_kind
+        conflict.ownerId = Number(activePurchaseCheckout.owner_id)
+        conflict.ownerStatus = activePurchaseCheckout.owner_status
+        throw conflict
       }
       const completedCheckoutGap = await findCompletedPaidCheckoutFulfillmentGap(db, account.id)
       if (completedCheckoutGap) {
@@ -1303,7 +1307,6 @@ export async function persistAnnualMembershipCheckoutSessionState(pool, {
                 expires_at = to_timestamp($5::double precision),
                 status = CASE
                   WHEN $6 = 'expired' THEN 'expired'
-                  WHEN $6 = 'open' AND status = 'expired' THEN 'pending'
                   ELSE status
                 END,
                 error_message = CASE
@@ -1316,6 +1319,7 @@ export async function persistAnnualMembershipCheckoutSessionState(pool, {
             AND request_fingerprint = $4
             AND (stripe_checkout_session_id IS NULL OR stripe_checkout_session_id = $2)
             AND status IN ('pending', 'fulfilling', 'failed', 'expired')
+            AND NOT (status = 'expired' AND $6 = 'open')
           RETURNING *`,
         [
           requestId,
@@ -1466,9 +1470,9 @@ export async function createAnnualMembershipCheckoutSession(
         requestFingerprint,
         payerMemberId,
       })
-      throw checkoutIdempotencyConflict(
-        'This annual membership Checkout expired. Start it again with a new Idempotency-Key.',
-      )
+      const error = checkoutIdempotencyConflict('This membership checkout expired. Please try again.')
+      error.checkoutExpired = replay.payment_status === 'unpaid' && !replay.payment_intent
+      throw error
     }
     const completed = annualCheckoutReplayResult(request)
     if (completed) return completed

@@ -341,6 +341,7 @@ test('unlinked staff ID collisions cannot access any member billing read or paye
     { method: 'POST', path: '/api/members/billing/payments/checkout', headers: { 'Idempotency-Key': 'staff-collision-payment' } },
     { method: 'POST', path: '/api/members/billing/payment-method-session' },
     { method: 'POST', path: '/api/members/billing/enrollment-checkout-session' },
+    { method: 'POST', path: '/api/members/billing/close-unpaid-checkout' },
     { method: 'POST', path: '/api/members/billing/confirm-enrollment-checkout' },
   ]
 
@@ -425,6 +426,15 @@ test('an active linked non-payer cannot mutate household payment state', { concu
     assert.equal(checkout.status, 403)
     assert.match(checkout.body.message, /Only the family payer/i)
 
+    const close = await invokeRoute(app, {
+      method: 'POST',
+      path: '/api/members/billing/close-unpaid-checkout',
+      headers: memberHeaders(),
+      body: { kind: 'annual_membership', id: 7, amountCents: 8500 },
+    })
+    assert.equal(close.status, 403)
+    assert.match(close.body.message, /Only the family payer/i)
+
     const paymentMethod = await invokeRoute(app, {
       method: 'POST',
       path: '/api/members/billing/payment-method-session',
@@ -441,7 +451,7 @@ test('an active linked non-payer cannot mutate household payment state', { concu
     else process.env.STRIPE_SECRET_KEY = previousStripeSecret
   }
 
-  assert.equal(statements.filter((statement) => statement.includes('SELECT account.*, family.family_name')).length, 2)
+  assert.equal(statements.filter((statement) => statement.includes('SELECT account.*, family.family_name')).length, 3)
 })
 
 test('balance Checkout rejects non-boolean autopay consent before starting a payment', async () => {

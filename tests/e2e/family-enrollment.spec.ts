@@ -395,3 +395,48 @@ for (const loginFails of [false, true]) test(`family account creation hands clas
       signups: [{ formId: 3, slotGroupId: 4, timeSlotId: 5, enrollmentStartDate: '2027-01-04' }] }] })
   }
 })
+
+for (const action of ['close', 'keep', 'expired', 'changed', 'same-key'] as const) {
+  test(`unpaid membership blocking family checkout: ${action}`, async ({ page }) => {
+    await setup(page, { stripe: true })
+    const attempts: Array<{ key: string; body: string | null }> = []
+    const closes: unknown[] = []
+    const dialogs: string[] = []
+    page.on('dialog', async dialog => {
+      dialogs.push(dialog.message())
+      if (action === 'keep') await dialog.dismiss()
+      else await dialog.accept()
+    })
+    const old = { kind: 'annual_membership', id: 7, amountCents: 8500 }
+    await page.route('**/billing/enrollment-checkout-session', async route => {
+      const req = route.request()
+      attempts.push({ key: req.headers()['idempotency-key'], body: req.postData() })
+      if (attempts.length > 1) return json(route, { url: fixture + '?returned=1', pendingEnrollmentId: 9 })
+      const state = action === 'expired' ? 'released' : action === 'same-key' ? 'expired' : 'open'
+      return route.fulfill({ status: 409, json: { success: false, checkoutRecovery: { state, ...old } } })
+    })
+    await page.route('**/billing/close-unpaid-checkout', async route => {
+      closes.push(route.request().postDataJSON())
+      if (action === 'changed') return route.fulfill({ status: 409, json: { success: false, message: 'Check Billing before trying again.' } })
+      return json(route, { state: 'released' })
+    })
+    await page.goto(fixture + '?stripe=1')
+    await chooseClass(page)
+    await page.getByRole('button', { name: 'Enroll (1)', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm & pay' }).click()
+    if (action === 'keep' || action === 'changed') {
+      await expect(page.getByRole('alert')).toContainText(action === 'keep' ? 'still open' : 'Check Billing')
+      expect(attempts).toHaveLength(1)
+      await expect(page.getByRole('region', { name: 'Family checkout' })).toContainText('Athlete One')
+    } else {
+      await page.waitForURL('**?returned=1')
+      expect(attempts).toHaveLength(2)
+      expect(attempts[1].body).toEqual(attempts[0].body)
+      expect(attempts[0].key).toBeTruthy()
+      expect(attempts[0].key === attempts[1].key).toBe(action !== 'same-key')
+    }
+    expect(closes).toEqual(action === 'close' || action === 'changed' ? [old] : [])
+    expect(dialogs).toHaveLength(action === 'expired' || action === 'same-key' ? 0 : 1)
+    if (dialogs.length) expect(dialogs[0]).toContain('$85.00 annual membership')
+  })
+}

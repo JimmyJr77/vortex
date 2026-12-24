@@ -1333,6 +1333,50 @@ export async function fetchFamilyEnrollmentPreview(memberToken: string, familyBa
   return parseJson<SignupOrderPreview>(response)
 }
 
+/** Retry at most once, after Stripe has confirmed the old checkout is unpaid
+ * and closed. Never resend an ambiguous payment or close a second conflict. */
+async function requestPurchaseCheckout(
+  endpoint: string, token: string, body: string, originalKey: string,
+): Promise<Response> {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  const send = (key: string) => fetch(`${getApiUrl()}/api/members/billing/${endpoint}`, {
+    method: 'POST', headers: { ...headers, 'Idempotency-Key': key }, body,
+  })
+  const replacement = `vortex:checkout-idempotency:replacement:${endpoint}:${originalKey}`
+  let currentKey = checkoutRequestKeys.get(replacement)
+  try {
+    currentKey ??= globalThis.sessionStorage?.getItem(replacement) ?? undefined
+  } catch { /* Keep using the in-memory key when storage is unavailable. */ }
+  currentKey ??= originalKey
+  const response = await send(currentKey)
+  if (response.status !== 409) return response
+  const recovery = (await response.clone().json().catch(() => null))?.checkoutRecovery
+  if (recovery?.state === 'expired') {
+    // This exact request key is terminal. Keep the replacement stable if the
+    // response gets lost or the user returns to the same cart.
+    const nextKey = checkoutRequestKey('expired-checkout', { endpoint, currentKey })
+    checkoutRequestKeys.set(replacement, nextKey)
+    try {
+      globalThis.sessionStorage?.setItem(replacement, nextKey)
+    } catch { /* The in-memory replacement still covers retries on this page. */ }
+    return send(nextKey)
+  }
+  if (recovery?.state === 'released') return send(currentKey)
+  if (recovery?.state !== 'open') return response
+  const { kind, id, amountCents } = recovery
+  const item = kind === 'annual_membership' ? 'annual membership' : 'class enrollment'
+  const amount = (amountCents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
+  if (!window.confirm(
+    `Your earlier ${amount} ${item} checkout is still unpaid. Close that payment link and continue with your current order?\n\nClosing the link won’t charge your card. Choose Cancel to keep the earlier link open.`,
+  )) throw new Error('Your earlier checkout is still open. Your current order was not submitted.')
+  const closed = await fetch(`${getApiUrl()}/api/members/billing/close-unpaid-checkout`, {
+    method: 'POST', headers, body: JSON.stringify({ kind, id, amountCents }),
+  })
+  const result = await parseJson<{ state: string }>(closed)
+  if (result?.state !== 'released') throw new Error('Check your previous payment with staff before continuing.')
+  return send(currentKey)
+}
+
 export async function createEnrollmentCheckoutSession(
   memberToken: string,
   payload: {
@@ -1367,15 +1411,9 @@ export async function createEnrollmentCheckoutSession(
 }> {
   const { idempotencyKey, ...requestPayload } = payload
   const requestKey = idempotencyKey ?? checkoutRequestKey('enrollment', requestPayload)
-  const res = await fetch(`${getApiUrl()}/api/members/billing/enrollment-checkout-session`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${memberToken}`,
-      'Idempotency-Key': requestKey,
-    },
-    body: JSON.stringify({ ...requestPayload, acquisition: getBusinessAcquisition() }),
-  })
+  const res = await requestPurchaseCheckout(
+    'enrollment-checkout-session', memberToken, JSON.stringify({ ...requestPayload, acquisition: getBusinessAcquisition() }), requestKey,
+  )
   return parseJson<{
     url?: string
     skipCheckout?: boolean
@@ -1435,15 +1473,9 @@ export async function createAnnualMembershipCheckoutSession(
 }> {
   const { idempotencyKey, ...requestPayload } = payload
   const requestKey = idempotencyKey ?? checkoutRequestKey('annual-membership', requestPayload)
-  const res = await fetch(`${getApiUrl()}/api/members/billing/annual-membership-checkout`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${memberToken}`,
-      'Idempotency-Key': requestKey,
-    },
-    body: JSON.stringify(requestPayload),
-  })
+  const res = await requestPurchaseCheckout(
+    'annual-membership-checkout', memberToken, JSON.stringify(requestPayload), requestKey,
+  )
   return parseJson<{
     url?: string
     checkoutSessionId?: string
