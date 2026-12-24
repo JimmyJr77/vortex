@@ -3,7 +3,7 @@ import { getPhoneDigits, normalizePhoneNumber } from '../phoneNumbers.js'
 import { transactionOnClient } from './leadMailboxContent.js'
 import { addressKey, validAddress } from './leadMailboxContacts.js'
 import { lockRecipient } from './crmFollowUp.js'
-import { salesOpportunities, salesProfiles, salesSnapshot } from './leadKinOpportunities.js'
+import { reconcileAppointments, salesOpportunities, salesProfiles, salesSnapshot } from './leadKinOpportunities.js'
 import { createLead, updateLead } from './leads.js'
 import { acceptedTwilioStatuses } from './leadSalesTwilio.js'
 import { kinConnection, kinRequest, validKinId } from './leadSalesSms.js'
@@ -236,6 +236,7 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
     // Keep importing only open leads. Include closed outcomes for every
     // previously linked contact, including changes missed by older workers.
     const ids = [...opportunities.keys()].filter(id => links.has(id) || opportunities.get(id).status === 'open')
+    await reconcileAppointments(db, facilityId, connection, opportunities, ids, env, request)
     for await (const [contactId, contact] of salesProfiles(connection, ids, request)) {
       if (!contact) { results.skipped++; continue }
       const link = links.get(contactId)

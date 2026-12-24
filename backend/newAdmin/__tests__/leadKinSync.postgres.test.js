@@ -59,7 +59,8 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
             {id:'signup',name:'Pending Sign-Up'}, {id:'student',name:'New Student'},
           ] }] }
         }
-        if (path === '/calendars?locationId=' + locationId) return { calendars: [] }
+        if (path === '/calendars/?locationId=' + locationId) return { calendars: [] }
+        if (path.endsWith('/appointments')) return {events:path==='/contacts/new/appointments' ? deal.calendarEvents : []}
         if (path === '/contacts/search') {
           const ids = body.filters[0].filters.map(condition => condition.value)
           assert.deepEqual(ids, ['new','existing','ambiguous'])
@@ -156,7 +157,8 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       assert.equal(booked.row.trialDate,'2026-12-28')
       assert.equal(booked.appointment.time,'19:30')
       assert.equal(booked.row.nextAction,'Confirm upcoming trial')
-      trial.startTime='2026-12-30T18:00:00-05:00'
+      trial.startTime='2026-12-30 18:00:00'
+      trial.appointmentStatus='booked'
       trial.title='Private assessment'
       await sync()
       const moved = await card()
