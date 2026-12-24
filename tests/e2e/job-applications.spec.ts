@@ -98,7 +98,9 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByLabel('First name', { exact: true }).fill('Jordan')
   await page.getByLabel('Last name', { exact: true }).fill('Rivera')
   await page.getByLabel('Email', { exact: true }).fill('jordan@example.test')
-  await page.getByLabel('Phone number', { exact: true }).fill('2025550100')
+  const phone = page.getByLabel('Phone number', { exact: true })
+  await expect(phone).toHaveAccessibleDescription(/country code.*\+852/)
+  await phone.fill('+852 5123')
   await page.getByLabel('Which coaching role are you looking for?').selectOption('gymnastics_director')
   await page.getByLabel('What days and times can you work?').fill('Weekdays after 4 p.m. and Saturday mornings')
   await page.getByRole('group', { name: 'Have you coached or trained children?' }).getByRole('radio', { name: 'Yes' }).check()
@@ -125,11 +127,16 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
 
   const submit = page.getByRole('button', { name: 'Submit application', exact: true })
   await submit.click()
+  await expect(page.getByRole('alert')).toContainText('country code')
+  expect(submissions).toHaveLength(0)
+  await phone.fill('+852 5123 4567')
+  await submit.click()
   await expect(page.getByRole('alert')).toHaveText('Please try again.')
   await submit.click()
   await expect(page.getByRole('heading', { name: 'Application received', exact: true })).toBeVisible()
   expect(submissions).toHaveLength(2)
   expect(submissions[0]).toMatchObject({
+    phone: '+85251234567',
     firstName: 'Jordan', lastName: 'Rivera', role: 'gymnastics_director', coachedChildren: true, ageGroups: ['8_11'],
     youthCoachingDetails: 'Coaching experience duration: 2+ years.\n\nBeginner tumbling and youth strength sessions',
     certificationKeys: ['cpr_aed', 'personal_trainer'], certifications: 'Youth coaching certificate from my recreation league',
@@ -151,6 +158,7 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Job applications', exact: true }).click()
   await page.getByRole('button', { name: 'Review Jordan Rivera', exact: true }).click()
   const review = page.getByRole('dialog', { name: 'Jordan Rivera' })
+  await expect(review.getByText('+85251234567', { exact: true })).toBeVisible()
   await expect(review.getByText(/Coaching experience duration: 2\+ years/)).toBeVisible()
   await expect(review.getByText('Beginner tumbling and youth strength sessions')).toBeVisible()
   await expect(review.getByText('CPR/AED', { exact: true })).toBeVisible()
@@ -172,4 +180,66 @@ test('a coaching application can be retried, reviewed in Admin, and moved into r
   await expect(review.getByRole('status')).toHaveText('Review status saved.')
   await review.getByRole('button', { name: 'Close Jordan Rivera', exact: true }).click()
   await expect(page.getByRole('list', { name: 'Applicants' })).toContainText('In review')
+})
+
+test('staff can enter an emailed CV and review an application with no self ratings', async ({ page }) => {
+  const cv = Buffer.from('%PDF-1.4\nExample CV\n%%EOF')
+  const applications: Record<string, unknown>[] = []
+  await page.addInitScript(() => {
+    localStorage.setItem('vortex_admin', 'true')
+    localStorage.setItem('adminToken', 'job-review-test-token')
+    localStorage.setItem('vortex-admin-info', JSON.stringify({ id: 1, name: 'Hiring reviewer', isMaster: false }))
+    localStorage.setItem('vortex_admin_portal', 'new-admin')
+  })
+  await page.route('**/api/**', async route => {
+    const req = route.request()
+    const { pathname } = new URL(req.url())
+    let data: unknown = []
+    if (pathname === '/api/admin/access/me') {
+      data = { isMasterAdmin: false, permissions: ['admin_access.manage'], roles: ['ADMIN'], user: { id: 1 } }
+    }
+    if (pathname === '/api/admin/new-admin/job-applications') {
+      if (req.method() === 'POST') {
+        expect(req.headers().authorization).toBe('Bearer job-review-test-token')
+        const body = req.postDataJSON()
+        expect(body).toMatchObject({
+          email: 'alex@example.com', phone: '+85251234567', role: 'gymnastics_director', directorOpening: 'experienced',
+          coachedChildren: null, resumeFile: { name: 'cv.pdf', contentBase64: cv.toString('base64') },
+        })
+        expect(body).not.toHaveProperty('ratings')
+        applications.push({ ...body, id: 42, createdAt: '2026-12-24T14:00:00Z', status: 'new', source: 'email',
+          resumeFile: { name: 'cv.pdf', size: cv.length, type: 'application/pdf' }, ageGroups: [], ratings: {}, certificationKeys: [] })
+        data = { id: 42 }
+      } else data = { rows: applications, total: applications.length, page: 1, pageSize: 25, totalPages: 1 }
+    }
+    if (pathname === '/api/admin/new-admin/job-applications/42') data = applications[0]
+    return route.fulfill({ json: { success: true, data } })
+  })
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Job applications', exact: true }).click()
+  await page.getByRole('button', { name: 'Add emailed application' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add emailed application' })
+  await dialog.getByLabel('First name').fill('Alex')
+  await dialog.getByLabel('Last name').fill('Lee')
+  await dialog.getByLabel('Email *').fill('alex@example.com')
+  await dialog.getByLabel('Phone number').fill('+852 5123 4567')
+  await dialog.getByLabel('Coaching role').selectOption('gymnastics_director')
+  await dialog.getByLabel('Director opening').selectOption('experienced')
+  await dialog.getByLabel('Date received').fill('2026-12-23')
+  const file = dialog.getByLabel('Upload CV or résumé')
+  const submit = dialog.getByRole('button', { name: 'Save application' })
+  await file.setInputFiles({ name: 'cv.txt', mimeType: 'text/plain', buffer: cv })
+  await submit.click()
+  await expect(dialog.getByRole('alert')).toContainText('PDF')
+  expect(applications).toHaveLength(0)
+  await file.setInputFiles({ name: 'cv.pdf', mimeType: 'application/pdf', buffer: cv })
+  await submit.click()
+  await expect(page.getByText('Emailed application saved.')).toBeVisible()
+  await page.getByRole('button', { name: 'Review Alex Lee' }).click()
+  const review = page.getByRole('dialog', { name: 'Alex Lee' })
+  await expect(review.getByText('Experienced Gymnastics Program Director / Head Coach')).toBeVisible()
+  await expect(review.getByText(/Self ratings were not collected/)).toBeVisible()
+  await expect(review.getByText(/No prior experience/)).toHaveCount(0)
+  await expect(review.getByText(/Email received.*23/)).toBeVisible()
+  await expect(review.getByRole('button', { name: 'Download résumé' })).toBeVisible()
 })

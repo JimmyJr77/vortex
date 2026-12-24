@@ -2,7 +2,7 @@ import express from 'express'
 import rateLimit from 'express-rate-limit'
 import Joi from 'joi'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
-import { normalizePhoneNumber, PHONE_FORMAT_ERROR } from '../phoneNumbers.js'
+import { normalizeJobApplicationPhone, JOB_PHONE_FORMAT_ERROR } from './jobApplicationPhone.js'
 import { id, inputError, pagination, pageResult } from './common.js'
 import { jobApplicationResume, MAX_RESUME_BASE64_LENGTH } from './jobApplicationResume.js'
 
@@ -62,14 +62,40 @@ function selections(keys, label) {
   return Joi.array().items(Joi.string().valid(...keys)).unique().max(keys.length).label(label)
 }
 
-const submissionSchema = Joi.object({
+const applicationFields = {
   requestId: Joi.string().guid({ version: 'uuidv4' }).required().label('Application reference'),
   firstName: text('First name', 100).required(),
   lastName: text('Last name', 100).required(),
   email: text('Email', 254).email().required(),
-  phone: text('Phone', 30).custom((value, helpers) => normalizePhoneNumber(value) ?? helpers.error('any.invalid'))
-    .messages({ 'any.invalid': PHONE_FORMAT_ERROR }).required(),
+  phone: text('Phone', 30).custom((value, helpers) => normalizeJobApplicationPhone(value) ?? helpers.error('any.invalid'))
+    .messages({ 'any.invalid': JOB_PHONE_FORMAT_ERROR }).required(),
   role: Joi.string().valid(...roles).required().label('Coaching role'),
+  workExperience: optionalText('Work experience', 3000),
+  certifications: optionalText('Other certifications', 1500),
+  resumeFile: Joi.object({
+    name: text('Résumé filename', 250).required(),
+    contentBase64: Joi.string().max(MAX_RESUME_BASE64_LENGTH).required().label('Résumé file'),
+  }).allow(null).default(null),
+  additionalInfo: optionalText('Additional information', 1500),
+}
+
+const emailedApplicationSchema = Joi.object({
+  ...applicationFields,
+  availability: optionalText('Availability', 1000),
+  receivedDate: optionalText('Date received', 10).pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .custom((value, helpers) => isValidCalendarDate(value) ? value : helpers.error('any.invalid'))
+    .messages({ 'any.invalid': 'Enter a valid date received.' }),
+  directorOpening: Joi.when('role', {
+    is: 'gymnastics_director',
+    then: Joi.string().valid('experienced', 'developing').empty(''),
+    otherwise: Joi.forbidden(),
+  }),
+  coachedChildren: Joi.boolean().strict().allow(null).default(null),
+  youthCoachingDetails: optionalText('Youth coaching experience', 2000),
+}).required()
+
+const submissionSchema = Joi.object({
+  ...applicationFields,
   availability: text('Availability', 1000).required(),
   coachedChildren: Joi.boolean().strict().required().label('Experience training children'),
   ageGroups: selections(ageGroups, 'Age groups coached').when('coachedChildren', {
@@ -87,20 +113,13 @@ const submissionSchema = Joi.object({
   earliestStartDate: optionalText('Earliest start date', 10).pattern(/^\d{4}-\d{2}-\d{2}$/)
     .custom((value, helpers) => isValidCalendarDate(value) ? value : helpers.error('any.invalid'))
     .messages({ 'any.invalid': 'Enter a valid earliest start date.' }),
-  workExperience: optionalText('Work experience', 3000),
   certificationKeys: selections(certificationKeys, 'Certifications').default([]),
-  certifications: optionalText('Other certifications', 1500),
   resumeUrl: optionalText('Résumé link', 2048).uri({ scheme: ['http', 'https'] }).custom((value, helpers) => {
     const url = new URL(value)
     return !url.hostname || url.username || url.password || url.href.length > 2048
       ? helpers.error('any.invalid')
       : url.href
   }).messages({ 'any.invalid': 'Enter a valid http or https résumé link without embedded credentials.' }),
-  resumeFile: Joi.object({
-    name: text('Résumé filename', 250).required(),
-    contentBase64: Joi.string().max(MAX_RESUME_BASE64_LENGTH).required().label('Résumé file'),
-  }).allow(null).default(null),
-  additionalInfo: optionalText('Additional information', 1500),
 }).required()
 
 export function jobApplicationInput(body) {
@@ -114,14 +133,29 @@ export function jobApplicationInput(body) {
 }
 
 export async function submitJobApplication(db, body) {
-  const { requestId, firstName, lastName, email, phone, role, resumeFile, ...details } = jobApplicationInput(body)
-  const resume = jobApplicationResume(resumeFile)
-  // Retain metadata in the application, with file bytes stored separately and never included in JSON reads.
-  if (resume.metadata) details.resumeFile = resume.metadata
+  const input = jobApplicationInput(body)
+  const resume = jobApplicationResume(input.resumeFile)
   const { rows: [facility] } = await db.query(`SELECT facility_id FROM new_admin_public_lead_facility WHERE singleton = TRUE`)
   if (!facility) throw inputError('Job applications are temporarily unavailable. Please try again later.', 503)
+  return saveJobApplication(db, facility.facility_id, input, resume)
+}
 
-  const values = [facility.facility_id, requestId, firstName, lastName, email, phone, role, JSON.stringify(details)]
+export async function recordEmailedApplication(db, facilityId, body, recordedByUserId = null) {
+  const { error, value } = emailedApplicationSchema.validate(body)
+  if (error) throw inputError(error.details[0].message)
+  // Empty collections keep older reviewers compatible without inventing any answers.
+  const input = {
+    ...value, source: 'email', recordedByUserId, ratings: {}, ageGroups: [], certificationKeys: [],
+    employmentType: null, earliestStartDate: null, resumeUrl: null,
+  }
+  return saveJobApplication(db, id(facilityId, 'facility'), input, jobApplicationResume(value.resumeFile))
+}
+
+async function saveJobApplication(db, facilityId, input, resume) {
+  const { requestId, firstName, lastName, email, phone, role, resumeFile, ...details } = input
+  // Store only metadata in JSON. The original bytes use the protected download route.
+  if (resume.metadata) details.resumeFile = resume.metadata
+  const values = [facilityId, requestId, firstName, lastName, email, phone, role, JSON.stringify(details)]
   const { rows: [application] } = await db.query(`INSERT INTO job_application
     (facility_id, request_id, first_name, last_name, email, phone, role, details, resume_data)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)
@@ -136,12 +170,13 @@ export async function submitJobApplication(db, body) {
   return { id: Number(prior.id) }
 }
 
-const summaryColumns = 'id, created_at, first_name, last_name, email, phone, role, status'
+const summaryColumns = "id, created_at, first_name, last_name, email, phone, role, status, details->>'source' AS source"
 
 function applicationSummary(row) {
   return {
     id: Number(row.id), createdAt: row.created_at, firstName: row.first_name,
     lastName: row.last_name, email: row.email, phone: row.phone, role: row.role, status: row.status,
+    source: row.source ?? 'online',
   }
 }
 

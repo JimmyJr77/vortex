@@ -13,23 +13,15 @@ import {
   JOB_EXPERIENCE_SCALE,
   JOB_ROLES,
   JOB_RESUME_ACCEPT,
-  JOB_RESUME_MAX_BYTES,
+  readResume,
+  validateResume,
 } from '../../config/jobApplication'
 import { getApiUrl } from '../../utils/api'
-import { isCompletePhoneNumber, PHONE_FORMAT_ERROR } from '../../utils/phoneUtils'
+import { normalizeJobApplicationPhone, JOB_PHONE_FORMAT_ERROR } from '../../../backend/newAdmin/jobApplicationPhone.js'
 import './JobsPage.css'
 
 const coachingDetailsMaxLength = 2000 - Math.max(...JOB_COACHING_DURATIONS.map(duration => `Coaching experience duration: ${duration}.\n\n`.length))
 const getText = (data: FormData, field: string) => String(data.get(field) ?? '').trim()
-
-function readResume(file: File): Promise<{ name: string; contentBase64: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Unable to read your résumé. Please select the file again.'))
-    reader.onload = () => resolve({ name: file.name, contentBase64: String(reader.result).split(',')[1] })
-    reader.readAsDataURL(file)
-  })
-}
 
 export default function JobsPage() {
   const [openPosition, setOpenPosition] = useState<string | null>(null)
@@ -64,7 +56,7 @@ export default function JobsPage() {
     const data = new FormData(event.currentTarget)
     const firstName = getText(data, 'firstName')
     const lastName = getText(data, 'lastName')
-    const phone = getText(data, 'phone')
+    const phone = normalizeJobApplicationPhone(getText(data, 'phone'))
     const availability = getText(data, 'availability')
     const coachedChildren = getText(data, 'coachedChildren') === 'yes'
     const coachingDuration = coachedChildren ? getText(data, 'coachingDuration') : ''
@@ -73,8 +65,9 @@ export default function JobsPage() {
     const selectedResume = data.get('resumeFile')
     const resumeFile = selectedResume instanceof File && selectedResume.size > 0 ? selectedResume : null
 
-    if (resumeFile && (resumeFile.size > JOB_RESUME_MAX_BYTES || !/\.(pdf|doc|docx)$/i.test(resumeFile.name))) {
-      setError('Upload your résumé as a PDF, DOC, or DOCX file, up to 5 MB.')
+    const resumeError = resumeFile && validateResume(resumeFile)
+    if (resumeError) {
+      setError(resumeError)
       return
     }
 
@@ -82,8 +75,8 @@ export default function JobsPage() {
       setError('Enter your first and last name.')
       return
     }
-    if (!isCompletePhoneNumber(phone)) {
-      setError(PHONE_FORMAT_ERROR)
+    if (!phone) {
+      setError(JOB_PHONE_FORMAT_ERROR)
       return
     }
     if (!availability) {
@@ -288,9 +281,11 @@ export default function JobsPage() {
                     <label className="np-jobs-field">Email
                       <input name="email" type="email" autoComplete="email" maxLength={254} required />
                     </label>
-                    <label className="np-jobs-field">Phone number
-                      <input name="phone" type="tel" autoComplete="tel" maxLength={30} required />
-                    </label>
+                    <div className="np-jobs-field">
+                      <label htmlFor="job-phone">Phone number</label>{' '}
+                      <span id="job-phone-help">Outside the US, include the country code (e.g. +852 5123 4567).</span>
+                      <input id="job-phone" name="phone" type="tel" autoComplete="tel" maxLength={30} aria-describedby="job-phone-help" required />
+                    </div>
                   </div>
                 </fieldset>
 
