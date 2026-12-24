@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { salesOpportunities, salesProfiles, salesSnapshot } from '../leadKinOpportunities.js'
+import { reconcileAppointments, salesOpportunities, salesProfiles, salesSnapshot } from '../leadKinOpportunities.js'
 
 const connection = {locationId:'gym'}
 const pipeline = {locationId:'gym', id:'sales', stages:[{id:'one', name:'Pending Sign-Up'}]}
@@ -18,7 +18,7 @@ test('KIN follows the sales cursor across closed deals, chooses the newest oppor
       assert.deepEqual(body.searchAfter,cursor)
       return {opportunities:[{...item,id:'older',status:'open'},{...item,id:'other',contactId:'second',pipelineStageId:'unknown'}]}
     }
-    if(path.startsWith('/calendars?'))return {calendars:[
+    if(path.startsWith('/calendars/?'))return {calendars:[
       {id:'trial',locationId:'gym',name:'Private assessment'}, {id:'other',locationId:'gym',name:'Staff meetings'},
       {id:'foreign',locationId:'elsewhere',name:'Free trial'},
     ]}
@@ -63,4 +63,27 @@ test('KIN profile batches are limited to the requested IDs and location',async()
   assert.deepEqual(sizes,[50,1])
   assert.equal(result.get('2'),undefined)
   assert.equal(result.get('50').id,'50')
+})
+
+test('contact fallback reads a dedicated trial calendar, clears cancellations and preserves the last read on failure',async()=>{
+  const sale = {appointments:[]}
+  const deals = new Map([['person',sale]])
+  let events = [{...event, title:'Contact', appointmentStatus:'booked'}, {...event, calendarId:'different'}]
+  const request=async (_,path,body)=>{
+    assert.equal(path,'/contacts/person/appointments')
+    assert.equal(body,undefined)
+    return {events}
+  }
+  const read = () => reconcileAppointments(null,1,connection,deals,['person'],{LEAD_KIN_TRIAL_CALENDAR_IDS:'trial'},request)
+  await read()
+  assert.equal(sale.contactCalendarRead,true)
+  assert.equal(sale.appointments.length,1)
+  const previous = salesSnapshot({...sale,id:'deal'}, {}, null)
+  deals.set('person',{id:'deal',appointments:[]})
+  events = undefined
+  await read()
+  assert.deepEqual(salesSnapshot(deals.get('person'), {}, previous).appointments,previous.appointments)
+  events = [{...event,appointmentStatus:'cancelled'}]
+  await read()
+  assert.deepEqual(deals.get('person').appointments,[])
 })

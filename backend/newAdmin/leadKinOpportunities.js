@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { validKinId } from './leadSalesSms.js'
 import { salesStages, salesStatuses } from './leadSalesStages.js'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
@@ -5,9 +6,16 @@ import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 const clean = (value, limit) => typeof value === 'string' ? value.replaceAll('\0', '').trim().slice(0, limit) : ''
 const labelKey = name => clean(name, 200).toLowerCase().replace(/[^a-z0-9]/g, '')
 const stages = new Map(salesStages.map(stage => [labelKey(stage.label), stage.id]))
-const trialName = /\b(?:trials?|free[ -]+class(?:es)?|assessments?)\b/i
+const trialName = /\b(?:trials?|free(?:[ -]+[a-z]+){0,4}[ -]+class(?:es)?|assessments?)\b/i
+const trialCalendars = env => new Set((env.LEAD_KIN_TRIAL_CALENDAR_IDS || '').split(',').map(id => id.trim()).filter(Boolean))
 const instant = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value))
   ? new Date(value).toISOString() : null
+
+function localStart(value) {
+  if (typeof value !== 'string' || !/^20\d\d-\d\d-\d\d[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)
+    || !isValidCalendarDate(value.slice(0, 10))) return null
+  return value.replace(' ', 'T')
+}
 
 // Search returns events associated with the contact. Never treat an unrelated
 // appointment (e.g. a staff call) as the family's free class.
@@ -21,8 +29,8 @@ function trialEvents(item, calendarIds) {
     if (calendarIds.size ? !calendarIds.has(event.calendarId)
       : !trialName.test([program, event.title].join(' '))) continue
     const status = event.appointmentStatus ?? event.status
-    const start = instant(event.startTime)
-    if (start && ['confirmed', 'new'].includes(status)) events.push({ id: event.id, start, program: program || 'Trial' })
+    const start = instant(event.startTime) || localStart(event.startTime)
+    if (start && ['confirmed', 'new', 'booked'].includes(status)) events.push({ id: event.id, start, program: program || 'Trial' })
   }
   return events.sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
 }
@@ -36,7 +44,7 @@ async function refreshCalendars(connection, request, calendarIds, opportunities,
   if (calendarIds.size) {
     for (const id of calendarIds) calendars.set(id, '')
   } else {
-    const result = await request(connection, '/calendars?' + new URLSearchParams({ locationId }), undefined, {version:'v4'})
+    const result = await request(connection, '/calendars/?' + new URLSearchParams({ locationId }), undefined, {version:'v4'})
     for (const calendar of result.calendars) {
       if (calendar.locationId === locationId && validKinId(calendar.id) && trialName.test(calendar.name)) {
         calendars.set(calendar.id, calendar.name)
@@ -71,7 +79,7 @@ export async function salesOpportunities(connection, pipelineId, request, env) {
   const pipeline = pipelines?.find(p => p.locationId === locationId && p.id === pipelineId)
   if (!pipeline?.stages?.length) throw new Error('Missing KIN sales pipeline.')
   const stageIds = new Map(pipeline.stages.filter(s => validKinId(s.id)).map(s => [s.id, stages.get(labelKey(s.name))]))
-  const calendarIds = new Set((env.LEAD_KIN_TRIAL_CALENDAR_IDS || '').split(',').map(id => id.trim()).filter(Boolean))
+  const calendarIds = trialCalendars(env)
   const opportunities = new Map()
   const cursors = new Set()
   const limit = 100
@@ -113,9 +121,51 @@ export async function salesOpportunities(connection, pipelineId, request, env) {
   } catch (error) {
     // The existing sales integration can read embedded events even without
     // standalone calendar scopes. Do not interrupt profile or status updates.
-    console.warn('[lead-kin] Using opportunity events only. Check calendar access.', { providerStatus: error.providerStatus })
+    console.warn('[lead-kin] Calendar list unavailable, using contact appointments.', { providerStatus: error.providerStatus })
   }
   return opportunities
+}
+
+// The contact endpoint uses contacts.readonly. Its timestamps can be local
+// wall-clock values without offsets. Resolve them using the facility time zone
+// in one database call, never the Node process's time zone.
+export async function reconcileAppointments(db, facilityId, connection, opportunities, ids, env, request) {
+  const selected = trialCalendars(env)
+  const local = new Set()
+  let nextRead = 0
+  let failures = 0
+  let stop = false
+  for (const contactId of ids) {
+    const sale = opportunities.get(contactId)
+    if (!sale.calendarRead && !stop) {
+      // Pace reads across the location. Do not retry a rate limit until the next cycle.
+      const wait = nextRead - Date.now()
+      if (wait > 0) await delay(wait)
+      nextRead = Date.now() + 150
+      try {
+        const {events} = await request(connection, '/contacts/' + contactId + '/appointments', undefined, {version:'v4'})
+        if (!Array.isArray(events)) throw new Error('Missing KIN contact appointments.')
+        sale.appointments = trialEvents({ locationId:connection.locationId, contactId, calendarEvents:events }, selected)
+        sale.contactCalendarRead = true
+      } catch (error) {
+        failures++
+        stop = [401,403,429].includes(error.providerStatus) || failures >= 3
+      }
+    }
+    if (!sale.calendarRead && !sale.contactCalendarRead && !sale.appointments?.length) delete sale.appointments
+    for (const event of sale.appointments || []) if (!event.start.endsWith('Z')) local.add(event.start)
+  }
+  if (failures) console.warn('[lead-kin] Contact appointment reads incomplete', { failures })
+  if (!local.size) return
+  const { rows } = await db.query(`SELECT value, value::timestamp AT TIME ZONE
+      COALESCE(NULLIF(f.timezone,''),'America/New_York') AS instant
+    FROM facility f CROSS JOIN unnest($2::text[]) AS t(value) WHERE f.id=$1`, [facilityId, [...local]])
+  const times = new Map(rows.map(row => [row.value, row.instant.toISOString()]))
+  for (const id of ids) {
+    const events = opportunities.get(id).appointments || []
+    for (const event of events) if (local.has(event.start)) event.start = times.get(event.start)
+    events.sort((a,b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+  }
 }
 
 // Contact edits need not touch the opportunity's updatedAt. Read the current
