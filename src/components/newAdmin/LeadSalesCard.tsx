@@ -3,7 +3,7 @@ import { CalendarDays, ClipboardCheck, GripVertical, MessageSquare, NotebookPen,
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { allowed, useRead, type Access } from './api'
 import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './shared'
-import { archivedFamily, contactTarget, pipelineDate, pipelinePath, recruitmentClosed, type PipelineDetail } from './leadPipelineTypes'
+import { archivedFamily, contactTarget, pipelineDate, trialTime, pipelinePath, recruitmentClosed, type PipelineDetail } from './leadPipelineTypes'
 import type { LeadAction } from './LeadPipelineActions'
 import { salesFields, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesPreferences } from './leadSalesTypes'
 
@@ -28,11 +28,9 @@ export function SalesIndicators({ card, textReply }: { card: SalesCard; textRepl
   </>
 }
 
-function appointmentLabel(appointment: NonNullable<SalesCard['appointment']>) {
-  const date = pipelineDate(appointment.day)
-  if (!appointment.time) return date
-  const time = new Date('2000-01-01T' + appointment.time.slice(0, 5))
-  return date + ' · ' + time.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+export function appointmentLabel(appointment: NonNullable<SalesCard['appointment']>) {
+  return [appointment.source === 'kin' && 'KIN', pipelineDate(appointment.day),
+    appointment.time && trialTime(appointment.time)].filter(Boolean).join(' · ')
 }
 
 export function CardFields({ card, settings }: { card: SalesCard; settings: SalesPreferences }) {
@@ -74,6 +72,7 @@ export function LeadCard({ card, settings, open, draggable, disabled, startDrag,
         <button type="button" className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
         <SalesIndicators card={card} textReply={textReply} />
         <KinOrigin origin={card.kinOrigin} />
+        {card.kinOrigin && card.status !== 'open' && <span className="text-xs font-medium">{salesStatuses[card.status]}</span>}
       </div>
       {draggable && <GripVertical size={17} className="sales-card-grip" aria-hidden="true" />}
     </header>
@@ -227,6 +226,7 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
     </section>}
     {mode === 'appointment' && <section className="space-y-4">
       {card.appointment ? <p><strong>{card.appointment.program}</strong> · {appointmentLabel(card.appointment)}</p> : <Empty>No upcoming confirmed trial.</Empty>}
+      {card.otherAppointment && <p><strong>{card.otherAppointment.program}</strong> · {appointmentLabel(card.otherAppointment)}</p>}
       <div className="flex flex-wrap gap-2">
         {contactTarget(row) && <button type="button" className={button} onClick={() => onAction('lifecycle')}>Trials &amp; enrollment history</button>}
         {canEdit && !row.review && !row.lostReason && !recruitmentClosed(row) && row.leadId

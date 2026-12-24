@@ -8,7 +8,7 @@ import { LeadFields } from './LeadInquiry'
 import { ActionTrigger, type LeadAction, type SelectAction } from './LeadPipelineActions'
 import { PipelineDialog } from './LeadPipelineDetail'
 import {
-  elapsedDays, pipelineDate, pipelinePath, queueNames,
+  elapsedDays, pipelineDate, trialTime, pipelinePath, queueNames,
   type PipelineProps, type PipelineDetail, type PipelineList, type PipelineView, type PipelineRow, type Queue,
 } from './leadPipelineTypes'
 import './LeadPipeline.css'
@@ -61,7 +61,7 @@ function FamilyRow({ row, today, onSelect }: { row: PipelineRow; today: string; 
         {row.lastActiveOn && <p className="text-xs text-slate-600">Last active {pipelineDate(row.lastActiveOn)}</p>}
       </>}
       {row.segment === 'converted' && row.convertedOn && <p>Converted {pipelineDate(row.convertedOn)}</p>}
-      {row.trialDate && <p className="text-xs text-slate-600">Trial · {pipelineDate(row.trialDate)}</p>}
+      {row.trialDate && <p className="text-xs text-slate-600">Trial · {pipelineDate(row.trialDate)}{row.kinTrialTime && ' · ' + trialTime(row.kinTrialTime) + ' KIN'}</p>}
     </div>
     <div className="lead-task min-w-0 space-y-1">
       {row.nextAction && <p className="font-medium">{row.nextAction}</p>}

@@ -64,11 +64,15 @@ async function loadBoard(db, facilityId) {
 
 export function projectSalesCard(entry, saved, today) {
   const { row, group, trial, firstInterest, closed, coverage } = entry
-  const autoStage = automaticSalesStage(entry)
-  if (!autoStage) return null
+  const lifecycleStage = automaticSalesStage(entry)
+  if (!lifecycleStage) return null
+  const { kin, kinAppointment } = entry
+  const sale = !closed && kin
+  const autoStage = sale ? sale.stage : lifecycleStage
   const createdAt = firstInterest?.created_at || group.family?.created_at || group.members[0]?.created_at
     || group.enrollments[0]?.created_at || row.firstContactOn
-  const stageBasis = stage => digest([stage, firstInterest?.created_at, trial?.id, trial?.status, coverage.lastConfirmedAt, row.lostReason])
+  const stageBasis = stage => digest([stage, firstInterest?.created_at, trial?.id, trial?.status, coverage.lastConfirmedAt, row.lostReason,
+    ...(sale ? [sale.id, sale.status, sale.statusChangedAt, sale.stageChangedAt] : [])])
   const basis = stageBasis(autoStage)
   const details = saved?.details || {}
   let savedStage = normalizeSalesStage(details.stage)
@@ -77,7 +81,11 @@ export function projectSalesCard(entry, saved, today) {
   const manual = !closed && salesStages.some(stage => stage.id === savedStage && stage.manual) &&
     (details.basis === basis || legacySalesBasisStages(row, autoStage).some(stage => details.basis === stageBasis(stage)))
   const boardStage = manual ? savedStage : autoStage
-  const boardStatus = manual && boardStage !== 'lost' ? details.status || 'open' : statusForStage(boardStage)
+  const boardStatus = manual ? (boardStage === 'lost' ? 'lost' : details.status || 'open')
+    : sale ? sale.status : statusForStage(boardStage)
+  // A staff edit survives polling until that particular KIN field changes.
+  const field = key => kin && details.kinBasis?.[key] !== digest(kin[key])
+    ? kin[key] : details[key] ?? kin?.[key]
   let startDate = null
   if (boardStage === 'student') {
     startDate = coverage.current
@@ -91,18 +99,23 @@ export function projectSalesCard(entry, saved, today) {
   const nextAppointment = group.bookings.filter(booking => booking.trial && booking.status === 'confirmed'
     && booking.day >= today && (booking.id !== trial?.id || row.stage !== 'Trial no-show'))
     .sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id)[0]
+  const localAppointment = nextAppointment
+    ? { id: nextAppointment.id, day: nextAppointment.day, program: nextAppointment.program, time: null } : null
+  const appointment = kinAppointment && (!localAppointment || kinAppointment.day <= localAppointment.day)
+    ? kinAppointment : localAppointment
   return {
-    row, title: details.title || row.name, businessName: details.businessName || '',
-    source: details.source || row.source, tags: details.tags || [], closeDate: details.closeDate || '', startDate,
+    row, title: field('title') || row.name, businessName: field('businessName') || '',
+    source: field('source') || row.source, tags: field('tags') || [], closeDate: field('closeDate') || '', startDate,
     primaryContact: group.members.find(member => member.id === row.memberId)?.name || displayName(group.leads[0])
       || displayName(group.bookings[0]) || row.name,
     stage: boardStage, autoStage, status: boardStatus, movable: !closed, manual,
-    lostReason: boardStatus === 'lost' ? details.lostReason || row.lostReason || '' : '',
+    lostReason: boardStatus === 'lost' ? (manual && details.lostReason) || row.lostReason || '' : '',
     notes: group.actions.filter(action => action.action === 'note').length,
     followUp, followUpFlag, emailReply,
     kinOrigin: group.leads.some(lead => lead.kin_imported) ? 'imported'
       : group.leads.some(lead => lead.kin_linked) ? 'linked' : null,
-    appointment: nextAppointment ? { id: nextAppointment.id, day: nextAppointment.day, program: nextAppointment.program, time: null } : null,
+    appointment,
+    ...(kinAppointment && localAppointment && { otherAppointment: appointment === kinAppointment ? localAppointment : kinAppointment }),
     createdAt, basis, version: digest([row.version, saved?.updated_at]),
   }
 }
@@ -156,7 +169,9 @@ async function enrichCards(db, facilityId, snapshot, cards) {
       for (const key of ids.filter(Boolean)) noteTargets.set(kind + ':' + key, entry.row.key)
     }
   }
-  const bookings = cards.map(card => card.appointment?.id).filter(Boolean)
+  const localAppointments = cards.flatMap(card => [card.appointment, card.otherAppointment])
+    .filter(item => item && item.source !== 'kin')
+  const bookings = localAppointments.map(item => item.id)
   const [{ rows: notes }, { rows: times }, smsPreferences] = await Promise.all([
     noteTargets.size ? db.query(`SELECT subject_type, subject_id, count(*)::int AS count FROM note
       JOIN unnest($1::text[], $2::bigint[]) AS targets(kind, id) ON kind=subject_type AND targets.id=subject_id
@@ -178,8 +193,13 @@ async function enrichCards(db, facilityId, snapshot, cards) {
   const byKey = new Map(cards.map(card => [card.row.key, card]))
   for (const note of notes) byKey.get(noteTargets.get(note.subject_type + ':' + note.subject_id)).notes += note.count
   const byBooking = new Map(times.map(item => [Number(item.id), item.time]))
+  for (const item of localAppointments) item.time = byBooking.get(item.id) || null
   for (const card of cards) {
-    if (card.appointment) card.appointment.time = byBooking.get(card.appointment.id) || null
+    if (card.otherAppointment?.time && card.otherAppointment.day === card.appointment.day && card.otherAppointment.time < card.appointment.time) {
+      const next = card.otherAppointment
+      card.otherAppointment = card.appointment
+      card.appointment = next
+    }
     const phone = smsPhone(card.row.phone)
     if (phone) card.smsPreference = smsPreferenceStatus(smsPreferences.get(phone), inquirySmsConsent(snapshot.byKey.get(card.row.key), phone))
   }
@@ -274,6 +294,12 @@ async function updateCard(pool, access, key, body) {
         throw inputError('Choose a valid expected close date.')
       }
       details.closeDate = body.closeDate
+    }
+    if (entry.kin) {
+      details.kinBasis ??= {}
+      for (const field of ['title', 'businessName', 'source', 'closeDate', 'tags']) {
+        if (Object.hasOwn(body, field)) details.kinBasis[field] = digest(entry.kin[field])
+      }
     }
     const { rows: [record] } = await db.query(`INSERT INTO lead_sales_card(facility_id,subject_key,details,updated_by)
       VALUES ($1,$2,$3,$4) ON CONFLICT(facility_id,subject_key) DO UPDATE

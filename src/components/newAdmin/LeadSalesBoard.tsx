@@ -5,7 +5,7 @@ import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './s
 import { archivedFamily, contactTarget, pipelineDate, type PipelineProps } from './leadPipelineTypes'
 import { PipelineDialog } from './LeadPipelineDetail'
 import type { LeadAction } from './LeadPipelineActions'
-import { LeadCard, LeadCardDialog, KinOrigin, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
+import { appointmentLabel, LeadCard, LeadCardDialog, KinOrigin, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
 import LeadSalesSettings from './LeadSalesSettings'
 import LeadSalesTexts from './LeadSalesTexts'
 import { cardPath, jsonBody, salesPath, salesSorts, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesColumn, type SalesPreferences } from './leadSalesTypes'
@@ -166,7 +166,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
             </td>
             <td>{sorted.find(column => column.id === card.stage)?.label}</td><td>{salesStatuses[card.status]}</td>
             <td>{card.source}</td><td>{card.row.ownerName || 'Unassigned'}</td>
-            <td>{card.appointment ? <button className="sales-card-title" onClick={() => open(card, 'appointment')}>{pipelineDate(card.appointment.day)}</button> : '—'}</td>
+            <td>{card.appointment ? <button className="sales-card-title" onClick={() => open(card, 'appointment')}>{appointmentLabel(card.appointment)}</button> : '—'}</td>
           </tr>)}</tbody>
         </table>
         <div className="sales-page">

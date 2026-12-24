@@ -16,7 +16,8 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
     row, title: row.name, primaryContact: 'Test Taylor', businessName: '', source: row.source, closeDate: '', startDate: null,
     tags: ['trial'], stage: 'new', autoStage: 'new', status: 'open', movable: true, manual: false, lostReason: '',
     notes: 1, followUp: false, followUpFlag: false, emailReply: null,
-    appointment: null, createdAt: '2026-11-11T14:00:00.000Z', version: 'card-1',
+    kinOrigin: 'imported', appointment: { id: 'trial', source: 'kin', program: 'Assessment', day: '2026-11-24', time: '17:15' },
+    createdAt: '2026-11-11T14:00:00.000Z', version: 'card-1',
   }
   const student: SalesCard = {
     ...card, row: { ...row, key: 'family:92', name: 'Morgan Family' }, title: 'Morgan Family',
@@ -106,6 +107,10 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   await status.selectOption('open')
   const first = board.getByRole('region', { name: 'New Leads' }).getByTestId('sales-card')
   await expect(first).toContainText('Facebook')
+  await first.getByRole('button', { name: 'KIN · Nov 24, 2026 · 5:15 PM' }).click()
+  const appointments = page.getByRole('dialog', { name: 'Appointments · Taylor Family' })
+  await expect(appointments).toContainText('Assessment · KIN · Nov 24, 2026 · 5:15 PM')
+  await appointments.getByRole('button', { name: 'Close Appointments · Taylor Family' }).click()
   await expect(first.getByRole('img', { name: 'Unread message awaiting reply' })).toHaveCSS('background-color', 'rgb(23, 128, 68)')
   await expect(first.getByText('Value', { exact: true })).toHaveCount(0)
 
