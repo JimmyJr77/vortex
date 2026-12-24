@@ -35,7 +35,7 @@ import {
   saveCrmEmailPreference, sendCrmFollowUp,
 } from './crmFollowUp.js'
 import { inquiryMemberMatchJoin } from './inquiryMemberMatch.js'
-import { downloadJobApplicationResume, getJobApplication, listJobApplications, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
+import { downloadJobApplicationResume, getJobApplication, listJobApplications, recordEmailedApplication, setApplicationCacheControl, updateJobApplication } from './jobApplications.js'
 import { createDashboardCache, invalidateDashboardOnWrite } from './dashboardCache.js'
 export { registerLegacySchedulingScopeGuards } from './scope.js'
 
@@ -149,6 +149,8 @@ export function registerNewAdminRoutes(app,pool,{jwtSecret}) {
   app.get(`${base}/leads`,allow('members.view'),handler(req=>pipelineInquiries(pool,facility(req),req.query)))
   app.get(`${base}/job-applications`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>listJobApplications(pool,facility(req),req.query)))
+  app.post(`${base}/job-applications`,allow('admin_access.manage'),setApplicationCacheControl,
+    handler(req=>recordEmailedApplication(pool,facility(req),req.body,id(req.canonicalAccess.userId,'user'))))
   app.get(`${base}/job-applications/:id`,allow('admin_access.manage'),setApplicationCacheControl,
     handler(req=>getJobApplication(pool,facility(req),req.params.id)))
   app.get(`${base}/job-applications/:id/resume`,allow('admin_access.manage'),setApplicationCacheControl,

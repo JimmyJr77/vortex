@@ -4,6 +4,21 @@ export const JOB_APPLICATION_URL = `${HUB_ORIGIN}/jobs`
 export const JOB_RESUME_MAX_BYTES = 5 * 1024 * 1024
 export const JOB_RESUME_ACCEPT = '.pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
+export function validateResume(file: File): string | null {
+  return file.size === 0 || file.size > JOB_RESUME_MAX_BYTES || !/\.(pdf|doc|docx)$/i.test(file.name)
+    ? 'Upload your résumé as a PDF, DOC, or DOCX file, up to 5 MB.'
+    : null
+}
+
+export function readResume(file: File): Promise<{ name: string; contentBase64: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('Unable to read your résumé. Please select the file again.'))
+    reader.onload = () => resolve({ name: file.name, contentBase64: String(reader.result).split(',')[1] })
+    reader.readAsDataURL(file)
+  })
+}
+
 export const JOB_ROLES = [
   { value: 'gymnastics', label: 'Gymnastics & Tumbling Coach' },
   { value: 'gymnastics_director', label: 'Gymnastics Program Director / Head Coach' },
