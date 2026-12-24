@@ -62,6 +62,8 @@ async function chooseClass(page: Page, date = '2027-01-04') {
 test('siblings keep their own dates and classes in one family checkout', async ({ page }) => {
   const requests = await setup(page, { stripe: true })
   await page.goto(fixture + '?stripe=1')
+  await expect(page.getByText('Select Enroll to review and pay for everyone together.', { exact: false })).toBeVisible()
+  await expect(page.getByText(/complete checkout for one athlete at a time/i)).toHaveCount(0)
   await chooseClass(page)
   await page.getByLabel('Enroll athlete', { exact: true }).selectOption('102')
   await expect(page.getByRole('checkbox', { name: /Monday/ })).not.toBeChecked()

@@ -955,8 +955,8 @@ function AthleteEnrollment({
             ))}
           </select>
           <p className="mt-2 text-sm text-gray-600">
-            Choose classes for each athlete separately. Switching athletes keeps each person’s selections.
-            Complete checkout for one athlete at a time.
+            Choose classes for each athlete. Your selections stay saved when you switch athletes.
+            Select <strong>Enroll</strong> to review and pay for everyone together.
           </p>
           {pendingMembers.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2" aria-label="Athletes with selected classes">
