@@ -1,8 +1,10 @@
+import { isDeepStrictEqual } from 'node:util'
 import { getPhoneDigits, normalizePhoneNumber } from '../phoneNumbers.js'
 import { transactionOnClient } from './leadMailboxContent.js'
 import { addressKey, validAddress } from './leadMailboxContacts.js'
 import { lockRecipient } from './crmFollowUp.js'
-import { createLead } from './leads.js'
+import { salesOpportunities, salesProfiles, salesSnapshot } from './leadKinOpportunities.js'
+import { createLead, updateLead } from './leads.js'
 import { acceptedTwilioStatuses } from './leadSalesTwilio.js'
 import { kinConnection, kinRequest, validKinId } from './leadSalesSms.js'
 import { kinSmsFormId, syncKinSmsConsent } from './leadKinSmsConsent.js'
@@ -22,38 +24,61 @@ async function getContact(connection, id, request) {
   }
 }
 
-async function salesContacts(connection, pipelineId, request) {
-  const contacts = new Set()
-  const filters = [
-    { field: 'pipeline_id', operator: 'eq', value: pipelineId },
-    { field: 'status', operator: 'eq', value: 'open' },
-  ]
-  const limit = 100
-  let searchAfter
-  for (;;) {
-    const result = await request(connection, '/opportunities/search', {
-      locationId: connection.locationId, limit, filters,
-      sort: [{ field: 'date_added', direction: 'asc' }],
-      ...(searchAfter && { searchAfter }),
-    })
-    if (!Array.isArray(result.opportunities)) throw new Error('KIN did not return opportunities.')
-    for (const item of result.opportunities) {
-      if (item.locationId === connection.locationId && item.pipelineId === pipelineId
-        && item.status === 'open' && validKinId(item.contactId)) contacts.add(item.contactId)
-    }
-    if (result.opportunities.length < limit) return contacts
-    const cursor = result.opportunities.at(-1).sort
-    if (!Array.isArray(cursor) || !cursor.length || JSON.stringify(cursor) === JSON.stringify(searchAfter)) {
-      throw new Error('KIN did not return a new opportunities cursor.')
-    }
-    searchAfter = cursor
+function profileOf(contact, previous = {}) {
+  const name = value => typeof value === 'string' ? value.replaceAll('\0', '').trim().slice(0, 50) : ''
+  const email = addressKey(contact.email)
+  const phone = normalizePhoneNumber(contact.phone)
+  return {
+    firstName: name(contact.firstName ?? contact.name),
+    lastName: name(contact.lastName),
+    email: email && (email.length > 255 || !validAddress(email)) ? previous.email || '' : email,
+    phone: contact.phone && !phone ? previous.phone || null : phone,
   }
 }
 
-async function linkContact(client, facilityId, connection, contact) {
-  const email = addressKey(contact.email)
-  const usableEmail = email.length <= 255 && validAddress(email) ? email : null
-  const phone = normalizePhoneNumber(contact.phone)
+async function refreshContact(client, facilityId, locationId, link, profile, sales) {
+  const previous = link.contact_snapshot || {}
+  if (isDeepStrictEqual(profile, previous) && isDeepStrictEqual(sales, link.sales_snapshot)) return 'unchanged'
+  return transactionOnClient(client, async db => {
+    const params = [facilityId, locationId, link.contact_id, link.registration_id]
+    if (profile.email && profile.email !== previous.email) await lockRecipient(db, facilityId, profile.email)
+    const { rows: [lead] } = await db.query(`SELECT r.first_name AS "firstName",r.last_name AS "lastName",
+        r.email,r.phone,r.member_id,r.trial_contact_member_id,r.converted_member_id
+      FROM registrations r JOIN lead_kin_contact k ON k.facility_id=r.facility_id AND k.registration_id=r.id
+      WHERE k.facility_id=$1 AND k.location_id=$2 AND k.contact_id=$3 AND r.id=$4
+        AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL FOR UPDATE OF r,k`, params)
+    if (!lead) return 'skipped'
+    // Apply only changed provider fields. An unchanged sync must not undo
+    // a staff correction. Never edit a member, login, consent or invitation.
+    const patch = {}
+    for (const [key, value] of Object.entries(profile)) {
+      if (value !== previous[key] && value !== lead[key] && (value || Object.hasOwn(previous, key))) patch[key] = value
+    }
+    let conflict = false
+    if (Object.keys(patch).length && !lead.member_id && !lead.trial_contact_member_id && !lead.converted_member_id) {
+      if (patch.email || patch.phone) {
+        const { rowCount } = await db.query(`SELECT 1 FROM (
+          SELECT email,phone FROM registrations WHERE facility_id=$1 AND id<>$4
+          UNION ALL SELECT email,phone FROM member WHERE facility_id=$1 AND signup_source IS DISTINCT FROM 'identity_merged'
+        ) others WHERE lower(btrim(email))=$2 OR ${matchesPhone('phone')} LIMIT 1`,
+        [facilityId, patch.email || null, getPhoneDigits(patch.phone), link.registration_id])
+        conflict = rowCount > 0
+      }
+      if (!conflict) await updateLead(db, facilityId, link.registration_id, patch, lead.phone)
+    }
+    // Leave a conflicting profile pending for retry, but keep the sales
+    // outcome and appointment current on the original, verified link.
+    await db.query(`UPDATE lead_kin_contact SET contact_snapshot=$5, sales_snapshot=$6
+      WHERE facility_id=$1 AND location_id=$2 AND contact_id=$3 AND registration_id=$4
+        AND (contact_snapshot IS DISTINCT FROM $5 OR sales_snapshot IS DISTINCT FROM $6)`,
+    [...params, conflict ? link.contact_snapshot : profile, sales])
+    return conflict ? 'skipped' : 'updated'
+  })
+}
+
+async function linkContact(client, facilityId, connection, contact, profile, sales) {
+  const usableEmail = profile.email || null
+  const phone = profile.phone
   if (!usableEmail && !phone) return 'skipped'
   return transactionOnClient(client, async db => {
     if (usableEmail) await lockRecipient(db, facilityId, usableEmail)
@@ -70,20 +95,13 @@ async function linkContact(client, facilityId, connection, contact) {
     if (match) {
       if (match.inactive || (usableEmail && match.email && addressKey(match.email) !== usableEmail)
         || (phone && match.phone && getPhoneDigits(match.phone) !== getPhoneDigits(phone))) return 'skipped'
-      const result = await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported)
-        VALUES($1,$2,$3,$4,false) ON CONFLICT DO NOTHING`, [facilityId, connection.locationId, contact.id, match.id])
+      const result = await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported,contact_snapshot,sales_snapshot)
+        VALUES($1,$2,$3,$4,false,$5,$6) ON CONFLICT DO NOTHING`, [facilityId, connection.locationId, contact.id, match.id, profile, sales])
       return result.rowCount ? 'linked' : 'skipped'
     }
-    const name = value => typeof value === 'string' ? value.replaceAll('\0', '').trim().slice(0, 50) : ''
-    const lead = await createLead(db, facilityId, {
-      firstName: name(contact.firstName) || name(contact.name),
-      lastName: name(contact.lastName),
-      email: usableEmail,
-      phone,
-      acquisitionSource: 'KIN',
-    })
-    await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported)
-      VALUES($1,$2,$3,$4,true)`, [facilityId, connection.locationId, contact.id, lead.id])
+    const lead = await createLead(db, facilityId, { ...profile, acquisitionSource: 'KIN' })
+    await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported,contact_snapshot,sales_snapshot)
+      VALUES($1,$2,$3,$4,true,$5,$6)`, [facilityId, connection.locationId, contact.id, lead.id, profile, sales])
     return 'imported'
   })
 }
@@ -210,16 +228,22 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
   try {
     locked = (await db.query('SELECT pg_try_advisory_lock(846903,$1) AS ok', [facilityId])).rows[0].ok
     if (!locked) return null
-    const results = { imported: 0, linked: 0, skipped: 0, notes: 0 }
-    const ids = await salesContacts(connection, pipelineId, request)
-    const { rows } = await db.query(`SELECT contact_id FROM lead_kin_contact
-      WHERE facility_id=$1 AND location_id=$2`, [facilityId, connection.locationId])
-    for (const link of rows) ids.delete(link.contact_id)
-    for (const contactId of ids) {
-      const contact = await getContact(connection, contactId, request)
-      const action = contactKey(contact, connection) && contact.id === contactId
-        ? await linkContact(db, facilityId, connection, contact) : 'skipped'
-      results[action]++
+    const results = { imported: 0, linked: 0, updated: 0, skipped: 0, notes: 0 }
+    const opportunities = await salesOpportunities(connection, pipelineId, request, env)
+    const { rows } = await db.query(`SELECT contact_id,registration_id,contact_snapshot,sales_snapshot
+      FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2`, [facilityId, connection.locationId])
+    const links = new Map(rows.map(link => [link.contact_id, link]))
+    // Keep importing only open leads. Include closed outcomes for every
+    // previously linked contact, including changes missed by older workers.
+    const ids = [...opportunities.keys()].filter(id => links.has(id) || opportunities.get(id).status === 'open')
+    for await (const [contactId, contact] of salesProfiles(connection, ids, request)) {
+      if (!contact) { results.skipped++; continue }
+      const link = links.get(contactId)
+      const profile = profileOf(contact, link?.contact_snapshot || {})
+      const sales = salesSnapshot(opportunities.get(contactId), contact, link?.sales_snapshot)
+      const action = link ? await refreshContact(db, facilityId, connection.locationId, link, profile, sales)
+        : await linkContact(db, facilityId, connection, contact, profile, sales)
+      if (action !== 'unchanged') results[action]++
     }
     if (env.LEAD_KIN_SMS_CONSENT_FORM_ID === kinSmsFormId) {
       results.consent = await syncKinSmsConsent(db, facilityId, connection, request)
@@ -251,11 +275,12 @@ export function startKinLeadSync(pool) {
   if (!Number.isSafeInteger(facilityId) || facilityId < 1 || !process.env.LEAD_KIN_PIPELINE_ID) return
   const run = () => syncKinLeads(pool, facilityId)
     .then(result => {
-      if (result && (result.imported || result.linked || result.skipped || result.notes || result.consent)) {
+      if (result && (result.imported || result.linked || result.updated || result.skipped || result.notes || result.consent)) {
         console.info('[lead-kin] sync totals', result)
       }
     })
-    .catch(() => console.warn('[lead-kin] sync failed, check the Sales Pipeline configuration and integration scopes'))
+    .catch(error => console.warn('[lead-kin] sync failed, check the Sales Pipeline configuration and integration scopes',
+      { providerStatus: error.providerStatus, code: error.code }))
   setInterval(run, 300000).unref()
   run()
 }

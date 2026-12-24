@@ -48,6 +48,7 @@ function followUp({today,segment,stage,trial,review,needsReply,closed,lostReason
 
 export function buildLeadPipeline(data) {
   const {today}=data, day=dateInZone(data.timezone)
+  const clock = new Intl.DateTimeFormat('en-GB',{timeZone:data.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
   const {groups,sourceKeys}=groupLeadHouseholds(data)
   const changes=new Map(), owners=new Map(data.owners.map(u=>[u.id,u.name]))
   for(const e of data.transitions){
@@ -65,6 +66,11 @@ export function buildLeadPipeline(data) {
     bookings.sort((a,b)=>a.id-b.id)
     const coverage=familyCoverage(enrollments,changes,today,day)
     const lead=leads[0], live=leads.filter(r=>!r.archived && !r.merged_into_registration_id)
+    const sales=live.map(r=>r.kin_sale).filter(Boolean)
+    const kin=sales.length===1 && !group.review ? sales[0] : null
+    const event=kin?.appointments.find(item=>Date.parse(item.start)>=Number(data.now ?? Date.parse(today)))
+    const kinAppointment=event ? {source:'kin',id:event.id,day:day(event.start),time:clock.format(new Date(event.start)),
+      program:event.program} : null
     const trials=bookings.filter(b=>b.trial).sort((a,b)=>a.day.localeCompare(b.day) || a.id-b.id)
     const trial=trials.find(b=>b.status==='confirmed' && b.day>=today) || trials.at(-1)
     const adults=members.filter(m=>m.is_active && (m.dob ? ageOn(m.dob,today)>=18 :
@@ -100,7 +106,9 @@ export function buildLeadPipeline(data) {
       || coverage.lastActiveOn>day(lastOutcome.created_at))
     const legacyClosed=live.length && live.every(r=>r.lead_status==='closed')
       && eventTime(lastInterest)<=Math.max(...live.map(r=>Date.parse(r.updated_at || r.created_at) || 0))
-    const lostReason=closed || laterInterest || obsoleteLoss?null:lastOutcome?.action==='lost'?lastOutcome.reason:
+    const kinOutcome=kin && !closed && (!lastOutcome || Date.parse(kin.statusChangedAt)>eventTime(lastOutcome))
+    const lostReason=kinOutcome ? ({lost:'Lost in KIN',abandoned:'Abandoned in KIN'}[kin.status] || null) :
+      closed || laterInterest || obsoleteLoss?null:lastOutcome?.action==='lost'?lastOutcome.reason:
       !lastOutcome && legacyClosed?'Previously closed':null
     const segment=coverage.current?'converted':coverage.past?'former':closed && !archived?'converted':
       archived?'archived':lostReason?'lost':review && !live.length && !bookings.length && !accountOnly?'review':'active'
@@ -120,8 +128,10 @@ export function buildLeadPipeline(data) {
     const noShow=trial?.status==='confirmed' && actions.some(a=>a.action==='no_show' && a.booking_id===trial.id)
     const manual=stageAction && eventTime(stageAction)>=eventTime(lastInterest) &&
       (!trial?.attended_recorded_at || eventTime(stageAction)>=Date.parse(trial.attended_recorded_at))
+    const nextKin=kinAppointment && !(trial?.status==='confirmed' && trial.day>=today && trial.day<kinAppointment.day)
     const stage=coverage.current?(coverage.reactivated?'Reactivated':'Enrolled'):coverage.upcoming?'Confirmed future start':
-      coverage.paused?'Paused':archived?'Archived':lostReason?'Lost':noShow?'Trial no-show':
+      coverage.paused?'Paused':archived?'Archived':lostReason?'Lost':kinOutcome && kin.status==='won'?'Won in KIN':
+      nextKin?'Trial scheduled in KIN':noShow?'Trial no-show':
       manual && stageAction.action==='stage'?stageAction.stage:
       trial?.status==='confirmed' && (!freshSince || trial.day>freshSince)?(trial.day<today?'Attendance pending':'Trial scheduled'):
       coverage.waitlist?'Waitlisted':
@@ -136,9 +146,10 @@ export function buildLeadPipeline(data) {
     const assignment=actions.findLast(a=>a.action==='assign' || (a.action==='schedule' && a.owner_id))
     const ownerId=owners.has(assignment?.owner_id)?assignment.owner_id:null
     const taskAction=activeActions.findLast(a=>['schedule','complete'].includes(a.action))
-    const {nextAction,dueOn,scheduledFollowUp}=followUp({today,segment,stage,trial,review,needsReply,closed,lostReason,lastContactOn,
+    const {nextAction,dueOn,scheduledFollowUp}=followUp({today,segment,stage,
+      trial:nextKin?{...kinAppointment,status:'confirmed'}:trial,review,needsReply,closed:closed || stage==='Won in KIN',lostReason,lastContactOn,
       lastActiveOn:coverage.lastActiveOn,entryOn,inboundOn,attempts:contacts.length,action:taskAction,day,
-      returnInterest:returnInterest || activeActions.some(a=>a.action==='reopen'),noShow})
+      returnInterest:returnInterest || activeActions.some(a=>a.action==='reopen'),noShow:noShow && !nextKin})
     const flags=[review && 'Needs review',needsReply && 'Needs reply',dueOn && dueOn<today && 'Overdue',
       !ownerId && nextAction && 'Unassigned',coverage.uncertain && 'Enrollment dates uncertain',
       coverage.upcoming && 'Upcoming start',coverage.paused && 'Paused',coverage.waitlist && 'Waitlist',
@@ -152,15 +163,16 @@ export function buildLeadPipeline(data) {
     const programs=unique([...enrollments.map(e=>e.program),...bookings.map(b=>b.program),
       ...leads.flatMap(r=>[...(r.class_types || []),...(r.interests_array || []),r.interest])])
     const row={key,familyId:family?.id || null,memberId:primary?.id || members[0]?.id || null,leadId:lead?.id || null,
-      name,email,phone,children,segment,stage,flags,source,firstContactOn,lastContactOn,trialDate:trial?.day || null,
+      name,email,phone,children,segment,stage,flags,source,firstContactOn,lastContactOn,trialDate:nextKin?kinAppointment.day:trial?.day || null,
+      ...(nextKin && {kinTrialTime:kinAppointment.time}),
       lastActiveOn:coverage.lastActiveOn,daysSinceActive:distance(coverage.lastActiveOn,today),
       firstActiveOn:coverage.firstActiveOn,activeDays:coverage.activeDays,convertedOn:coverage.convertedOn,
       ownerId,ownerName:owners.get(ownerId) || null,nextAction,dueOn,lostReason,preference:preferences.get(emailKey(email)) || 'unknown',
       needsReply,review}
-    row.version=createHash('sha256').update(JSON.stringify([row,actions.at(-1)?.id,leads.map(r=>r.updated_at),trial?.status,mail.at(-1)?.id])).digest('hex').slice(0,24)
+    row.version=createHash('sha256').update(JSON.stringify([row,actions.at(-1)?.id,leads.map(r=>r.updated_at),trial?.status,mail.at(-1)?.id,kin])).digest('hex').slice(0,24)
     const ages=unique(members.filter(m=>m.dob && ageOn(m.dob,today)<18).map(m=>ageOn(m.dob,firstContactOn)).concat(
       leads.flatMap(r=>[...(r.child_ages||[]),r.athlete_age]))).filter(age=>age>=0 && age<=120)
-    entries.push({row,group,coverage,trial,firstInterest,firstResponse,direct,programs,ages,closed,scheduledFollowUp,
+    entries.push({row,group,coverage,trial,kin,kinAppointment,firstInterest,firstResponse,direct,programs,ages,closed,scheduledFollowUp,
       counted:segment!=='archived' && (segment!=='review' || coverage.past || !!firstInterest || !!members.length)})
   }
   return {data,entries,sourceKeys,byKey:new Map(entries.map(e=>[e.row.key,e])),day}

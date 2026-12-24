@@ -35,6 +35,14 @@ export interface SalesPreferences {
 
 export type SalesSmsPreference = 'opted_in' | 'opted_out' | 'carrier_blocked' | 'unknown'
 
+export interface SalesAppointment {
+  id: number | string
+  source?: 'kin'
+  day: string
+  program: string
+  time: string | null
+}
+
 export interface SalesCard {
   row: PipelineRow
   title: string
@@ -56,7 +64,8 @@ export interface SalesCard {
   emailReply: ReplyState | null
   smsPreference?: SalesSmsPreference
   kinOrigin?: 'imported' | 'linked' | null
-  appointment: { id: number; day: string; program: string; time: string | null } | null
+  appointment: SalesAppointment | null
+  otherAppointment?: SalesAppointment
   createdAt: string | null
   version: string
 }

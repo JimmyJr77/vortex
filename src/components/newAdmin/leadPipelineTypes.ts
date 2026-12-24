@@ -26,6 +26,7 @@ export interface PipelineRow {
   firstContactOn: string | null
   lastContactOn: string | null
   trialDate: string | null
+  kinTrialTime?: string
   firstActiveOn: string | null
   activeDays: number | null
   lastActiveOn: string | null
@@ -107,6 +108,9 @@ export function pipelineDate(value: string | null) {
   if (!value) return 'Unknown'
   const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value + 'T12:00:00' : value)
   return Number.isNaN(date.valueOf()) ? 'Unknown' : day.format(date)
+}
+export function trialTime(time: string) {
+  return new Date('2000-01-01T' + time.slice(0, 5)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 }
 export function elapsedDays(days: number | null) {
   if (days == null) return 'Last active date unknown'

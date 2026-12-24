@@ -4,10 +4,13 @@ import { currentHouseholdLinkSql } from './householdStatus.js'
 
 // Read every source in one statement at one facility-local instant. The projection
 // never provisions a member, a login, a family, an invoice or another inquiry.
-export async function readLeadSources(db, facilityId, { now = new Date(), financial = false, includeMail = true } = {}) {
+export async function readLeadSources(db, facilityId, { now = new Date(), financial = false, includeMail = true, env = process.env } = {}) {
   const facility = id(facilityId, 'facility')
   const { rows: [schema] } = await db.query(`SELECT to_regclass('lead_pipeline_event') IS NOT NULL AS journal,
     to_regclass('lead_mail_thread') IS NOT NULL AS mail, to_regclass('lead_kin_contact') IS NOT NULL AS kin`)
+  const locationId = env.LEAD_KIN_FACILITY_ID?.trim() === String(facility) && env.LEAD_KIN_LOCATION_ID?.trim()
+  const pipelineId = env.LEAD_KIN_PIPELINE_ID?.trim()
+  const withSales = schema.kin && locationId && pipelineId
   const sets = {
     families: `SELECT f.id,f.family_name AS name,f.archived,f.created_at,
       (SELECT b.payer_member_id FROM family_billing_account b WHERE b.family_id=f.id AND b.is_active ORDER BY b.id DESC LIMIT 1) AS payer_id
@@ -33,8 +36,11 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
       COALESCE(NULLIF(a.source,''),NULLIF(r.utm_source,''),NULLIF(r.inquiry_source,''),'Website') AS source,
       ${schema.kin ? 'coalesce(kin.imported,false)' : 'false'} AS kin_imported,
       ${schema.kin ? 'coalesce(kin.linked,false)' : 'false'} AS kin_linked,
+      ${withSales ? 'kin.sale' : 'NULL::jsonb'} AS kin_sale,
       r.submitted_by_name FROM registrations r LEFT JOIN business_acquisition a ON a.record_kind='inquiry' AND a.record_id=r.id
       ${schema.kin ? `LEFT JOIN LATERAL (SELECT bool_or(k.imported) AS imported,count(*)>0 AS linked
+        ${withSales ? `,(jsonb_agg(to_jsonb(k)->'sales_snapshot') FILTER (WHERE k.location_id=$3
+          AND to_jsonb(k)->'sales_snapshot'->>'pipelineId'=$4))->0 AS sale` : ''}
         FROM lead_kin_contact k WHERE k.facility_id=r.facility_id AND k.registration_id=r.id) kin ON true` : ''}
       WHERE r.facility_id=$1 ORDER BY r.id`,
     invites: `SELECT id,registration_id,created_at,used_at,expires_at,pending_payload->>'purpose' AS purpose,
@@ -111,7 +117,7 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
     `COALESCE((SELECT jsonb_agg(to_jsonb(src)) FROM (${sql}) src),'[]'::jsonb) AS "${name}"`).join(',\n')
   const { rows: [row] } = await db.query(`/* lead-pipeline:facility */ WITH loc AS
     (SELECT COALESCE(NULLIF(timezone,''),'America/New_York') AS tz FROM facility WHERE id=$1)
-    SELECT tz AS timezone,($2::timestamptz AT TIME ZONE tz)::date::text AS today,${query} FROM loc`, [facility, now])
+    SELECT tz AS timezone,($2::timestamptz AT TIME ZONE tz)::date::text AS today,${query} FROM loc`, withSales ? [facility, now, locationId, pipelineId] : [facility, now])
   if (!row) throw inputError('Facility not found.', 404)
-  return { ...row, journal: schema.journal, actions: row.actions || [], mail: row.mail || [] }
+  return { ...row, now, journal: schema.journal, actions: row.actions || [], mail: row.mail || [] }
 }
