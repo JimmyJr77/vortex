@@ -23,7 +23,8 @@ test('source consent is idempotent, phone-bound, facility-bound, and cannot clea
         CREATE TABLE app_user(id bigint PRIMARY KEY);
         CREATE TABLE registrations(id bigint PRIMARY KEY,facility_id bigint,phone text,archived boolean DEFAULT false,
           merged_into_registration_id bigint);
-        CREATE TABLE lead_kin_contact(facility_id bigint,location_id text,contact_id text,registration_id bigint);
+        CREATE TABLE lead_kin_contact(facility_id bigint,location_id text,contact_id text,registration_id bigint,
+          imported boolean DEFAULT true, sales_snapshot jsonb);
         INSERT INTO facility VALUES(1),(2);
         INSERT INTO registrations VALUES(148,1,'2025550127',false,null),(149,2,'2025550127',false,null),
           (150,1,'2025550128',false,null);

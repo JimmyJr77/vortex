@@ -1,3 +1,4 @@
+import { identifyOrigin } from '../leadKinOrigin.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { reconcileAppointments, salesOpportunities, salesProfiles, salesSnapshot } from '../leadKinOpportunities.js'
@@ -86,4 +87,19 @@ test('contact fallback reads a dedicated trial calendar, clears cancellations an
   events = [{...event,appointmentStatus:'cancelled'}]
   await read()
   assert.deepEqual(deals.get('person').appointments,[])
+})
+
+test('only an earlier verified KIN lead syncs, including after conversion',()=>{
+  const lead = {created_at:'2026-01-12T10:00:00Z',email:'Family@Example.org',phone:'202-555-0190'}
+  const before = {firstKinAt:'2026-01-01T10:00:00Z'}
+  const later = {firstKinAt:'2026-02-01T10:00:00Z'}
+  const contact = {email:'family@example.org'}
+  const verified = identifyOrigin(before,contact,lead)
+  assert.equal(verified.leadOrigin,'kin')
+  assert.equal(identifyOrigin(later,{}, {...lead,converted_member_id:21},verified).leadOrigin,'kin')
+  assert.equal(identifyOrigin(later,contact,lead).leadOrigin,'vortex')
+  assert.equal(identifyOrigin(later,{phone:'+12025550190'},lead).matchedBy,'phone')
+  assert.equal(identifyOrigin({},contact,lead).leadOrigin,'review')
+  assert.equal(identifyOrigin(before,{...contact,phone:'2025550191'},lead).leadOrigin,'review')
+  assert.equal(identifyOrigin(before,{},lead).leadOrigin,'review')
 })

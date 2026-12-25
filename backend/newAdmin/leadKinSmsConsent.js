@@ -1,3 +1,4 @@
+import { kinFirstSql } from './leadKinOrigin.js'
 import { smsPhone } from './leadSmsConsent.js'
 import { transactionOnClient } from './leadMailboxContent.js'
 import { validKinId } from './leadSalesSms.js'
@@ -52,7 +53,7 @@ export async function syncKinSmsConsent(db, facilityId, connection, request, { n
     // Consent never creates or links a lead, and never sends a Vortex lead to KIN.
     const { rows } = await db.query(`SELECT k.registration_id,r.phone FROM lead_kin_contact k
       JOIN registrations r ON r.facility_id=k.facility_id AND r.id=k.registration_id
-      WHERE k.facility_id=$1 AND k.location_id=$2 AND k.contact_id=$3
+      WHERE k.facility_id=$1 AND k.location_id=$2 AND k.contact_id=$3 AND ${kinFirstSql}
         AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM lead_kin_sms_consent c WHERE c.facility_id=$1 AND c.location_id=$2
           AND c.submission_id=$4)`, [facilityId, connection.locationId, receipt.contactId, receipt.submissionId])
@@ -68,7 +69,7 @@ export async function syncKinSmsConsent(db, facilityId, connection, request, { n
       // Lock the current lead and recheck its link/phone before applying the source receipt.
       const { rows: current } = await client.query(`SELECT r.phone FROM registrations r
         JOIN lead_kin_contact k ON k.registration_id=r.id AND k.facility_id=r.facility_id
-        WHERE r.facility_id=$1 AND r.id=$2 AND k.location_id=$3 AND k.contact_id=$4
+        WHERE r.facility_id=$1 AND r.id=$2 AND k.location_id=$3 AND k.contact_id=$4 AND ${kinFirstSql}
           AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL FOR UPDATE OF r`,
       [facilityId, rows[0].registration_id, connection.locationId, receipt.contactId])
       if (current.length !== 1 || smsPhone(current[0].phone) !== receipt.phone) return 0

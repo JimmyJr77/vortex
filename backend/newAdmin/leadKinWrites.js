@@ -1,3 +1,4 @@
+import { kinFirstSql } from './leadKinOrigin.js'
 import { inputError } from './common.js'
 import { kinConnection, kinRequest, validKinId } from './leadSalesSms.js'
 import { instant, localStart, pipelineStages, trialCalendars } from './leadKinOpportunities.js'
@@ -30,7 +31,8 @@ async function linkedRecord(db, facilityId, ids) {
   if (!connection || !validKinId(pipelineId)) return null
   const { rows } = await db.query(`SELECT k.*,r.archived,r.merged_into_registration_id
     FROM lead_kin_contact k JOIN registrations r ON r.id=k.registration_id AND r.facility_id=k.facility_id
-    WHERE k.facility_id=$1 AND k.location_id=$2 AND k.registration_id=ANY($3::bigint[]) FOR UPDATE OF k`,
+    WHERE k.facility_id=$1 AND k.location_id=$2 AND ${kinFirstSql}
+      AND k.registration_id=ANY($3::bigint[]) FOR UPDATE OF k`,
   [facilityId, connection.locationId, ids])
   if (!rows.length) return null
   const [link] = rows

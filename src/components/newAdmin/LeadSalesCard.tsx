@@ -16,6 +16,13 @@ export function PaymentFlag({ card }: { card: SalesCard }) {
     title="No tuition payment found for a current or upcoming enrollment in Vortex">No payment recorded</span>
 }
 
+export function KinMatch({ match }: { match: SalesCard['kinMatch'] }) {
+  if (!match) return null
+  return <span className="sales-kin-match">
+    KIN match{match.matchedBy && ' by ' + match.matchedBy} · {match.vortexFirst ? 'Vortex first' : 'Review origin'}
+  </span>
+}
+
 export function KinOrigin({ origin }: { origin: SalesCard['kinOrigin'] }) {
   if (!origin) return null
   return <span className="sales-kin-source">{origin === 'imported' ? 'From KIN' : 'Linked to KIN'}</span>
@@ -82,6 +89,7 @@ export function LeadCard({ card, settings, open, draggable, disabled, startDrag,
       </div>
       {draggable && <GripVertical size={17} className="sales-card-grip" aria-hidden="true" />}
     </header>
+    <KinMatch match={card.kinMatch} />
     <PaymentFlag card={card} />
     <CardFields card={card} settings={settings} />
     {settings.actions.length > 0 && <div className="sales-card-actions">
@@ -162,6 +170,11 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
     {mode === 'details' && <form onSubmit={submit} className="sales-detail">
       <section className="sales-detail-section">
         <h3>Contact details</h3>
+        {card.kinMatch && <div className="space-y-1 text-sm">
+          <KinMatch match={card.kinMatch} />
+          <p><strong>{card.kinMatch.title || 'KIN opportunity'}</strong> · {stageLabel(card.kinMatch.stage)} · {salesStatuses[card.kinMatch.status]}</p>
+          <p>Edits to this Vortex lead stay in Vortex.</p>
+        </div>}
         <dl className="sales-detail-contact">
           <dt>Primary contact</dt><dd>{card.primaryContact}</dd>
           {!!row.email && <><dt>Primary email</dt><dd>{row.email}</dd></>}

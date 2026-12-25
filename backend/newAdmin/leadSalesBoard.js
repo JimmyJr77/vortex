@@ -1,3 +1,4 @@
+import { kinFirstSql } from './leadKinOrigin.js'
 import { sendAppointment, sendStage } from './leadKinWrites.js'
 import { createHash } from 'node:crypto'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
@@ -68,6 +69,7 @@ export function projectSalesCard(entry, saved, today) {
   const lifecycleStage = automaticSalesStage(entry)
   if (!lifecycleStage) return null
   const { kin, kinAppointment } = entry
+  const incoming = group.leads.find(r => !r.archived && !r.merged_into_registration_id && r.kin_match)?.kin_match
   const sale = !closed && kin
   const autoStage = sale ? sale.stage : lifecycleStage
   const createdAt = firstInterest?.created_at || group.family?.created_at || group.members[0]?.created_at
@@ -115,8 +117,11 @@ export function projectSalesCard(entry, saved, today) {
       && details.lostReason) || row.lostReason || '' : '',
     notes: group.actions.filter(action => action.action === 'note').length,
     followUp, followUpFlag, emailReply,
-    kinOrigin: group.leads.some(lead => lead.kin_imported) ? 'imported'
-      : group.leads.some(lead => lead.kin_linked) ? 'linked' : null,
+    kinOrigin: kin ? group.leads.some(lead => lead.kin_imported) ? 'imported' : 'linked' : null,
+    ...(incoming && { kinMatch:{
+      title:incoming.title, matchedBy:incoming.matchedBy, vortexFirst:incoming.leadOrigin === 'vortex',
+      ...salesOutcome(incoming),
+    } }),
     appointment,
     ...(kinAppointment && localAppointment && { otherAppointment: appointment === kinAppointment ? localAppointment : kinAppointment }),
     createdAt, basis, version: digest([row.version, saved?.updated_at]),
@@ -344,7 +349,7 @@ async function textTarget(db, facilityId, key) {
   }
   const kin = kinConnection(facilityId)
   const matches = kin && group.leads.length ? (await db.query(`SELECT location_id,contact_id,registration_id
-    FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2 AND registration_id=ANY($3::bigint[])`,
+    FROM lead_kin_contact k WHERE facility_id=$1 AND location_id=$2 AND ${kinFirstSql} AND registration_id=ANY($3::bigint[])`,
     [facilityId, kin.locationId, group.leads.map(lead => lead.id)])).rows : []
   if (matches.length > 1) throw inputError('This family has more than one linked KIN contact.', 409)
   const canonical = '+1' + phone

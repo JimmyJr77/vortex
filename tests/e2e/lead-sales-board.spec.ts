@@ -21,6 +21,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   }
   const student: SalesCard = {
     ...card, row: { ...row, key: 'family:92', name: 'Morgan Family' }, title: 'Morgan Family',
+    kinOrigin: null, kinMatch: {matchedBy:'phone',title:'Earlier local lead',vortexFirst:true,stage:'new',status:'open'},
     stage: 'student', autoStage: 'student', status: 'won', movable: false, paymentRecorded: false, startDate: '2026-11-30',
   }
   let settings: SalesPreferences = {
@@ -107,6 +108,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   const status = board.getByRole('combobox', { name: 'Opportunity status', exact: true })
   await expect(status.getByRole('option')).toHaveText(['All opportunities', 'Open opportunities', 'Won opportunities', 'Lost opportunities', 'Abandoned opportunities'])
   await status.selectOption('won')
+  await expect(board.getByText('KIN match by phone · Vortex first')).toBeVisible()
   await expect(board.getByText('No payment recorded')).toBeVisible()
   await expect(board.getByRole('region', { name: 'New Student' }).getByTestId('sales-card')).toContainText('Nov 30, 2026')
   await status.selectOption('open')

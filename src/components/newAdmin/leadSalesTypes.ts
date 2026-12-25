@@ -64,6 +64,7 @@ export interface SalesCard {
   followUpFlag: boolean
   emailReply: ReplyState | null
   smsPreference?: SalesSmsPreference
+  kinMatch?: { title: string; matchedBy: string | null; vortexFirst: boolean; stage: string; status: SalesStatus }
   kinOrigin?: 'imported' | 'linked' | null
   appointment: SalesAppointment | null
   otherAppointment?: SalesAppointment
