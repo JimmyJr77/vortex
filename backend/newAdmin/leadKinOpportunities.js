@@ -6,12 +6,13 @@ import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 const clean = (value, limit) => typeof value === 'string' ? value.replaceAll('\0', '').trim().slice(0, limit) : ''
 const labelKey = name => clean(name, 200).toLowerCase().replace(/[^a-z0-9]/g, '')
 const stages = new Map(salesStages.map(stage => [labelKey(stage.label), stage.id]))
+for (const label of ['Won', 'New Student/Won', 'Won/New Student']) stages.set(labelKey(label), 'student')
 const trialName = /\b(?:trials?|free(?:[ -]+[a-z]+){0,4}[ -]+class(?:es)?|assessments?)\b/i
-const trialCalendars = env => new Set((env.LEAD_KIN_TRIAL_CALENDAR_IDS || '').split(',').map(id => id.trim()).filter(Boolean))
-const instant = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value))
+export const trialCalendars = env => new Set((env.LEAD_KIN_TRIAL_CALENDAR_IDS || '').split(',').map(id => id.trim()).filter(Boolean))
+export const instant = value => typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/i.test(value) && Number.isFinite(Date.parse(value))
   ? new Date(value).toISOString() : null
 
-function localStart(value) {
+export function localStart(value) {
   if (typeof value !== 'string' || !/^20\d\d-\d\d-\d\d[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)
     || !isValidCalendarDate(value.slice(0, 10))) return null
   return value.replace(' ', 'T')
@@ -72,13 +73,18 @@ async function refreshCalendars(connection, request, calendarIds, opportunities,
   }
 }
 
-export async function salesOpportunities(connection, pipelineId, request, env) {
+export async function pipelineStages(connection, pipelineId, request) {
   const { locationId } = connection
   const { pipelines } = await request(connection, '/opportunities/pipelines?' + new URLSearchParams({ locationId }),
     undefined, { version: 'v4' })
   const pipeline = pipelines?.find(p => p.locationId === locationId && p.id === pipelineId)
   if (!pipeline?.stages?.length) throw new Error('Missing KIN sales pipeline.')
-  const stageIds = new Map(pipeline.stages.filter(s => validKinId(s.id)).map(s => [s.id, stages.get(labelKey(s.name))]))
+  return new Map(pipeline.stages.filter(s => validKinId(s.id)).map(s => [s.id, stages.get(labelKey(s.name))]))
+}
+
+export async function salesOpportunities(connection, pipelineId, request, env) {
+  const { locationId } = connection
+  const stageIds = await pipelineStages(connection, pipelineId, request)
   const calendarIds = trialCalendars(env)
   const opportunities = new Map()
   const cursors = new Set()
@@ -100,7 +106,7 @@ export async function salesOpportunities(connection, pipelineId, request, env) {
         || opportunities.has(item.contactId)) continue
       const closeDate = clean(item.forecastExpectedCloseDate, 10)
       opportunities.set(item.contactId, {
-        id: item.id, pipelineId, status: item.status, stage: stageIds.get(item.pipelineStageId) || 'needs_update',
+        id: item.id, pipelineId, pipelineStageId:item.pipelineStageId, status: item.status, stage: stageIds.get(item.pipelineStageId) || 'needs_update',
         title: clean(item.name, 200), source: clean(item.source, 160),
         closeDate: isValidCalendarDate(closeDate) ? closeDate : '',
         stageChangedAt: instant(item.lastStageChangeAt),

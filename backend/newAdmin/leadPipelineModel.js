@@ -1,3 +1,4 @@
+import { salesOutcome } from './leadSalesStages.js'
 import { createHash } from 'node:crypto'
 import { familyCoverage, dateInZone, first, last, shift, distance } from './leadCoverage.js'
 import { groupLeadHouseholds } from './leadHouseholds.js'
@@ -67,7 +68,7 @@ export function buildLeadPipeline(data) {
     const coverage=familyCoverage(enrollments,changes,today,day)
     const lead=leads[0], live=leads.filter(r=>!r.archived && !r.merged_into_registration_id)
     const sales=live.map(r=>r.kin_sale).filter(Boolean)
-    const kin=sales.length===1 && !group.review ? sales[0] : null
+    const kin=sales.length===1 && !group.review ? { ...sales[0], ...salesOutcome(sales[0]) } : null
     const event=kin?.appointments.find(item=>Date.parse(item.start)>=Number(data.now ?? Date.parse(today)))
     const kinAppointment=event ? {source:'kin',id:event.id,day:day(event.start),time:clock.format(new Date(event.start)),
       program:event.program} : null
@@ -106,7 +107,8 @@ export function buildLeadPipeline(data) {
       || coverage.lastActiveOn>day(lastOutcome.created_at))
     const legacyClosed=live.length && live.every(r=>r.lead_status==='closed')
       && eventTime(lastInterest)<=Math.max(...live.map(r=>Date.parse(r.updated_at || r.created_at) || 0))
-    const kinOutcome=kin && !closed && (!lastOutcome || Date.parse(kin.statusChangedAt)>eventTime(lastOutcome))
+    const kinOutcome=kin && !closed && (!lastOutcome || ['won','lost'].includes(kin.status)
+      || Math.max(Date.parse(kin.statusChangedAt)||0, Date.parse(kin.stageChangedAt)||0)>eventTime(lastOutcome))
     const lostReason=kinOutcome ? ({lost:'Lost in KIN',abandoned:'Abandoned in KIN'}[kin.status] || null) :
       closed || laterInterest || obsoleteLoss?null:lastOutcome?.action==='lost'?lastOutcome.reason:
       !lastOutcome && legacyClosed?'Previously closed':null

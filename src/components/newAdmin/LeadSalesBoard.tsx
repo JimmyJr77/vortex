@@ -5,7 +5,7 @@ import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './s
 import { archivedFamily, contactTarget, pipelineDate, type PipelineProps } from './leadPipelineTypes'
 import { PipelineDialog } from './LeadPipelineDetail'
 import type { LeadAction } from './LeadPipelineActions'
-import { appointmentLabel, LeadCard, LeadCardDialog, KinOrigin, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
+import { appointmentLabel, LeadCard, LeadCardDialog, KinOrigin, PaymentFlag, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
 import LeadSalesSettings from './LeadSalesSettings'
 import LeadSalesTexts from './LeadSalesTexts'
 import { cardPath, jsonBody, salesPath, salesSorts, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesColumn, type SalesPreferences } from './leadSalesTypes'
@@ -14,7 +14,7 @@ import './LeadSalesBoard.css'
 const initialFilters = { status: 'open', stage: '', owner: '', source: '', tag: '' }
 const boardPageSize = 20
 const saveSalesCard = (card: SalesCard, patch: Record<string, unknown>) =>
-  request<SalesCard>(cardPath(card), jsonBody('PATCH', { ...patch, version: card.version }))
+  request(cardPath(card) + (patch.appointment ? '/appointment' : ''), jsonBody('PATCH', { ...patch, version: card.version }))
 
 export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & { onChanged: () => void }) {
   const { access, revision, onOpenFamily, onOpenMember } = props
@@ -100,7 +100,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
     setNotice('')
     try {
       await saveSalesCard(card, {
-        stage: column.id, status: column.id === 'lost' ? 'lost' : 'open', lostReason: card.lostReason,
+        stage: column.id, status: column.id === 'student' ? 'won' : column.id === 'lost' ? 'lost' : 'open', lostReason: card.lostReason,
       })
       setNotice(card.title + ' moved to ' + column.label + '.')
       onChanged()
@@ -164,7 +164,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
               <KinOrigin origin={card.kinOrigin} /></div>
               {card.startDate && <div>Start date · {pipelineDate(card.startDate)}</div>}
             </td>
-            <td>{sorted.find(column => column.id === card.stage)?.label}</td><td>{salesStatuses[card.status]}</td>
+            <td>{sorted.find(column => column.id === card.stage)?.label}</td><td>{salesStatuses[card.status]} <PaymentFlag card={card} /></td>
             <td>{card.source}</td><td>{card.row.ownerName || 'Unassigned'}</td>
             <td>{card.appointment ? <button className="sales-card-title" onClick={() => open(card, 'appointment')}>{appointmentLabel(card.appointment)}</button> : '—'}</td>
           </tr>)}</tbody>
@@ -255,7 +255,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
       : <LeadCardDialog key={selected.action} card={selected.card} mode={selected.action} board={board} access={access} onClose={close}
         onNavigate={action => open(selected.card, action)} onAction={action => openAction(selected.card, action)} onSave={async patch => {
           await saveSalesCard(selected.card, patch)
-          setNotice('Opportunity updated.')
+          setNotice(patch.appointment ? 'Appointment updated in KIN.' : 'Opportunity updated.')
           close()
           onChanged()
         }} />)}

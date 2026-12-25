@@ -1,10 +1,38 @@
 import { memberHasActiveMembershipSql } from './memberActivity.js'
 import { id, inputError } from './common.js'
 import { currentHouseholdLinkSql } from './householdStatus.js'
+import { activeLedgerChargePredicate } from '../billing/billingLedgerSql.js'
+
+// Only money applied to the signup's tuition counts. A payment can cover
+// multiple athletes, and payment applications can be partially reversed.
+const tuitionCharges = `
+  FROM billing_charge c
+  LEFT JOIN billing_subscription subscription ON subscription.id=c.subscription_id
+    AND subscription.source_type='scheduling_signup' AND subscription.member_id=c.member_id
+    AND subscription.family_billing_account_id=c.family_billing_account_id`
+const tuitionSignupId = `CASE
+  WHEN c.source_type='scheduling_signup' AND c.source_id ~ '^[0-9]+(:[0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+    THEN split_part(c.source_id,':',1)
+  WHEN c.source_type='billing_subscription' THEN subscription.source_id END`
+const enrollmentPayments = `LEFT JOIN (
+  SELECT ${tuitionSignupId} AS signup_id,
+    c.member_id, account.family_id, min(payment.paid_at) AS first_paid_at
+  ${tuitionCharges}
+  JOIN family_billing_account account ON account.id=c.family_billing_account_id
+  JOIN family home ON home.id=account.family_id AND home.facility_id=$1
+  JOIN billing_payment_application a ON a.billing_charge_id=c.id AND a.application_kind='application'
+  JOIN billing_payment payment ON payment.id=a.billing_payment_id AND payment.family_billing_account_id=account.id
+  WHERE c.source_type IN ('scheduling_signup','billing_subscription')
+    AND c.amount_cents>0 AND ${activeLedgerChargePredicate('c')}
+    AND payment.external_status IN ('settled','succeeded') AND payment.amount_cents>0 AND payment.paid_at<=$2
+    AND a.amount_cents>COALESCE((SELECT sum(r.amount_cents) FROM billing_payment_application r
+      WHERE r.reverses_application_id=a.id AND r.application_kind='reversal'),0)
+  GROUP BY 1,2,3
+) paid ON paid.signup_id=e.id::text AND paid.member_id=e.record_member_id AND paid.family_id=e.record_family_id`
 
 // Read every source in one statement at one facility-local instant. The projection
 // never provisions a member, a login, a family, an invoice or another inquiry.
-export async function readLeadSources(db, facilityId, { now = new Date(), financial = false, includeMail = true, env = process.env } = {}) {
+export async function readLeadSources(db, facilityId, { now = new Date(), financial = false, includeMail = true, sales = false, env = process.env } = {}) {
   const facility = id(facilityId, 'facility')
   const { rows: [schema] } = await db.query(`SELECT to_regclass('lead_pipeline_event') IS NOT NULL AS journal,
     to_regclass('lead_mail_thread') IS NOT NULL AS mail, to_regclass('lead_kin_contact') IS NOT NULL AS kin`)
@@ -50,7 +78,7 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
       d.status,CASE WHEN d.member_id IS NULL OR d.benefit_type='free_trial' THEN FALSE ELSE ${memberHasActiveMembershipSql('d.member_id','d.class_date')} END AS has_membership,d.benefit_type='free_trial' AS trial,d.attended_recorded_at,d.staff_reissued_trial,
       COALESCE(NULLIF(p.display_name,''),p.name,sf.title) AS program FROM drop_in_registration d
       JOIN scheduling_form sf ON sf.id=d.form_id JOIN program p ON p.id=sf.program_id AND p.facility_id=$1`,
-    enrollments: `SELECT e.id,e.record_member_id AS member_id,e.record_family_id AS family_id,
+    enrollments: `SELECT e.id,${sales ? 'paid.first_paid_at,' : ''}e.record_member_id AS member_id,e.record_family_id AS family_id,
       CASE WHEN e.record_member_id IS NULL THEN e.email END AS email,
       e.status,e.historical_only AS historical,e.record_date_issue AS date_issue,
       e.record_enrollment_kind AS kind,e.created_at,COALESCE(p.is_trial_assessment,FALSE) AS assessment,
@@ -68,6 +96,7 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
       (e.orphaned_at AT TIME ZONE loc.tz)::date::text AS orphaned_on,
       ${schema.journal ? 'conf.confirmed_at' : 'NULL::timestamptz AS confirmed_at'}
       FROM account_enrollment_current e
+      ${sales ? enrollmentPayments : ''}
       LEFT JOIN scheduling_form sf ON sf.id=e.form_id
       LEFT JOIN program p ON p.id=sf.program_id AND p.facility_id=$1
       LEFT JOIN scheduling_slot_group g ON g.id=e.slot_group_id AND g.form_id=sf.id

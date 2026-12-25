@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {buildLeadPipeline,inView,pipelineAnalytics} from '../leadPipelineModel.js'
+import {salesOutcome} from '../leadSalesStages.js'
 import {familyTrendEvents} from '../leadConversionTrend.js'
 import {projectSalesCard,salesPreferences} from '../leadSalesBoard.js'
 
@@ -47,6 +48,9 @@ test('the sales pipeline combines stages and shows the actual start date for new
   assert.equal(future.startDate,'2026-03-23')
   const returned=project({enrollments:[old,current]})
   assert.equal(returned.stage,'student')
+  assert.equal(returned.paymentRecorded,false)
+  assert.equal(project({enrollments:[{...old,first_paid_at:old.start},current]}).paymentRecorded,false)
+  assert.equal(project({enrollments:[{...current,first_paid_at:current.start}]}).paymentRecorded,true)
   assert.equal(returned.startDate,current.start)
   assert.equal(project({enrollments:[{...current,status:'paused',pause_on:'2026-03-12'}]}),null)
   assert.equal(project({families:[{id:1,name:'Family',payer_id:11,archived:true}],enrollments:[current]}),null)
@@ -199,4 +203,11 @@ test('response time ignores notes, backfilled activity and timestamps earlier th
   const m=model({leads:[{...inquiry,first_contacted_at:'2024-01-01T13:00:00Z'}],actions:[action(1,'note','2026-01-01'),
     action(2,'call','2025-10-10',{created_at:'2026-01-01T13:00:00Z'}),action(3,'attempt','2026-01-01')]})
   assert.equal(pipelineAnalytics(m).firstResponseHours,6)
+})
+
+test('conflicting KIN outcomes use the newer change, preferring explicit status on a tie',()=>{
+  const deal={status:'won',stage:'lost',statusChangedAt:'2026-01-20',stageChangedAt:'2026-01-21'}
+  assert.deepEqual(salesOutcome(deal),{status:'lost',stage:'lost'})
+  assert.deepEqual(salesOutcome({...deal,statusChangedAt:deal.stageChangedAt}),{status:'won',stage:'student'})
+  assert.deepEqual(salesOutcome({...deal,status:'lost',stage:'student'}),{status:'won',stage:'student'})
 })

@@ -1,3 +1,5 @@
+import { sendStage } from './leadKinWrites.js'
+import { automaticSalesStage } from './leadSalesStages.js'
 import { id, inputError, pagination, pageResult, handler } from './common.js'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 import { canonicalAdminPermission } from '../platform/canonicalAdminAuth.js'
@@ -233,6 +235,11 @@ export async function recordPipelineAction(pool,facilityId,userId,key,body={}) {
       [facilityId,key,action,userId,actor.name,occurredOn,note,ownerId,action==='complete'?entry.row.nextAction:nextAction,
         action==='schedule'?body.dueOn:null,action==='stage'?body.stage:null,action==='lost'?body.reason:null,familyId,
         action==='no_show'?entry.trial.id:null])
+    if (['lost','reopen','stage'].includes(action)) {
+      const stage = action === 'lost' ? 'lost' : action === 'reopen' ? 'new'
+        : automaticSalesStage({row:{...entry.row,stage:body.stage,review:false,lostReason:null}})
+      await sendStage(db, facilityId, entry, {stage, status:action === 'lost' ? 'lost' : 'open'})
+    }
     const after=resolve(await pipeline(db,facilityId),key).row
     await db.query('COMMIT')
     return after

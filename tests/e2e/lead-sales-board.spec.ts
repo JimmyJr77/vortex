@@ -21,7 +21,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   }
   const student: SalesCard = {
     ...card, row: { ...row, key: 'family:92', name: 'Morgan Family' }, title: 'Morgan Family',
-    stage: 'student', autoStage: 'student', status: 'won', movable: false, startDate: '2026-11-30',
+    stage: 'student', autoStage: 'student', status: 'won', movable: false, paymentRecorded: false, startDate: '2026-11-30',
   }
   let settings: SalesPreferences = {
     layout: 'default', fields: ['smartTags', 'owner', 'business', 'source', 'lostReason'],
@@ -47,11 +47,15 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
     const payload = () => route.request().postDataJSON()
     const respond = (data: unknown) => route.fulfill({ json: { success: true, data } })
     if (path === '/api/admin/access/me') return respond({
-      permissions: ['members.view', 'members.edit', 'marketing.manage'], isMasterAdmin: false, roles: ['ADMIN'], user: { id: 1 },
+      permissions: ['members.view', 'members.edit', 'marketing.manage', 'scheduling.manage'], isMasterAdmin: false, roles: ['ADMIN'], user: { id: 1 },
     })
     if (path === leadPath) return respond({ ...options, rows: [row], page: 1, totalPages: 1, total: 1, sources: [row.source] })
     if (path === leadPath + '/' + row.key) return respond({ ...row, programs: ['Tumbling'], contacts: [], events: [], registrationIds: [91] })
     if (path === boardPath + '/settings') { settings = payload(); return respond(settings) }
+    if (path === boardPath + '/cards/' + row.key + '/appointment') {
+      expect(payload()).toEqual({version:card.version, appointment:{id:'trial',start:'2026-11-25T18:00'}})
+      return respond({updated:true})
+    }
     if (path === boardPath + '/cards/' + row.key) {
       expect(payload().version).toBe(card.version)
       Object.assign(card, payload(), { version: 'card-2', manual: true })
@@ -90,7 +94,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
         ...options, settings, sources: [row.source], tags: card.tags, smsConnected: true, total: cards.length,
         page: 1, totalPages: 1, table: cards,
         columns: [['new', 'New Leads'], ['booked', 'Appointment Booked'], ['pending', 'Pending Sign-Up'], ['lost', 'Lost'], ['student', 'New Student']]
-          .map(([id, label]) => ({ id, label, manual: id !== 'student', total: cards.filter(item => item.stage === id).length, cards: cards.filter(item => item.stage === id) })),
+          .map(([id, label]) => ({ id, label, manual: true, total: cards.filter(item => item.stage === id).length, cards: cards.filter(item => item.stage === id) })),
       })
     }
     return respond([])
@@ -103,6 +107,7 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   const status = board.getByRole('combobox', { name: 'Opportunity status', exact: true })
   await expect(status.getByRole('option')).toHaveText(['All opportunities', 'Open opportunities', 'Won opportunities', 'Lost opportunities', 'Abandoned opportunities'])
   await status.selectOption('won')
+  await expect(board.getByText('No payment recorded')).toBeVisible()
   await expect(board.getByRole('region', { name: 'New Student' }).getByTestId('sales-card')).toContainText('Nov 30, 2026')
   await status.selectOption('open')
   const first = board.getByRole('region', { name: 'New Leads' }).getByTestId('sales-card')
@@ -110,14 +115,18 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   await first.getByRole('button', { name: 'KIN · Nov 24, 2026 · 5:15 PM' }).click()
   const appointments = page.getByRole('dialog', { name: 'Appointments · Taylor Family' })
   await expect(appointments).toContainText('Assessment · KIN · Nov 24, 2026 · 5:15 PM')
-  await appointments.getByRole('button', { name: 'Close Appointments · Taylor Family' }).click()
+  await appointments.getByRole('button', { name: 'Cancel KIN appointment' }).click()
+  await appointments.getByRole('button', { name: 'Keep appointment' }).click()
+  await appointments.getByLabel(/New trial time/).fill('2026-11-25T18:00')
+  await appointments.getByRole('button', { name: 'Reschedule in KIN' }).click()
+  await expect(appointments).toBeHidden()
   await expect(first.getByRole('img', { name: 'Unread message awaiting reply' })).toHaveCSS('background-color', 'rgb(23, 128, 68)')
   await expect(first.getByText('Value', { exact: true })).toHaveCount(0)
 
   await first.getByRole('button', { name: 'Taylor Family' }).click()
   const details = page.getByRole('dialog', { name: 'Taylor Family' })
   const stage = details.getByRole('combobox', { name: 'Stage', exact: true })
-  await expect(stage.getByRole('option')).toHaveText(['New Leads', 'Appointment Booked', 'Pending Sign-Up', 'Lost'])
+  await expect(stage.getByRole('option')).toHaveText(['New Leads', 'Appointment Booked', 'Pending Sign-Up', 'Lost', 'New Student'])
   await details.getByRole('checkbox', { name: 'Flag for follow-up' }).check()
   await details.getByRole('button', { name: 'Save opportunity' }).click()
   await expect(first.getByRole('img', { name: 'Follow-up flagged' })).toHaveCSS('background-color', 'rgb(190, 40, 54)')
@@ -166,7 +175,14 @@ test('Leads opens the Sales Pipeline alongside the existing lists and saves boar
   await board.getByRole('button', { name: 'Board', exact: true }).click()
   await expect(first).toHaveAttribute('data-layout', 'compact')
   await first.getByRole('button', { name: 'Taylor Family' }).click()
-  await details.getByRole('combobox', { name: 'Status', exact: true }).selectOption('lost')
+  const outcome = details.getByRole('combobox', { name: 'Status', exact: true })
+  await outcome.selectOption('won')
+  await expect(stage).toHaveValue('student')
+  await stage.selectOption('lost')
+  await expect(outcome).toHaveValue('lost')
+  await outcome.selectOption('open')
+  await expect(stage).toHaveValue('new')
+  await outcome.selectOption('lost')
   await expect(stage).toHaveValue('lost')
   await details.getByRole('textbox', { name: 'Lost reason' }).fill('Price')
   await details.getByRole('button', { name: 'Save opportunity' }).click()

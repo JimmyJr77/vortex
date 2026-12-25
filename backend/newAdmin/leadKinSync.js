@@ -1,3 +1,5 @@
+import { salesOutcome } from './leadSalesStages.js'
+import { writeOutcome } from './leadKinWrites.js'
 import { isDeepStrictEqual } from 'node:util'
 import { getPhoneDigits, normalizePhoneNumber } from '../phoneNumbers.js'
 import { transactionOnClient } from './leadMailboxContent.js'
@@ -36,18 +38,33 @@ function profileOf(contact, previous = {}) {
   }
 }
 
-async function refreshContact(client, facilityId, locationId, link, profile, sales) {
+async function refreshContact(client, facilityId, connection, link, profile, sales, request) {
+  const { locationId } = connection
+  const target = salesOutcome(sales)
+  const repair = target.status !== sales.status || target.stage !== sales.stage
   const previous = link.contact_snapshot || {}
-  if (isDeepStrictEqual(profile, previous) && isDeepStrictEqual(sales, link.sales_snapshot)) return 'unchanged'
+  if (!repair && isDeepStrictEqual(profile, previous) && isDeepStrictEqual(sales, link.sales_snapshot)) return 'unchanged'
   return transactionOnClient(client, async db => {
     const params = [facilityId, locationId, link.contact_id, link.registration_id]
     if (profile.email && profile.email !== previous.email) await lockRecipient(db, facilityId, profile.email)
     const { rows: [lead] } = await db.query(`SELECT r.first_name AS "firstName",r.last_name AS "lastName",
-        r.email,r.phone,r.member_id,r.trial_contact_member_id,r.converted_member_id
+        r.email,r.phone,r.member_id,r.trial_contact_member_id,r.converted_member_id,k.sales_snapshot,k.contact_snapshot
       FROM registrations r JOIN lead_kin_contact k ON k.facility_id=r.facility_id AND k.registration_id=r.id
       WHERE k.facility_id=$1 AND k.location_id=$2 AND k.contact_id=$3 AND r.id=$4
         AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL FOR UPDATE OF r,k`, params)
-    if (!lead) return 'skipped'
+    // A staff edit may have committed since this polling cycle began.
+    if (!lead || !isDeepStrictEqual(lead.sales_snapshot, link.sales_snapshot)
+      || !isDeepStrictEqual(lead.contact_snapshot, link.contact_snapshot)) return 'skipped'
+    if (repair) {
+      try {
+        sales = await writeOutcome(connection, link.contact_id, sales, target, request)
+        console.info('[lead-kin] aligned opportunity', target)
+      } catch (error) {
+        // Keep the raw snapshot for another pass. Project the outcome in
+        // Vortex even if KIN is unavailable or a stage has been renamed.
+        console.warn('[lead-kin] outcome sync pending', { providerStatus: error.providerStatus, status:error.statusCode })
+      }
+    }
     // Apply only changed provider fields. An unchanged sync must not undo
     // a staff correction. Never edit a member, login, consent or invitation.
     const patch = {}
@@ -229,10 +246,10 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
     locked = (await db.query('SELECT pg_try_advisory_lock(846903,$1) AS ok', [facilityId])).rows[0].ok
     if (!locked) return null
     const results = { imported: 0, linked: 0, updated: 0, skipped: 0, notes: 0 }
-    const opportunities = await salesOpportunities(connection, pipelineId, request, env)
     const { rows } = await db.query(`SELECT contact_id,registration_id,contact_snapshot,sales_snapshot
       FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2`, [facilityId, connection.locationId])
     const links = new Map(rows.map(link => [link.contact_id, link]))
+    const opportunities = await salesOpportunities(connection, pipelineId, request, env)
     // Keep importing only open leads. Include closed outcomes for every
     // previously linked contact, including changes missed by older workers.
     const ids = [...opportunities.keys()].filter(id => links.has(id) || opportunities.get(id).status === 'open')
@@ -242,7 +259,7 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
       const link = links.get(contactId)
       const profile = profileOf(contact, link?.contact_snapshot || {})
       const sales = salesSnapshot(opportunities.get(contactId), contact, link?.sales_snapshot)
-      const action = link ? await refreshContact(db, facilityId, connection.locationId, link, profile, sales)
+      const action = link ? await refreshContact(db, facilityId, connection, link, profile, sales, request)
         : await linkContact(db, facilityId, connection, contact, profile, sales)
       if (action !== 'unchanged') results[action]++
     }
