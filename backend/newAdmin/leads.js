@@ -1,3 +1,4 @@
+import { sendContact } from './leadKinWrites.js'
 import { appendStaffNote } from '../notes/handlers.js'
 import { createPortalFamilyMember, initializeSignupBillingAccount, isAdultOnDate } from '../platform/familySignup.js'
 import { id, inputError, pagination, pageResult } from './common.js'
@@ -200,7 +201,7 @@ export async function saveLead(pool, facilityId, leadId, body, req) {
     await db.query('BEGIN')
     const group=await loadCanonicalLeadGroup(db,facilityId,leadId)
     leadId=group.canonicalId
-    const sourceRows = await db.query('SELECT id,admin_notes,updated_at,phone,contacted FROM registrations WHERE id=ANY($1::bigint[]) AND facility_id=$2 ORDER BY id FOR UPDATE', [group.registrationIds, id(facilityId)])
+    const sourceRows = await db.query('SELECT id,admin_notes,updated_at,phone,contacted,first_name AS "firstName",last_name AS "lastName",email FROM registrations WHERE id=ANY($1::bigint[]) AND facility_id=$2 ORDER BY id FOR UPDATE', [group.registrationIds, id(facilityId)])
     const before = { rows: sourceRows.rows.filter(row => Number(row.id) === Number(leadId)) }
     if (!before.rows[0]) throw inputError('Lead not found.', 404)
     const wasContacted = sourceRows.rows.some(row => row.contacted === true)
@@ -231,6 +232,7 @@ export async function saveLead(pool, facilityId, leadId, body, req) {
     if (body.notes?.trim() && body.notes.trim() !== String(before.rows[0].admin_notes ?? '').trim()) {
       await appendStaffNote(db, req, 'registration', leadId, body.notes.trim(), 'inquiry_admin_notes')
     }
+    await sendContact(db, facilityId, group.registrationIds, before.rows[0], saved, body)
     await db.query('COMMIT')
     return saved
   } catch (error) { await db.query('ROLLBACK'); throw error } finally { db.release() }

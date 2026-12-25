@@ -10,6 +10,12 @@ import { salesFields, salesStatuses, type ReplyState, type SalesBoard, type Sale
 export type CardAction = 'details' | 'texts' | 'tags' | 'notes' | 'tasks' | 'appointment'
 export type OpenCard = (card: SalesCard, action: CardAction) => void
 
+export function PaymentFlag({ card }: { card: SalesCard }) {
+  if (card.status !== 'won' || card.paymentRecorded !== false) return null
+  return <span className="inline-flex rounded bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-950"
+    title="No tuition payment found for a current or upcoming enrollment in Vortex">No payment recorded</span>
+}
+
 export function KinOrigin({ origin }: { origin: SalesCard['kinOrigin'] }) {
   if (!origin) return null
   return <span className="sales-kin-source">{origin === 'imported' ? 'From KIN' : 'Linked to KIN'}</span>
@@ -76,6 +82,7 @@ export function LeadCard({ card, settings, open, draggable, disabled, startDrag,
       </div>
       {draggable && <GripVertical size={17} className="sales-card-grip" aria-hidden="true" />}
     </header>
+    <PaymentFlag card={card} />
     <CardFields card={card} settings={settings} />
     {settings.actions.length > 0 && <div className="sales-card-actions">
       {settings.actions.map(key => {
@@ -101,6 +108,10 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
   const { row } = card
   const canEdit = allowed(access, 'members.edit')
   const mayManageTasks = canEdit && !recruitmentClosed(row) && !row.lostReason && !row.needsReply
+  const trial = [card.appointment, card.otherAppointment].find(item => item?.source === 'kin')
+  const originalTime = trial?.time ? trial.day + 'T' + trial.time.slice(0, 5) : ''
+  const [trialTimeInput, setTrialTimeInput] = useState(originalTime)
+  const [confirmCancel, setConfirmCancel] = useState(false)
   const [stage, setStage] = useState(card.stage)
   const [status, setStatus] = useState(card.status)
   const [title, setTitle] = useState(card.title)
@@ -126,7 +137,7 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
   }
   function changeStage(next: string) {
     setStage(next)
-    setStatus(next === 'lost' ? 'lost' : status === 'lost' ? 'open' : status)
+    setStatus(next === 'student' ? 'won' : next === 'lost' ? 'lost' : status === 'abandoned' ? status : 'open')
   }
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -172,14 +183,18 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
       </section>
       <section className="sales-detail-section">
         <h3>Opportunity details</h3>
+        <PaymentFlag card={card} />
+        {card.kinOrigin && card.movable && <p className="text-sm">Stage and status changes update KIN. Edit the linked contact in Inquiry &amp; notes.</p>}
         <fieldset disabled={!canEdit || busy} className="sales-field-grid">
           <label className="sales-wide">Opportunity name<input className={input} value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>
           <label>Stage<select className={input} value={stage} disabled={!card.movable} onChange={e => changeStage(e.target.value)}>
             {board.columns.filter(column => column.manual || column.id === card.stage).map(column => <option key={column.id} value={column.id}>{column.label}</option>)}
           </select></label>
-          <label>Status<select className={input} value={status} disabled={!card.movable || stage === 'lost'}
+          <label>Status<select className={input} value={status} disabled={!card.movable}
             onChange={e => {
               if (e.target.value === 'lost') setStage('lost')
+              else if (e.target.value === 'won') setStage('student')
+              else if (stage === 'lost' || stage === 'student') setStage('new')
               setStatus(e.target.value as SalesCard['status'])
             }}>
             {Object.entries(salesStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -227,6 +242,26 @@ export function LeadCardDialog({ card, mode, board, access, onClose, onSave, onA
     {mode === 'appointment' && <section className="space-y-4">
       {card.appointment ? <p><strong>{card.appointment.program}</strong> · {appointmentLabel(card.appointment)}</p> : <Empty>No upcoming confirmed trial.</Empty>}
       {card.otherAppointment && <p><strong>{card.otherAppointment.program}</strong> · {appointmentLabel(card.otherAppointment)}</p>}
+      {trial && canEdit && allowed(access, 'scheduling.manage') && <fieldset className="space-y-3" disabled={busy}>
+        <legend className="font-semibold">Update KIN appointment</legend>
+        <p className="text-sm">Changes apply to this KIN trial in both apps. Any separate Vortex class booking stays unchanged.</p>
+        {confirmCancel ? <>
+          <p>Cancel {appointmentLabel(trial)} in KIN?</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button} onClick={() => setConfirmCancel(false)}>Keep appointment</button>
+            <button type="button" className={primary} onClick={() => void save({ appointment: { id: trial.id, cancel: true } })}>Confirm cancellation</button>
+          </div>
+        </> : <>
+          <label className="block">New trial time ({board.timezone || 'facility time'})
+            <input className={input} type="datetime-local" value={trialTimeInput} onChange={e => setTrialTimeInput(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} disabled={!trialTimeInput || trialTimeInput === originalTime}
+              onClick={() => void save({ appointment: { id: trial.id, start: trialTimeInput } })}>Reschedule in KIN</button>
+            <button type="button" className={button} onClick={() => setConfirmCancel(true)}>Cancel KIN appointment</button>
+          </div>
+        </>}
+      </fieldset>}
       <div className="flex flex-wrap gap-2">
         {contactTarget(row) && <button type="button" className={button} onClick={() => onAction('lifecycle')}>Trials &amp; enrollment history</button>}
         {canEdit && !row.review && !row.lostReason && !recruitmentClosed(row) && row.leadId

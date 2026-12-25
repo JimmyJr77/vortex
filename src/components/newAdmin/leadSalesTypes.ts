@@ -51,6 +51,7 @@ export interface SalesCard {
   source: string
   closeDate: string
   startDate: string | null
+  paymentRecorded?: boolean
   tags: string[]
   stage: string
   autoStage: string
@@ -72,6 +73,7 @@ export interface SalesCard {
 
 export interface SalesColumn { id: string; label: string; manual: boolean; total: number; cards: SalesCard[] }
 export interface SalesBoard extends PipelineActionOptions {
+  timezone?: string
   columns: SalesColumn[]
   settings: SalesPreferences
   total: number

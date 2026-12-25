@@ -5,7 +5,8 @@ import test from 'node:test'
 import pg from 'pg'
 import { readLeadSources } from '../leadPipelineSource.js'
 import { buildLeadPipeline } from '../leadPipelineModel.js'
-import { projectSalesCard } from '../leadSalesBoard.js'
+import { saveLead } from '../leads.js'
+import { projectSalesCard, updateCard } from '../leadSalesBoard.js'
 import { syncKinLeads } from '../leadKinSync.js'
 import { validateRehearsalDatabaseUrl } from '../migrationAudit.js'
 
@@ -13,7 +14,7 @@ const connectionString = process.env.NEW_ADMIN_TEST_DATABASE_URL
 if (connectionString) validateRehearsalDatabaseUrl(connectionString, { nodeEnv: 'development' })
 
 test('KIN pulls only selected open leads and posts mail only to the exact existing KIN contact',
-  { skip: !connectionString }, async () => {
+  { skip: !connectionString }, async t => {
     const db = new pg.Client({ connectionString })
     await db.connect()
     const query = (sql, params) => db.query({
@@ -25,7 +26,7 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       await db.query('BEGIN')
       for (const file of ['882_lead_trial_contact_identity', '883_lead_last_contacted_date', '888_staff_reissued_free_trials',
         '890_family_enrollment_requests', '891_crm_follow_up', '892_crm_trial_attendance', '895_account_identity_consolidation',
-        '898_family_lead_pipeline', '899_lead_mailbox', '903_lead_kin_sync', '907_lead_kin_updates', '907_lead_kin_updates']) {
+        '898_family_lead_pipeline', '899_lead_mailbox', '901_lead_sales_board', '903_lead_kin_sync', '907_lead_kin_updates', '907_lead_kin_updates']) {
         await db.query(await readFile(new URL('../../migrations/' + file + '.sql', import.meta.url), 'utf8'))
       }
       const facilityId = Number((await query('SELECT id FROM facility ORDER BY id LIMIT 1')).rows[0].id)
@@ -50,13 +51,13 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       const opportunity = (contactId, overrides) => ({ id:'deal-'+contactId, contactId, locationId, pipelineId,
         pipelineStageId:'initial', status:'open', calendarEvents:[], ...overrides })
       const deal = opportunity('new')
-      const notes = []
+      const notes = [], changes = []
       const request = async (connection, path, body, headers) => {
         assert.equal(connection.locationId, locationId)
         if (path === '/opportunities/pipelines?locationId=' + locationId) {
           return { pipelines: [{ id:pipelineId, locationId, stages:[
             {id:'initial',name:'New Leads'}, {id:'appointment',name:'Appointment Booked'},
-            {id:'signup',name:'Pending Sign-Up'}, {id:'student',name:'New Student'},
+            {id:'signup',name:'Pending Sign-Up'}, {id:'student',name:'New Student'}, {id:'failed',name:'Lost'},
           ] }] }
         }
         if (path === '/calendars/?locationId=' + locationId) return { calendars: [] }
@@ -66,6 +67,14 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
           assert.deepEqual(ids, ['new','existing','ambiguous'])
           assert.equal(body.locationId, locationId)
           return { contacts:ids.map(id=>contacts[id]) }
+        }
+        if (path === '/opportunities/deal-new') {
+          if (headers.method === 'PUT') {
+            assert.equal(headers.version,'v4')
+            changes.push(body)
+            Object.assign(deal,body)
+          }
+          return {opportunity:{...deal}}
         }
         if (path === '/opportunities/search') {
           assert.equal(body.additionalDetails.calendarEvents, true)
@@ -123,7 +132,7 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       assert.ok(!notes[0].body.includes(localEmail))
 
       const card = async (scope = env) => {
-        const data = await readLeadSources(db, facilityId, {env:scope, now:new Date('2026-12-26T12:00:00Z')})
+        const data = await readLeadSources(db, facilityId, {env:scope, sales:true, now:new Date('2026-12-26T12:00:00Z')})
         const entry = buildLeadPipeline(data).byKey.get('lead:' + registrationId)
         return projectSalesCard(entry, null, data.today)
       }
@@ -135,7 +144,8 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       assert.equal((await sync()).updated,1)
       const lost = await card()
       assert.equal(lost.status,'lost')
-      assert.equal(lost.stage,'pending')
+      assert.equal(lost.stage,'lost')
+      assert.deepEqual(changes,[{pipelineStageId:'failed',status:'lost'}])
       assert.equal(lost.row.segment,'lost')
       assert.equal(lost.title,'Trial opportunity')
       assert.equal(lost.row.phone,'202-555-0176')
@@ -147,6 +157,19 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       assert.equal((await card()).version,lost.version)
       await query('UPDATE lead_mail_thread SET needs_reply=false WHERE registration_id=$1',[registrationId])
 
+      deal.status='open'
+      await sync()
+      assert.equal((await card()).status,'lost')
+      assert.equal(deal.status,'lost')
+      Object.assign(deal,{status:'open',pipelineStageId:'student'})
+      await sync()
+      assert.equal((await card()).status,'won')
+      assert.equal(deal.status,'won')
+      Object.assign(deal,{status:'won',pipelineStageId:'signup'})
+      await sync()
+      assert.equal(deal.pipelineStageId,'student')
+      await sync()
+      assert.equal(changes.length,4)
       const trial = { id:'trial-1',locationId,contactId:'new',calendarId:'trials',title:'Free class',
         appointmentStatus:'confirmed',startTime:'2026-12-29T00:30:00Z' }
       Object.assign(deal,{status:'open',pipelineStageId:'appointment',calendarEvents:[trial]})
@@ -176,8 +199,76 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       assert.equal(won.row.convertedOn,null)
       assert.equal(won.startDate,null)
       assert.equal(won.row.nextAction,null)
+      // Exercise the actual staff mutation paths against a fake KIN API.
+      const original = { ...process.env }
+      Object.assign(process.env,env,{LEAD_KIN_TRIAL_CALENDAR_IDS:'trials'})
+      t.after(() => {
+        for (const key of [...Object.keys(env),'LEAD_KIN_TRIAL_CALENDAR_IDS']) {
+          if (original[key] === undefined) delete process.env[key]
+          else process.env[key] = original[key]
+        }
+      })
+      const userId = (await query('SELECT id FROM app_user LIMIT 1')).rows[0].id
+      const access = {facilityId,userId}
+      const key = 'lead:'+registrationId
+      const writes = []
+      t.mock.method(globalThis,'fetch',async (url, options) => {
+        const path = url.replace('https://services.leadconnectorhq.com','')
+        const body = options.body && JSON.parse(options.body)
+        if (options.method === 'PUT') writes.push([path,body])
+        if (path === '/contacts/new') {
+          if (body) Object.assign(contacts.new,body)
+          return Response.json({contact:contacts.new})
+        }
+        if (path === '/calendars/events/appointments/trial-1') {
+          if (body) return Response.json(Object.assign(trial,body))
+          return Response.json({event:trial})
+        }
+        return Response.json(await request({locationId},path,body,{method:options.method,version:options.headers.Version}))
+      })
+      const liveCard = async () => {
+        const data=await readLeadSources(db,facilityId,{sales:true})
+        const saved=(await query('SELECT * FROM lead_sales_card WHERE facility_id=$1 AND subject_key=$2',[facilityId,key])).rows[0]
+        return projectSalesCard(buildLeadPipeline(data).byKey.get(key),saved,data.today)
+      }
+      const edit = async patch => updateCard(pool,access,key,{version:(await liveCard()).version,...patch})
+      assert.equal((await edit({status:'lost',lostReason:'Price'})).stage,'lost')
+      assert.equal((await liveCard()).lostReason,'Price')
+      assert.deepEqual(writes.at(-1),['/opportunities/deal-new',{pipelineStageId:'failed',status:'lost'}])
+      assert.equal((await edit({stage:'student',status:'open'})).status,'won')
+      assert.equal(deal.pipelineStageId,'student')
+      assert.equal((await edit({stage:'booked'})).status,'open')
+      assert.equal(deal.pipelineStageId,'appointment')
+      deal.pipelineStageId='signup'
+      await assert.rejects(edit({stage:'new',status:'open'}),{statusCode:409})
+      assert.equal(writes.length,3)
+      deal.pipelineStageId='appointment'
+      await saveLead(pool,facilityId,registrationId,{firstName:'Revised',phone:'202-555-0133'}, {})
+      assert.deepEqual(writes.at(-1),['/contacts/new',{firstName:'Revised',phone:'+12025550133'}])
+      contacts.new.firstName='Someone else edited'
+      await assert.rejects(saveLead(pool,facilityId,registrationId,{firstName:'Stale'},{}),{statusCode:409})
+      assert.equal((await liveCard()).primaryContact,'Revised new')
+      Object.assign(trial,{appointmentStatus:'confirmed',startTime:'2090-01-20T17:30:00Z',endTime:'2090-01-20T18:15:00Z'})
+      await sync()
+      assert.equal((await liveCard()).appointment.time,'12:30')
+      await assert.rejects(edit({appointment:{id:'wrong',cancel:true}}),{statusCode:409})
+      trial.contactId='unrelated'
+      await assert.rejects(edit({appointment:{id:'trial-1',cancel:true}}),{statusCode:409})
+      trial.contactId='new'
+      await edit({appointment:{id:'trial-1',start:'2090-07-20T12:15'}})
+      assert.deepEqual(writes.at(-1),['/calendars/events/appointments/trial-1',{
+        appointmentStatus:'confirmed',startTime:'2090-07-20T16:15:00.000Z',endTime:'2090-07-20T17:00:00.000Z',
+        toNotify:false,ignoreFreeSlotValidation:false,ignoreDateRange:false,
+      }])
+      assert.equal((await liveCard()).appointment.time,'12:15')
+      await edit({appointment:{id:'trial-1',cancel:true}})
+      assert.equal((await liveCard()).appointment,null)
+      assert.equal(trial.appointmentStatus,'cancelled')
+      await sync()
+      assert.equal(writes.length,6)
       contacts.new.email=localEmail
-      deal.status='abandoned'
+      assert.equal(won.paymentRecorded,false)
+      Object.assign(deal,{status:'abandoned',pipelineStageId:'initial'})
       await sync()
       const conflict=await card()
       assert.equal(conflict.row.email,lost.row.email)

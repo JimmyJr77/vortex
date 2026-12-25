@@ -50,7 +50,13 @@ export function LeadFields({ lead, onSaved, onCancel }: { lead: Lead | null; onS
     event.preventDefault(); setBusy(true); setError(null)
     try {
       const saved = await request<Lead>(`/api/admin/new-admin/leads${lead ? `/${lead.id}` : ''}`, { method: lead ? 'PATCH' : 'POST', body: JSON.stringify({
-        ...draft,
+        ...(lead ? {
+          ...(draft.firstName !== (lead.firstName || '') && {firstName:draft.firstName}),
+          ...(draft.lastName !== (lead.lastName || '') && {lastName:draft.lastName}),
+          ...(draft.email !== (lead.email || '') && {email:draft.email}),
+          ...(draft.phone !== formatPhoneForDisplay(lead.phone) && {phone:draft.phone}),
+          message:draft.message,
+        } : draft),
         ...(!lead && acquisitionSource.trim() ? { acquisitionSource: acquisitionSource.trim() } : {}),
         inquiry: { ...inquiry, interests, classTypes, campers: children, ...(lead?.inquiry?.athleteAge != null ? {athleteAge: originalAge === '' ? null : Number(originalAge)} : {}), ...(lead?.inquiry?.childAges?.length ? {childAges: originalChildAges.split(',').map(age => age.trim()).filter(Boolean).map(Number)} : {}) },
       }) })

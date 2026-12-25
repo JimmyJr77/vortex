@@ -5,7 +5,7 @@ export const salesStages = [
   ['pending', 'Pending Sign-Up'], ['student', 'New Student'],
   ['nurture', 'Cold Lead | Lead Nurturing'], ['lost', 'Lost'],
   ['waitlisted', 'Waitlisted'], ['former', 'Former Families'],
-].map(([id, label]) => ({ id, label, manual: id !== 'student' }))
+].map(([id, label]) => ({ id, label, manual: true }))
 
 const replacedStages = new Map([
   ['showed', 'pending'], ['lost_qualified', 'lost'], ['lost_no_sale', 'lost'],
@@ -43,4 +43,15 @@ export function legacySalesBasisStages(row, stage) {
   if (stage === 'pending' && row.stage === 'Trial attended') return ['showed']
   if (stage === 'lost') return ['lost_qualified', 'lost_no_sale']
   return []
+}
+
+// Either field can close a deal. When the two terminal outcomes conflict,
+// honor the more recent change, with explicit status breaking a tie.
+export function salesOutcome({ stage, status, stageChangedAt, statusChangedAt }) {
+  const lane = statusForStage(stage)
+  if (lane !== 'open' && (!['won','lost'].includes(status)
+    || (Date.parse(stageChangedAt) || 0) > (Date.parse(statusChangedAt) || 0))) status = lane
+  if (status === 'won') stage = 'student'
+  if (status === 'lost') stage = 'lost'
+  return { stage, status }
 }

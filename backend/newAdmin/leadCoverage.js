@@ -10,6 +10,7 @@ export function dateInZone(timezone) {
 // All intervals are half-open. Historical drop dates, pauses, moves and
 // effective cancellations are the first day without coverage.
 export function familyCoverage(enrollments, changes, today, day) {
+  let paid=false
   const intervals=[], confirmations=[], uncertain=[], history=[]
   let paused=false, pending=false, waitlist=false, upcoming=false
   for(const row of enrollments) {
@@ -52,6 +53,7 @@ export function familyCoverage(enrollments, changes, today, day) {
     }
     confirmations.push({at:confirmedAt,on:day(confirmedAt),id:row.id})
     history.push(row)
+    if(row.first_paid_at && status==='confirmed' && !row.historical && (!end || end>today) && !pausedNow)paid=true
     if(future || unknownEnd)continue
     let from=['waitlisted','pending_setup'].includes(transitions[0]?.prior)?null:start
     const add=until=>{
@@ -87,7 +89,7 @@ export function familyCoverage(enrollments, changes, today, day) {
   const converted=confirmations.sort((a,b)=>a.on.localeCompare(b.on) || String(a.at).localeCompare(String(b.at)))[0]
   const firstActiveOn=first([...merged.map(x=>x.start), ...history.filter(x=>x.start<=today).map(x=>x.start)])
   const activeDays=merged.reduce((sum,x)=>sum+distance(x.start,first([x.end,shift(today,1)])),0)
-  return {current,upcoming,paused:!!paused,pending,waitlist,past,uncertain:unknownLast && !current,
+  return {current,upcoming,paid,paused:!!paused,pending,waitlist,past,uncertain:unknownLast && !current,
     convertedOn:converted?.on || null,confirmedAt:converted?.at || null,lastConfirmedAt:confirmations.at(-1)?.at || null,
     firstActiveOn,lastActiveOn,
     activeDays:uncertain.length?null:activeDays,reactivated:merged.length>1,history,intervals:merged}

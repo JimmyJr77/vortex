@@ -1,3 +1,4 @@
+import { sendAppointment, sendStage } from './leadKinWrites.js'
 import { createHash } from 'node:crypto'
 import { isValidCalendarDate } from '../members/dateOnlyAge.js'
 import { getPhoneDigits } from '../phoneNumbers.js'
@@ -5,7 +6,7 @@ import { handler, id, inputError, pagination } from './common.js'
 import { first } from './leadCoverage.js'
 import { buildLeadPipeline, reasons, stages } from './leadPipelineModel.js'
 import { readLeadSources } from './leadPipelineSource.js'
-import { automaticSalesStage, legacySalesBasisStages, normalizeSalesStage, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
+import { automaticSalesStage, legacySalesBasisStages, normalizeSalesStage, salesOutcome, salesStages, salesStatuses, statusForStage } from './leadSalesStages.js'
 import { kinConnection, listKinTextReplies, loadKinContact, loadKinTextThread, markKinTextSeen } from './leadSalesSms.js'
 
 import { leadTwilioConnection, listTwilioTexts, sendTwilioText } from './leadSalesTwilio.js'
@@ -59,7 +60,7 @@ const displayName = item => [item?.first_name, item?.last_name].filter(Boolean).
 const keyPattern = /^(family|member|lead|booking|signup):[1-9][0-9]*$/
 
 async function loadBoard(db, facilityId) {
-  return buildLeadPipeline(await readLeadSources(db, facilityId))
+  return buildLeadPipeline(await readLeadSources(db, facilityId, { sales:true }))
 }
 
 export function projectSalesCard(entry, saved, today) {
@@ -78,11 +79,11 @@ export function projectSalesCard(entry, saved, today) {
   let savedStage = normalizeSalesStage(details.stage)
   if (details.stage === 'hot') savedStage = 'new'
   if (details.stage === 'follow_up') savedStage = autoStage === 'lost' ? 'new' : autoStage
-  const manual = !closed && salesStages.some(stage => stage.id === savedStage && stage.manual) &&
+  const manual = !closed && !sale && salesStages.some(stage => stage.id === savedStage && stage.manual) &&
     (details.basis === basis || legacySalesBasisStages(row, autoStage).some(stage => details.basis === stageBasis(stage)))
-  const boardStage = manual ? savedStage : autoStage
-  const boardStatus = manual ? (boardStage === 'lost' ? 'lost' : details.status || 'open')
-    : sale ? sale.status : statusForStage(boardStage)
+  const { stage:boardStage, status:boardStatus } = salesOutcome(manual
+    ? { stage:savedStage, status:details.status || 'open' }
+    : { stage:autoStage, status:sale ? sale.status : statusForStage(autoStage) })
   // A staff edit survives polling until that particular KIN field changes.
   const field = key => kin && details.kinBasis?.[key] !== digest(kin[key])
     ? kin[key] : details[key] ?? kin?.[key]
@@ -108,8 +109,10 @@ export function projectSalesCard(entry, saved, today) {
     source: field('source') || row.source, tags: field('tags') || [], closeDate: field('closeDate') || '', startDate,
     primaryContact: group.members.find(member => member.id === row.memberId)?.name || displayName(group.leads[0])
       || displayName(group.bookings[0]) || row.name,
+    ...(boardStatus === 'won' && { paymentRecorded:!!coverage.paid }),
     stage: boardStage, autoStage, status: boardStatus, movable: !closed, manual,
-    lostReason: boardStatus === 'lost' ? (manual && details.lostReason) || row.lostReason || '' : '',
+    lostReason: boardStatus === 'lost' ? ((manual || (sale && details.kinLoss === digest([sale.id,sale.statusChangedAt])))
+      && details.lostReason) || row.lostReason || '' : '',
     notes: group.actions.filter(action => action.action === 'note').length,
     followUp, followUpFlag, emailReply,
     kinOrigin: group.leads.some(lead => lead.kin_imported) ? 'imported'
@@ -236,7 +239,7 @@ async function listBoard(db, access, query) {
   await enrichCards(db, facilityId, snapshot, list ? table : columns.flatMap(column => column.cards))
   return {
     columns, total: filtered.length, table, page: paging.page, totalPages: Math.ceil(filtered.length / pageSize),
-    today: snapshot.data.today, owners: snapshot.data.owners, settings, stages, reasons,
+    today: snapshot.data.today, timezone:snapshot.data.timezone, owners: snapshot.data.owners, settings, stages, reasons,
     sources: [...new Set(all.map(card => card.source))].sort(),
     tags: [...new Set(all.flatMap(card => card.tags))].sort(),
     smsConnected: Boolean(kinConnection(facilityId) || leadTwilioConnection(facilityId)),
@@ -248,7 +251,7 @@ function shortText(value, label, limit) {
   return value.trim()
 }
 
-async function updateCard(pool, access, key, body) {
+export async function updateCard(pool, access, key, body) {
   const db = await pool.connect()
   const facilityId = access.facilityId
   try {
@@ -261,11 +264,20 @@ async function updateCard(pool, access, key, body) {
     if (!card) throw inputError('This record is outside the sales pipeline.', 409)
     if (body.version !== card.version) throw inputError('This card changed. Refresh the board before saving.', 409)
 
+    if (Object.hasOwn(body,'appointment')) {
+      await sendAppointment(db, facilityId, entry, snapshot.data.timezone, body.appointment)
+      await db.query('COMMIT')
+      return { updated:true }
+    }
     const details = { ...saved?.details }
     if (details.stage === 'follow_up' && !Object.hasOwn(details, 'followUp')) details.followUp = true
     if (Object.hasOwn(body, 'followUp')) {
       if (typeof body.followUp !== 'boolean' || !card.movable) throw inputError('Choose a valid follow-up flag.')
       details.followUp = body.followUp
+    }
+    if (Object.hasOwn(body, 'status') && !Object.hasOwn(body, 'stage')) {
+      const reopening = ['student','lost'].includes(card.stage) && ['open','abandoned'].includes(body.status)
+      body = { ...body, stage:reopening ? 'new' : card.stage }
     }
     if (Object.hasOwn(body, 'stage')) {
       if (!card.movable) throw inputError('This stage is set by the family’s enrollment.', 409)
@@ -273,11 +285,9 @@ async function updateCard(pool, access, key, body) {
         for (const field of ['stage', 'status', 'basis', 'lostReason']) delete details[field]
       } else {
         if (!salesStages.some(stage => stage.id === body.stage && stage.manual)) throw inputError('Choose a board stage.')
-        if (!salesStatuses.includes(body.status)) throw inputError('Choose an opportunity status.')
-        if (body.status === 'lost' && body.stage !== 'lost') throw inputError('Choose the Lost stage.')
-        if (body.stage === 'lost' && body.status !== 'lost') throw inputError('Use Lost status for this stage.')
-        details.stage = body.stage
-        details.status = body.status
+        const status = Object.hasOwn(body,'status') ? body.status : statusForStage(body.stage)
+        if (!salesStatuses.includes(status)) throw inputError('Choose an opportunity status.')
+        Object.assign(details, salesOutcome({stage:body.stage, status}))
         details.basis = card.basis
         details.lostReason = details.status === 'lost' ? shortText(body.lostReason || '', 'the lost reason', 200) : ''
       }
@@ -301,12 +311,18 @@ async function updateCard(pool, access, key, body) {
         if (Object.hasOwn(body, field)) details.kinBasis[field] = digest(entry.kin[field])
       }
     }
+    let current = entry
+    if (body.stage && await sendStage(db, facilityId, entry, {stage:details.stage,status:details.status})) {
+      current = resolveCard(await loadBoard(db, facilityId), key)
+      if (details.status === 'lost' && current.kin) details.kinLoss = digest([current.kin.id,current.kin.statusChangedAt])
+      else delete details.kinLoss
+    }
     const { rows: [record] } = await db.query(`INSERT INTO lead_sales_card(facility_id,subject_key,details,updated_by)
       VALUES ($1,$2,$3,$4) ON CONFLICT(facility_id,subject_key) DO UPDATE
       SET details=EXCLUDED.details, updated_at=clock_timestamp(), updated_by=EXCLUDED.updated_by
       RETURNING details,updated_at`, [facilityId, key, JSON.stringify(details), actor(access)])
     await db.query('COMMIT')
-    return projectSalesCard(entry, record, snapshot.data.today)
+    return projectSalesCard(current, record, snapshot.data.today)
   } catch (error) {
     await db.query('ROLLBACK')
     throw error
@@ -422,8 +438,12 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
     [access.facilityId, actor(access), JSON.stringify(settings)])
     return settings
   }))
-  app.patch(base + '/cards/:key', allow('members.edit'), handler(req =>
-    updateCard(pool, req.canonicalAccess, req.params.key, req.body || {})))
+  app.patch(base + '/cards/:key', allow('members.edit'), handler(req => {
+    if (Object.hasOwn(req.body || {},'appointment')) throw inputError('Use the appointment editor.')
+    return updateCard(pool, req.canonicalAccess, req.params.key, req.body || {})
+  }))
+  app.patch(base + '/cards/:key/appointment', allow('members.edit'), allow('scheduling.manage'), handler(req =>
+    updateCard(pool, req.canonicalAccess, req.params.key, { version:req.body?.version, appointment:req.body?.appointment })))
   app.get(base + '/text-replies', allow(['members.edit', 'marketing.manage']), handler(req =>
     listTextReplies(pool, req.canonicalAccess.facilityId)))
   app.get(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
