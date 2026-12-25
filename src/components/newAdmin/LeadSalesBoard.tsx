@@ -5,7 +5,7 @@ import { button, Dialog, Empty, ErrorNotice, input, Loading, primary } from './s
 import { archivedFamily, contactTarget, pipelineDate, type PipelineProps } from './leadPipelineTypes'
 import { PipelineDialog } from './LeadPipelineDetail'
 import type { LeadAction } from './LeadPipelineActions'
-import { appointmentLabel, LeadCard, LeadCardDialog, KinOrigin, PaymentFlag, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
+import { appointmentLabel, LeadCard, LeadCardDialog, KinMatch, KinOrigin, PaymentFlag, SalesIndicators, type CardAction, type OpenCard } from './LeadSalesCard'
 import LeadSalesSettings from './LeadSalesSettings'
 import LeadSalesTexts from './LeadSalesTexts'
 import { cardPath, jsonBody, salesPath, salesSorts, salesStatuses, type ReplyState, type SalesBoard, type SalesCard, type SalesColumn, type SalesPreferences } from './leadSalesTypes'
@@ -162,6 +162,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
             <td><div className="sales-card-heading"><button className="sales-card-title" onClick={() => open(card, 'details')}>{card.title}</button>
               <SalesIndicators card={card} textReply={textReplies.data?.[card.row.key]} />
               <KinOrigin origin={card.kinOrigin} /></div>
+              <KinMatch match={card.kinMatch} />
               {card.startDate && <div>Start date · {pipelineDate(card.startDate)}</div>}
             </td>
             <td>{sorted.find(column => column.id === card.stage)?.label}</td><td>{salesStatuses[card.status]} <PaymentFlag card={card} /></td>

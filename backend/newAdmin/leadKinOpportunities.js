@@ -107,6 +107,7 @@ export async function salesOpportunities(connection, pipelineId, request, env) {
       const closeDate = clean(item.forecastExpectedCloseDate, 10)
       opportunities.set(item.contactId, {
         id: item.id, pipelineId, pipelineStageId:item.pipelineStageId, status: item.status, stage: stageIds.get(item.pipelineStageId) || 'needs_update',
+        firstKinAt: instant(item.createdAt) || instant(item.dateAdded),
         title: clean(item.name, 200), source: clean(item.source, 160),
         closeDate: isValidCalendarDate(closeDate) ? closeDate : '',
         stageChangedAt: instant(item.lastStageChangeAt),
@@ -196,6 +197,8 @@ export function salesSnapshot(opportunity, contact, previous) {
   const latest = current?.updatedAt && opportunity.updatedAt && current.updatedAt > opportunity.updatedAt ? current : opportunity
   return {
     ...latest,
+    firstKinAt: [previous?.firstKinAt, instant(contact.dateAdded), instant(contact.createdAt),
+      opportunity.firstKinAt].filter(Boolean).sort()[0] || null,
     appointments: opportunity.appointments ?? current?.appointments ?? [],
     businessName: clean(contact.companyName || contact.businessName, 200),
     tags: Array.isArray(contact.tags) ? [...new Set(contact.tags.map(tag => clean(tag, 60)).filter(Boolean))].slice(0, 20) : [],

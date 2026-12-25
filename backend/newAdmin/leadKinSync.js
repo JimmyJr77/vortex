@@ -1,3 +1,4 @@
+import { identifyOrigin, kinFirstSql } from './leadKinOrigin.js'
 import { salesOutcome } from './leadSalesStages.js'
 import { writeOutcome } from './leadKinWrites.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -41,12 +42,13 @@ function profileOf(contact, previous = {}) {
 async function refreshContact(client, facilityId, connection, link, profile, sales, request) {
   const { locationId } = connection
   const target = salesOutcome(sales)
-  const repair = target.status !== sales.status || target.stage !== sales.stage
+  const writable = sales.leadOrigin === 'kin'
+  const repair = writable && (target.status !== sales.status || target.stage !== sales.stage)
   const previous = link.contact_snapshot || {}
   if (!repair && isDeepStrictEqual(profile, previous) && isDeepStrictEqual(sales, link.sales_snapshot)) return 'unchanged'
   return transactionOnClient(client, async db => {
     const params = [facilityId, locationId, link.contact_id, link.registration_id]
-    if (profile.email && profile.email !== previous.email) await lockRecipient(db, facilityId, profile.email)
+    if (writable && profile.email && profile.email !== previous.email) await lockRecipient(db, facilityId, profile.email)
     const { rows: [lead] } = await db.query(`SELECT r.first_name AS "firstName",r.last_name AS "lastName",
         r.email,r.phone,r.member_id,r.trial_contact_member_id,r.converted_member_id,k.sales_snapshot,k.contact_snapshot
       FROM registrations r JOIN lead_kin_contact k ON k.facility_id=r.facility_id AND k.registration_id=r.id
@@ -72,7 +74,7 @@ async function refreshContact(client, facilityId, connection, link, profile, sal
       if (value !== previous[key] && value !== lead[key] && (value || Object.hasOwn(previous, key))) patch[key] = value
     }
     let conflict = false
-    if (Object.keys(patch).length && !lead.member_id && !lead.trial_contact_member_id && !lead.converted_member_id) {
+    if (writable && Object.keys(patch).length && !lead.member_id && !lead.trial_contact_member_id && !lead.converted_member_id) {
       if (patch.email || patch.phone) {
         const { rowCount } = await db.query(`SELECT 1 FROM (
           SELECT email,phone FROM registrations WHERE facility_id=$1 AND id<>$4
@@ -100,22 +102,23 @@ async function linkContact(client, facilityId, connection, contact, profile, sal
   return transactionOnClient(client, async db => {
     if (usableEmail) await lockRecipient(db, facilityId, usableEmail)
     const { rows } = await db.query(`WITH contacts AS (
-      SELECT 'lead' AS kind, id, email, phone, archived OR merged_into_registration_id IS NOT NULL AS inactive
+      SELECT 'lead' AS kind, id, email, phone, created_at AT TIME ZONE 'UTC' AS created_at, archived OR merged_into_registration_id IS NOT NULL AS inactive
         FROM registrations WHERE facility_id=$1
       UNION ALL
-      SELECT 'member', id, email, phone, true FROM member WHERE facility_id=$1
+      SELECT 'member', id, email, phone, NULL::timestamptz, true FROM member WHERE facility_id=$1
         AND signup_source IS DISTINCT FROM 'identity_merged'
-    ) SELECT kind,id,email,phone,inactive FROM contacts WHERE
+    ) SELECT kind,id,email,phone,inactive,created_at FROM contacts WHERE
       lower(btrim(email))=$2 OR ${matchesPhone('phone')} LIMIT 2`, [facilityId, usableEmail, getPhoneDigits(phone)])
     if (rows.length > 1) return 'skipped'
     const match = rows[0]
     if (match) {
-      if (match.inactive || (usableEmail && match.email && addressKey(match.email) !== usableEmail)
-        || (phone && match.phone && getPhoneDigits(match.phone) !== getPhoneDigits(phone))) return 'skipped'
+      if (match.inactive) return 'skipped'
+      sales = identifyOrigin(sales, profile, match)
       const result = await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported,contact_snapshot,sales_snapshot)
         VALUES($1,$2,$3,$4,false,$5,$6) ON CONFLICT DO NOTHING`, [facilityId, connection.locationId, contact.id, match.id, profile, sales])
       return result.rowCount ? 'linked' : 'skipped'
     }
+    sales = identifyOrigin(sales, profile, {imported:true})
     const lead = await createLead(db, facilityId, { ...profile, acquisitionSource: 'KIN' })
     await db.query(`INSERT INTO lead_kin_contact(facility_id,location_id,contact_id,registration_id,imported,contact_snapshot,sales_snapshot)
       VALUES($1,$2,$3,$4,true,$5,$6)`, [facilityId, connection.locationId, contact.id, lead.id, profile, sales])
@@ -145,7 +148,7 @@ async function mirrorEmail(db, facilityId, connection, team, noteUserId, request
     JOIN registrations r ON r.id=k.registration_id AND r.facility_id=k.facility_id
     JOIN lead_mail_thread t ON t.registration_id=r.id AND t.facility_id=r.facility_id
     JOIN lead_mail_message m ON m.thread_id=t.id AND m.facility_id=t.facility_id
-    WHERE k.facility_id=$1 AND k.location_id=$2 AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL
+    WHERE k.facility_id=$1 AND k.location_id=$2 AND ${kinFirstSql} AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL
       AND t.review_status='linked' AND t.contact_email=lower(btrim(r.email)) AND t.contact_email<>$3
       AND m.occurred_at>=k.linked_at AND m.provider_message_id IS NOT NULL
       AND ((m.direction='incoming' AND m.status='received' AND m.from_email=t.contact_email AND m.to_email=$3)
@@ -201,7 +204,7 @@ async function mirrorTwilio(db, facilityId, connection, userId, request) {
     JOIN lead_kin_contact k ON k.facility_id=t.facility_id AND k.location_id=t.kin_location_id
       AND k.contact_id=t.kin_contact_id AND k.registration_id=t.kin_registration_id
     JOIN registrations r ON r.id=k.registration_id AND r.facility_id=k.facility_id
-    WHERE t.facility_id=$1 AND k.location_id=$2 AND t.provider_sid IS NOT NULL AND t.status=ANY($3::text[])
+    WHERE t.facility_id=$1 AND k.location_id=$2 AND ${kinFirstSql} AND t.provider_sid IS NOT NULL AND t.status=ANY($3::text[])
       AND t.created_at>=k.linked_at AND t.note_attempted_at IS NULL
       AND r.archived IS NOT TRUE AND r.merged_into_registration_id IS NULL
     ORDER BY t.created_at LIMIT 50`, [facilityId, connection.locationId, acceptedTwilioStatuses])
@@ -246,8 +249,10 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
     locked = (await db.query('SELECT pg_try_advisory_lock(846903,$1) AS ok', [facilityId])).rows[0].ok
     if (!locked) return null
     const results = { imported: 0, linked: 0, updated: 0, skipped: 0, notes: 0 }
-    const { rows } = await db.query(`SELECT contact_id,registration_id,contact_snapshot,sales_snapshot
-      FROM lead_kin_contact WHERE facility_id=$1 AND location_id=$2`, [facilityId, connection.locationId])
+    const { rows } = await db.query(`SELECT k.contact_id,k.registration_id,k.contact_snapshot,k.sales_snapshot,
+        k.imported,r.email,r.phone,r.created_at AT TIME ZONE 'UTC' AS created_at
+      FROM lead_kin_contact k JOIN registrations r ON r.id=k.registration_id AND r.facility_id=k.facility_id
+      WHERE k.facility_id=$1 AND k.location_id=$2`, [facilityId, connection.locationId])
     const links = new Map(rows.map(link => [link.contact_id, link]))
     const opportunities = await salesOpportunities(connection, pipelineId, request, env)
     // Keep importing only open leads. Include closed outcomes for every
@@ -259,7 +264,8 @@ export async function syncKinLeads(pool, facilityId, { env = process.env, reques
       const link = links.get(contactId)
       const profile = profileOf(contact, link?.contact_snapshot || {})
       const sales = salesSnapshot(opportunities.get(contactId), contact, link?.sales_snapshot)
-      const action = link ? await refreshContact(db, facilityId, connection, link, profile, sales, request)
+      const action = link ? await refreshContact(db, facilityId, connection, link, profile,
+        identifyOrigin(sales, profile, link, link.sales_snapshot), request)
         : await linkContact(db, facilityId, connection, contact, profile, sales)
       if (action !== 'unchanged') results[action]++
     }

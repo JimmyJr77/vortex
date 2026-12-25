@@ -44,6 +44,7 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
       const seed = async email => (await query(`INSERT INTO registrations(facility_id,first_name,last_name,email,archived)
         VALUES($1,'Vortex','Fixture',$2,false) RETURNING id`, [facilityId, email])).rows[0].id
       const existing = await seed(contacts.existing.email)
+      contacts.existing.dateAdded = '2090-01-01T00:00:00Z'
       const localEmail = 'vortex-only-' + unique + '@example.test'
       const vortexOnly = await seed(localEmail)
       await seed(contacts.ambiguous.email)
@@ -226,6 +227,32 @@ test('KIN pulls only selected open leads and posts mail only to the exact existi
         }
         return Response.json(await request({locationId},path,body,{method:options.method,version:options.headers.Version}))
       })
+      // Vortex-only edits stay local even with a fully configured provider.
+      const calls = globalThis.fetch.mock.calls.length
+      await saveLead(pool,facilityId,vortexOnly,{firstName:'Private',phone:'202-555-0190'}, {})
+      const local = buildLeadPipeline(await readLeadSources(db,facilityId,{sales:true}))
+      const localKey = 'lead:'+vortexOnly
+      const localCard = projectSalesCard(local.byKey.get(localKey),null,local.data.today)
+      assert.equal(localCard.kinOrigin,null)
+      const privateLost = await updateCard(pool,access,localKey,{version:localCard.version,status:'lost'})
+      assert.equal(privateLost.stage,'lost')
+      const privateWon = await updateCard(pool,access,localKey,{version:privateLost.version,stage:'student'})
+      assert.equal(privateWon.status,'won')
+      await assert.rejects(updateCard(pool,access,localKey,{version:privateWon.version,appointment:{id:'trial-1',cancel:true}}),{statusCode:409})
+      assert.equal(globalThis.fetch.mock.calls.length,calls)
+      assert.equal((await query('SELECT 1 FROM lead_kin_contact WHERE registration_id=$1',[vortexOnly])).rowCount,0)
+
+      // The Vortex-first match stays visible, but is not an outbound link.
+      const existingKey = 'lead:'+existing
+      const match = projectSalesCard(local.byKey.get(existingKey),null,local.data.today)
+      assert.equal(match.kinOrigin,null)
+      assert.equal(match.kinMatch.vortexFirst,true)
+      assert.equal(match.kinMatch.matchedBy,'email')
+      await saveLead(pool,facilityId,existing,{lastName:'Local'}, {})
+      const latest = buildLeadPipeline(await readLeadSources(db,facilityId,{sales:true}))
+      const latestCard = projectSalesCard(latest.byKey.get(existingKey),null,latest.data.today)
+      assert.equal((await updateCard(pool,access,existingKey,{version:latestCard.version,status:'won'})).stage,'student')
+      assert.equal(globalThis.fetch.mock.calls.length,calls)
       const liveCard = async () => {
         const data=await readLeadSources(db,facilityId,{sales:true})
         const saved=(await query('SELECT * FROM lead_sales_card WHERE facility_id=$1 AND subject_key=$2',[facilityId,key])).rows[0]

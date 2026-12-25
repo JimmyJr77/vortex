@@ -1,3 +1,4 @@
+import { kinFirstSql } from './leadKinOrigin.js'
 import { memberHasActiveMembershipSql } from './memberActivity.js'
 import { id, inputError } from './common.js'
 import { currentHouseholdLinkSql } from './householdStatus.js'
@@ -65,11 +66,13 @@ export async function readLeadSources(db, facilityId, { now = new Date(), financ
       ${schema.kin ? 'coalesce(kin.imported,false)' : 'false'} AS kin_imported,
       ${schema.kin ? 'coalesce(kin.linked,false)' : 'false'} AS kin_linked,
       ${withSales ? 'kin.sale' : 'NULL::jsonb'} AS kin_sale,
+      ${withSales ? 'kin.incoming' : 'NULL::jsonb'} AS kin_match,
       r.submitted_by_name FROM registrations r LEFT JOIN business_acquisition a ON a.record_kind='inquiry' AND a.record_id=r.id
       ${schema.kin ? `LEFT JOIN LATERAL (SELECT bool_or(k.imported) AS imported,count(*)>0 AS linked
-        ${withSales ? `,(jsonb_agg(to_jsonb(k)->'sales_snapshot') FILTER (WHERE k.location_id=$3
-          AND to_jsonb(k)->'sales_snapshot'->>'pipelineId'=$4))->0 AS sale` : ''}
-        FROM lead_kin_contact k WHERE k.facility_id=r.facility_id AND k.registration_id=r.id) kin ON true` : ''}
+        ${withSales ? `,(jsonb_agg(k.sales_snapshot) FILTER (WHERE ${kinFirstSql}))->0 AS sale,
+          (jsonb_agg(k.sales_snapshot) FILTER (WHERE ${kinFirstSql} IS NOT TRUE))->0 AS incoming` : ''}
+        FROM lead_kin_contact k WHERE k.facility_id=r.facility_id AND k.registration_id=r.id
+          ${withSales ? "AND k.location_id=$3 AND k.sales_snapshot->>'pipelineId'=$4" : ''}) kin ON true` : ''}
       WHERE r.facility_id=$1 ORDER BY r.id`,
     invites: `SELECT id,registration_id,created_at,used_at,expires_at,pending_payload->>'purpose' AS purpose,
       delivery_status FROM account_invite WHERE facility_id=$1 AND invite_type='lead_registration' AND registration_id IS NOT NULL`,
