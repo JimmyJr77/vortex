@@ -4,7 +4,7 @@ import { button, cell, Dialog, ErrorNotice, input, Loading, primary } from './sh
 
 type Time = { day: number; start: string; end: string; title: string }
 type Slot = Time & {
-  form: number | string; code: string; capacity: number; remaining: number; reserved: number; fit: boolean
+  form: number | string; code: string; section?: number; sectionLimit?: number; capacity: number; remaining: number; reserved: number; fit: boolean
 }
 type Placement = Time & {
   member: number; family: number | null; name: string; age: number | null; status: string
@@ -28,6 +28,7 @@ const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const times = (row: Pick<Time, 'start' | 'end'>) => row.start && row.end ? `${clock(row.start)} – ${clock(row.end)}` : 'Time unavailable'
 const when = (row: Time) => days[row.day] + ' ' + times(row)
 const title = (slot: Slot) => (slot.fit ? 'Fit & Flip · ' : '') + slot.title
+const sectionLabel = (slot: Slot) => slot.section ? ' · Section ' + slot.section + ' of ' + slot.sectionLimit : ''
 const spaces = (slot: Slot) => slot.remaining ? `${slot.remaining} of ${slot.capacity} spots left` : 'Full · 0 of ' + slot.capacity + ' left'
 const source = (row: Placement) => row.title + (row.form === 9 ? ' (Beginner)' : row.form === 22 ? ' (Intermediate)' : '')
 
@@ -101,7 +102,7 @@ function Picker({ row, review, busy, close, save }: {
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
         {slots.map(s => <label key={s.code} className={`flex items-center gap-3 rounded-xl border p-3 text-sm ${!available(s) ? 'bg-slate-50 text-slate-500' : s.code === code ? 'cursor-pointer border-vortex-red bg-red-50' : 'cursor-pointer hover:border-slate-500'}`}>
           <input type="radio" name="january-time" value={s.code} disabled={!available(s)} checked={code === s.code} onChange={() => setCode(s.code)} />
-          <span><strong className="block">{when(s)}</strong>
+          <span><strong className="block">{when(s)}{sectionLabel(s)}</strong>
             <span className={available(s) ? 'font-semibold text-emerald-800' : ''}>{spaces(s)}</span>
             {s.code === row.manual ? ' · Saved' : !available(s) && s.remaining > 0 && row.blocked[s.code] ? ' · ' + row.blocked[s.code] : null}
           </span>
@@ -109,7 +110,7 @@ function Picker({ row, review, busy, close, save }: {
       </div>
     </fieldset>
     {!options.length && <p role="status">No eligible times are available. Check the athlete’s birthdate and other enrollments.</p>}
-    {chosen && <p className="mb-2 font-semibold">{row.name} → {title(chosen)} · {when(chosen)}</p>}
+    {chosen && <p className="mb-2 font-semibold">{row.name} → {title(chosen)} · {when(chosen)}{sectionLabel(chosen)}</p>}
     <p className="text-sm text-slate-600">{review.applied ? 'This moves the weekly enrollment immediately.' : 'This saves a January 1 placement. December stays unchanged.'} No family notification will be sent.</p>
     <div className="mt-4 flex flex-wrap justify-end gap-2">
       <button className={button} onClick={close} disabled={busy}>Cancel</button>
@@ -146,7 +147,7 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
     try {
       await request(path + '/' + id + '/move', { method: 'POST', headers: { 'Content-Type':'application/json' },
         body: JSON.stringify({ member, groupId, slotId, previous:manual, code:slot.code, applied:data.applied, overrideAge:overrideAge || undefined }) })
-      setNotice(editing.name + (data.applied ? ' moved to ' : ' saved for January · ') + title(slot) + ' · ' + when(slot) + (overrideAge ? ' · Age override' : ''))
+      setNotice(editing.name + (data.applied ? ' moved to ' : ' saved for January · ') + title(slot) + ' · ' + when(slot) + sectionLabel(slot) + (overrideAge ? ' · Age override' : ''))
     } catch (e) {
       setFailure(e instanceof Error ? e.message : 'Unable to move this enrollment.')
     } finally {
@@ -168,9 +169,9 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
     {notice && <p role="status" className="rounded-lg bg-emerald-50 p-3 font-semibold text-emerald-900">{notice}</p>}
     <ErrorNotice message={failure} />
     <details><summary className="cursor-pointer font-semibold">January weekly schedule · {data.schedule.length} times</summary>
-      <p className="my-2 text-sm">Open seats account for assigned athletes, registration holds and the busiest booked trial or drop-in date.</p>
+      <p className="my-2 text-sm">Open seats account for assigned athletes, registration holds and the busiest booked trial or drop-in date. At 3 PM on weekdays and 9:30 AM on Saturdays, confirmed bookings open the next section when four seats fill. Each day has up to three Dirt Devils sections and two Little Twisters sections.</p>
       <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr>{['Class', 'Day', 'Time', 'Availability'].map(label => <th key={label} className={cell}>{label}</th>)}</tr></thead>
-        <tbody>{data.schedule.map(s => <tr key={s.code} className="border-t"><td className={cell}>{title(s)}</td><td className={cell}>{days[s.day]}</td><td className={cell}>{times(s)}</td><td className={cell}>{spaces(s)}</td></tr>)}</tbody>
+        <tbody>{data.schedule.map(s => <tr key={s.code} className="border-t"><td className={cell}>{title(s)}</td><td className={cell}>{days[s.day]}</td><td className={cell}>{times(s)}{sectionLabel(s)}</td><td className={cell}>{spaces(s)}</td></tr>)}</tbody>
       </table></div>
     </details>
     {!!data.placed?.length && <details><summary className="cursor-pointer font-semibold">Saved January placements · {data.placed.length}</summary>

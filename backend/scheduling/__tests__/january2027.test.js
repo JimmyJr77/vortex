@@ -1,4 +1,4 @@
-import { applyChoices, availability, blockedReason } from '../januaryAvailability.js'
+import { selectJanuarySections, applyChoices, availability, blockedReason } from '../januaryAvailability.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { key, matchJanuary, placements, schedule } from '../january2027.js'
@@ -189,4 +189,38 @@ test('January override follows one saved spot and never bypasses seat or conflic
   assert.equal(review.waiting[0].blocked[fri.code],'Ages 7–9')
   assert.equal(tue.remaining,11)
   assert.equal(blockedReason({age:null},fri,[],true),'Check birthdate')
+})
+
+test('parallel January sections have independent seats and placement choices at the same time', () => {
+  const base = schedule.find(s=>s.form===11 && s.day===6)
+  const slots = [1,2,3].map(section=>({...base,section,group:500+section}))
+  const weekly = [0,0,0,0,1].map((i,id)=>({member:id,status:'confirmed',target:slots[i]}))
+  const visits = [{date:'2027-01-02',target:slots[1]}]
+  const seats = availability(slots,weekly,visits,new Map([['503:2027-01-09',1]]))
+  assert.equal(new Set(seats.map(s=>s.code)).size,3)
+  assert.deepEqual(seats.map(s=>s.remaining),[0,2,3])
+  for (const s of seats) assert.equal(blockedReason({member:4,age:3},s,weekly),s.remaining?'Time conflict':'Full')
+})
+
+test('family signup routes each time to one available section, preserving the waitlist and other days', async()=>{
+  const options = [1,2,3,4].map(slotGroupId=>({slotGroupId,scheduleMode:'day',offeringId:10,
+    scheduleLabel:slotGroupId===4?'Monday':'Saturday'}))
+  const weekly = Array.from({length:4},()=>({gid:1,status:'confirmed'}))
+  const visits = []
+  const db = {async query(sql) {
+    if (sql.includes('AS installed')) return {rows:[{installed:true}]}
+    if (sql.includes('FROM public.bowie_january_sections')) return {rows:[1,2,3].map(group=>({group,root:1,section:group,capacity:4}))}
+    if (sql.includes('FROM scheduling_signup')) return {rows:weekly}
+    if (sql.includes('FROM drop_in_registration')) return {rows:visits}
+    if (sql.includes('scheduling_class_swap')) return {rows:[{exists:false}]}
+    assert.fail(sql)
+  }}
+  const visible = async()=> (await selectJanuarySections(db,11,options)).map(o=>o.slotGroupId)
+  assert.deepEqual(await visible(),[2,4])
+  weekly.push(...Array.from({length:3},()=>({gid:2,status:'confirmed'})))
+  visits.push({gid:2,date:'2027-01-02'})
+  assert.deepEqual(await visible(),[3,4])
+  weekly.push(...Array.from({length:4},()=>({gid:3,status:'confirmed'})))
+  assert.deepEqual(await visible(),[1,4])
+  assert.equal(await selectJanuarySections(db,9,options),options)
 })

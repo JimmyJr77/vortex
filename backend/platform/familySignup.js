@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import { loadCanonicalAccessContext, resolveCanonicalTokenUserId } from './accessContext.js'
 import { resolveJwtSecret } from '../auth/jwtSecret.js'
+import { selectJanuarySections } from '../scheduling/januaryAvailability.js'
 import { bookMemberFreeTrial, validateTrialSelection } from '../scheduling/freeTrials.js'
 import { recordFreeTrialLead } from '../newAdmin/trialLeads.js'
 import { loadDropInDateAvailability } from '../scheduling/dropInOccurrences.js'
@@ -805,7 +806,7 @@ async function loadClassEnrollmentCatalog(pool, classEventId, currentOnly = fals
   return {
     formId,
     offerings,
-    scheduleOptions: sortScheduleCatalogOptions(scheduleOptions),
+    scheduleOptions: sortScheduleCatalogOptions(await selectJanuarySections(pool,formId,scheduleOptions)),
     priceLabel,
     costUnit,
     classActiveDates,

@@ -257,7 +257,9 @@ test('January placement review groups original times under each athlete', async 
     if (path === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: ['classes.view','members.view'], roles: ['ADMIN'], user: { id: 1 } }
     if (path === '/api/admin/new-admin/classes') data = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 1 }
     if (path === '/api/admin/new-admin/january-schedule') data = {
-      applied: true, schedule: [], total: 2,
+      applied: true, total: 2,
+      schedule: [1,2].map(section=>({form:11,title:'Dirt Devils',day:6,start:'09:30',end:'10:30',
+        section,sectionLimit:3,code:'section-'+section,capacity:4,remaining:section===1?0:4})),
       oneTime: [
         {id: 101, name: 'Trial Visitor', trial: true, date: '2027-01-01', start:'17:30', end:'18:30', title: 'Dirt Devils', exception:true},
         {id: 102, name: 'Swap Visitor', swapped: true, date: '2027-01-02', start:'09:30', end:'10:30', title:'Little Twisters'},
@@ -272,6 +274,9 @@ test('January placement review groups original times under each athlete', async 
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Classes & schedules', exact: true }).click()
   await page.getByRole('button', { name: 'January Orphan schedule' }).click()
   await expect(page.getByText('ACTIVE · JANUARY SCHEDULE', {exact:false})).toBeVisible()
+  await page.getByText('January weekly schedule · 2 times').click()
+  await expect(page.getByRole('row').filter({hasText:'Section 1 of 3'})).toContainText('Full · 0 of 4 left')
+  await expect(page.getByRole('row').filter({hasText:'Section 2 of 3'})).toContainText('4 of 4 spots left')
   const visits = page.getByRole('region', {name: 'One-time enrollments'})
   await expect(visits.getByRole('listitem')).toHaveCount(2)
   await expect(visits).toContainText('Fri, Jan 1, 2027 · 5:30 pm – 6:30 pm ET')
