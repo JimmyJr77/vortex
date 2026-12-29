@@ -30,7 +30,7 @@ import {
   YOUTH_ATHLETIC_GUIDE_PATH,
 } from './seo-config.mjs'
 
-const januarySchedule = Date.now() >= Date.parse('2027-01-01T05:00:00Z')
+const januarySchedule = Date.now() >= Date.parse('2026-12-29T05:00:00Z')
 const weekdayHours = januarySchedule ? 'Mon-Fri: 3:00-8:30 PM' : 'Mon-Fri: 4:00-8:30 PM'
 const fitFlipAgeGroups = januarySchedule
   ? 'Twisters for ages 7–9, Tornadoes for ages 10–12, and Cyclones for ages 13–15'

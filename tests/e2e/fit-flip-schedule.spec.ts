@@ -380,7 +380,7 @@ for (const [path, searchLabel] of [['/enroll', 'Search classes'], ['/drop-in', '
 }
 
 test('January offers three Fit & Flip age groups and accepts a seven-year-old in the trial finder', async ({ page }) => {
-  await page.clock.setFixedTime(new Date('2027-01-01T05:01:00Z'))
+  await page.clock.setFixedTime(new Date('2026-12-29T05:01:00Z'))
   await page.route('**/api/**', route => route.fulfill({ json: { success: true, data: { classes: [], sessions: [], programs: [] } } }))
   await page.goto('/fit-and-flip')
   await page.getByRole('button', { name: 'Necessary only', exact: true }).click()

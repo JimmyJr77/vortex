@@ -257,7 +257,11 @@ test('January placement review groups original times under each athlete', async 
     if (path === '/api/admin/access/me') data = { isMasterAdmin: false, permissions: ['classes.view','members.view'], roles: ['ADMIN'], user: { id: 1 } }
     if (path === '/api/admin/new-admin/classes') data = { rows: [], total: 0, page: 1, pageSize: 25, totalPages: 1 }
     if (path === '/api/admin/new-admin/january-schedule') data = {
-      applied: false, schedule: [], total: 2,
+      applied: true, schedule: [], total: 2,
+      oneTime: [
+        {id: 101, name: 'Trial Visitor', trial: true, date: '2027-01-01', start:'17:30', end:'18:30', title: 'Dirt Devils', exception:true},
+        {id: 102, name: 'Swap Visitor', swapped: true, date: '2027-01-02', start:'09:30', end:'10:30', title:'Little Twisters'},
+      ],
       waiting: [1,3].map(day => ({ name: 'Test Athlete', member: 5, family: 6, day, id: day,
         age: 9, start: '16:00', end: '17:30', form: 22, title: 'Cyclones', program: 'Development Gymnastics',
         status: 'confirmed', since: '2026-09-01', groupId: 33, slotId: 34, reason: 'No exact match' })),
@@ -267,6 +271,13 @@ test('January placement review groups original times under each athlete', async 
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Admin sections' }).getByRole('button', { name: 'Classes & schedules', exact: true }).click()
   await page.getByRole('button', { name: 'January Orphan schedule' }).click()
+  await expect(page.getByText('ACTIVE · JANUARY SCHEDULE', {exact:false})).toBeVisible()
+  const visits = page.getByRole('region', {name: 'One-time enrollments'})
+  await expect(visits.getByRole('listitem')).toHaveCount(2)
+  await expect(visits).toContainText('Fri, Jan 1, 2027 · 5:30 pm – 6:30 pm ET')
+  await expect(visits.getByText('Outside weekly schedule', {exact:true})).toHaveCount(1)
+  await expect(visits).toContainText('Class swap')
+  await expect(visits.getByRole('button', {name:'Choose January class'})).toHaveCount(0)
   const entry = page.getByRole('article').filter({ hasText: 'Test Athlete' })
   await expect(entry).toHaveCount(1)
   await expect(entry).toContainText('2 weekly spots')

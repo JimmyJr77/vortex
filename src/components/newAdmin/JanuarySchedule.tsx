@@ -12,7 +12,11 @@ type Placement = Time & {
   program: string; reason: string; blocked: Record<string, string>; manual?: string
   ageOverrideCodes?: string[]; overrideAge?: boolean
 }
-type Review = { applied: boolean; waiting: Placement[]; placed?: Placement[]; total: number; schedule: Slot[] }
+type Visit = Pick<Time, 'start' | 'end' | 'title'> & {
+  id: number; member: number | null; name: string; date: string
+  trial: boolean; swapped: boolean; exception: boolean; fit: boolean
+}
+type Review = { applied: boolean; appliedAt?: string; oneTime?: Visit[]; waiting: Placement[]; placed?: Placement[]; total: number; schedule: Slot[] }
 type Props = { revision: number; onMember: (id: number) => void; canMove: boolean }
 
 const path = '/api/admin/new-admin/january-schedule'
@@ -21,11 +25,36 @@ const clock = (time: string) => {
   return `${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? 'am' : 'pm'}`
 }
 const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-const times = (row: Time) => row.start && row.end ? `${clock(row.start)} – ${clock(row.end)}` : 'Time unavailable'
+const times = (row: Pick<Time, 'start' | 'end'>) => row.start && row.end ? `${clock(row.start)} – ${clock(row.end)}` : 'Time unavailable'
 const when = (row: Time) => days[row.day] + ' ' + times(row)
 const title = (slot: Slot) => (slot.fit ? 'Fit & Flip · ' : '') + slot.title
 const spaces = (slot: Slot) => slot.remaining ? `${slot.remaining} of ${slot.capacity} spots left` : 'Full · 0 of ' + slot.capacity + ' left'
 const source = (row: Placement) => row.title + (row.form === 9 ? ' (Beginner)' : row.form === 22 ? ' (Intermediate)' : '')
+
+const easternDate = (value: string) => new Date(value).toLocaleDateString('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+})
+
+function OneTimeEnrollments({ visits, onMember }: { visits: Visit[]; onMember: Props['onMember'] }) {
+  const exceptions = visits.filter(v => v.exception).length
+  return <section aria-label="One-time enrollments" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+    <h3 className="text-lg font-bold">One-time enrollments · {visits.length}</h3>
+    <p className="mt-1 text-sm">Confirmed trials and drop-ins from today onward, separate from weekly placements. {exceptions} outside the weekly schedule.</p>
+    <ul className="mt-3 divide-y divide-amber-200">
+      {visits.map(v => <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+        <div>{v.member != null
+          ? <button className="font-bold underline" type="button" onClick={() => onMember(v.member!)}>{v.name}</button>
+          : <strong>{v.name}</strong>} · {v.trial ? 'Free trial' : 'Drop-in'} #{v.id}
+          <p>{v.fit ? 'Fit & Flip · ' : ''}{v.title}</p>
+        </div>
+        <div><p className="font-semibold">{easternDate(v.date + 'T12:00:00Z')} · {times(v)} ET</p>
+          {v.swapped && <span className="mr-2 font-semibold">Class swap</span>}
+          {v.exception && <strong className="inline-block rounded bg-amber-200 px-2 py-0.5">Outside weekly schedule</strong>}
+        </div>
+      </li>)}
+    </ul>
+  </section>
+}
 
 function Picker({ row, review, busy, close, save }: {
   row: Placement; review: Review; busy: boolean; close: () => void; save: (slot: Slot, overrideAge: boolean) => void
@@ -58,7 +87,7 @@ function Picker({ row, review, busy, close, save }: {
       </select>
     </label>
     {restricted && <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-      <p>{row.name} will be {row.age} on January 1. This class is for {row.blocked[restricted.code].toLowerCase()}.</p>
+      <p>{row.name} · Age {row.age} as of January 1. This class is for {row.blocked[restricted.code].toLowerCase()}.</p>
       <label className="mt-2 flex cursor-pointer items-center gap-2 font-semibold">
         <input type="checkbox" checked={overrideAge} disabled={busy} onChange={e => {
           setOverrideAge(e.target.checked)
@@ -128,7 +157,7 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
   }
   return <section aria-label="January Orphan schedule" className="space-y-4">
     <div>
-      <p className="text-xs font-bold tracking-widest text-red-700">{data.applied ? 'ACTIVE' : 'PREVIEW'} · JANUARY 1, 2027</p>
+      <p className="text-xs font-bold tracking-widest text-red-700">{data.applied ? 'ACTIVE · JANUARY SCHEDULE' : 'PREVIEW · JANUARY 1, 2027'}{data.appliedAt && ' · Since ' + easternDate(data.appliedAt)}</p>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold">January Orphan schedule</h2>
         <button className={button} disabled={loading || busy} onClick={refresh}>{loading ? 'Refreshing…' : 'Refresh availability'}</button>
@@ -154,6 +183,8 @@ export default function JanuarySchedule({ revision, onMember, canMove }: Props) 
         </div>
       })}
     </details>}
+    {data.oneTime && <OneTimeEnrollments visits={data.oneTime} onMember={onMember} />}
+    <h3 className="text-lg font-bold">Weekly placements needed · {people.size} athletes</h3>
     {!people.size && <p>All weekly spots have a time.</p>}
     {[...people.values()].sort(([a],[b]) => a.name.localeCompare(b.name)).map(rows => {
       const athlete = rows[0]
