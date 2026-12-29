@@ -90,7 +90,7 @@ export async function listKinTextReplies(facilityId) {
 }
 
 export async function markKinTextSeen(db, facilityId, key, {conversationId,messageAt}) {
-  if (typeof conversationId !== 'string' || !providerId.test(conversationId)
+  if (typeof conversationId !== 'string' || !(providerId.test(conversationId) || /^twilio-\+1[0-9]{10}$/.test(conversationId))
     || !Number.isSafeInteger(messageAt) || messageAt <= 0 || messageAt > Date.now()) {
     throw inputError('Choose a valid text message.')
   }
