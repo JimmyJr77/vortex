@@ -6,18 +6,20 @@ const mwf = [1, 3, 5]
 const tt = [2, 4]
 const fitDays = [2, 3, 4, 5]
 const times = (days, start, end) => days.map(day => ({ day, start, end }))
+const saturdayEarly = times([6],'09:30','10:30')
+const saturdayLate = times([6],'10:30','12:00')
 export const classes = [
   { form: 11, program: 26, title: 'Dirt Devils (Mommy & Me)', capacity: 4,
-    times: [...times(weekdays,'15:00','16:00'), ...times([6],'09:00','10:00')] },
+    times: [...times(weekdays,'15:00','16:00'), ...saturdayEarly] },
   { form: 38, program: 49, title: 'Little Twisters (Preschool)', capacity: 4,
     times: [...times(weekdays,'15:00','16:00'), ...times(weekdays,'16:00','17:00'), ...times(weekdays,'17:30','18:30'),
-      ...times([6],'10:00','11:00'), ...times([6],'11:00','12:00')] },
+      ...saturdayEarly] },
   { form: 9, program: 3, title: 'Tornadoes (Beginners)', capacity: 8,
-    times: [...times(mwf,'16:00','17:30'), ...times(tt,'17:30','19:00'), ...times([6],'09:00','10:30')] },
+    times: [...times(mwf,'16:00','17:30'), ...times(tt,'17:30','19:00'), ...saturdayLate] },
   { form: 22, program: 33, title: 'Cyclones (Intermediate)', capacity: 8,
-    times: [...times(mwf,'17:30','19:00'), ...times(tt,'16:00','17:30'), ...times([6],'10:30','12:00')] },
+    times: [...times(mwf,'17:30','19:00'), ...times(tt,'16:00','17:30'), ...saturdayLate] },
   { form: 29, program: 40, title: 'Vortex Gymnastics Team', capacity: 10, times: times(mwf,'17:30','19:00') },
-  { form: 14, program: 5, title: 'Vortex A4 Elite', capacity: 8, times: [] },
+  { form: 14, program: 5, title: 'Vortex A4 Elite', capacity: 8, times: saturdayLate },
   { form: 'twisters', title: 'Twisters (7-9)', min: 7, max: 9 },
   { form: 30, program: 41, title: 'Tornadoes (10-12)', min: 10, max: 12 },
   { form: 31, program: 42, title: 'Cyclones (13-15)', min: 13, max: 15 },
@@ -49,8 +51,7 @@ export function placements(enrollments) {
     const target = row.target
     let reason
     if (!target) {
-      if (row.form === 14) reason = 'A4 Elite has no January times'
-      else if (row.form === 30 || row.form === 31) reason = row.age == null ? 'Missing date of birth'
+      if (row.form === 30 || row.form === 31) reason = row.age == null ? 'Missing date of birth'
         : row.age < 7 || row.age > 15 ? 'Age ' + row.age + ' outside ages 7–15' : 'Day unavailable'
       else reason = 'No exact match for level, day and time'
     } else {

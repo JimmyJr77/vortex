@@ -4,7 +4,7 @@ import { effectiveDate, forms, key, matchJanuary, readJanuaryRoster, schedule } 
 // These are the January bands, including the new Fit & Flip classes. The
 // gymnastics levels use the Bowie catalog minimums and have no upper limit.
 const ageRanges = new Map([
-  [11,[2,3]], [38,[4,5]], [9,[6]], [22,[6]], [29,[6]],
+  [11,[2,3]], [38,[4,5]], [9,[6]], [22,[6]], [14,[6]], [29,[6]],
   ['twisters',[7,9]], [30,[10,12]], [31,[13,15]],
 ])
 

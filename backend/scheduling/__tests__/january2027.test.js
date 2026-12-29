@@ -19,14 +19,27 @@ test('January keeps exact gymnastics sessions and holds changed times without me
   assert.deepEqual(rows.filter(r=>r.reason).map(r=>r.id),[2,3,4,5,6])
   assert.equal(key(rows[0].target),key(rows[0]))
   assert.deepEqual(rows.filter(r=>r.member===8).map(r=>r.day),[1,3])
-  assert.equal(schedule.filter(r=>r.form===38).length,17)
+  assert.equal(schedule.filter(r=>r.form===38).length,16)
   assert.equal(schedule.filter(r=>r.form===11).length,6)
   assert.equal(schedule.filter(r=>r.form===29).length,3)
 })
 
+test('Saturday has only two gymnastics blocks, with A4 Elite separate from Team', () => {
+  assert.deepEqual(schedule.filter(s => s.day === 6).map(key).sort(), [
+    '11/6/09:30/10:30', '14/6/10:30/12:00', '22/6/10:30/12:00',
+    '38/6/09:30/10:30', '9/6/10:30/12:00',
+  ])
+  const [matched, changed] = placements([
+    { id: 1, member: 1, form: 14, day: 6, start: '10:30', end: '12:00', status: 'confirmed' },
+    { id: 2, member: 2, form: 14, day: 6, start: '10:00', end: '11:30', status: 'confirmed' },
+  ])
+  assert.equal(key(matched.target), '14/6/10:30/12:00')
+  assert.equal(changed.reason, 'No exact match for level, day and time')
+})
+
 test('Mommy & Me uses Saturday morning, protecting capacity and duplicate enrollments',()=>{
   const rows=placements([1,2,3,4,4,5].map((member,i)=>({id:i+1,member,form:11,status:'confirmed'})))
-  assert.deepEqual(rows.slice(0,4).map(r=>key(r.target)),Array(4).fill('11/6/09:00/10:00'))
+  assert.deepEqual(rows.slice(0,4).map(r=>key(r.target)),Array(4).fill('11/6/09:30/10:30'))
   assert.match(rows[4].reason,/already/)
   assert.match(rows[5].reason,/capacity/)
 })
@@ -125,7 +138,7 @@ test('staff moves recheck access, the original enrollment and available capacity
   const pool={connect:async()=>db}
   const staff={facilityId:1,userId:5}
   const body={member:9,groupId:1,slotId:1,applied:false,code:'22/1/17:30/19:00'}
-  for (const bad of [{groupId:2},{code:'bad'},{code:'11/6/09:00/10:00'},{applied:true}]) {
+  for (const bad of [{groupId:2},{code:'bad'},{code:'11/6/09:30/10:30'},{applied:true}]) {
     await assert.rejects(moveJanuary(pool,staff,7,{...body,...bad}),{statusCode:409})
     assert.equal(sql.at(-1),'ROLLBACK')
   }
