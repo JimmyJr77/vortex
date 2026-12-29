@@ -32,7 +32,7 @@ interface TextThread {
 }
 
 export default function LeadSalesTexts({ card, connected, mayText, openEmail, close, onChanged }: {
-  card: SalesCard; connected: boolean; mayText: boolean; openEmail?: () => void; close: () => void; onChanged: () => void;
+  card: Pick<SalesCard, 'row' | 'title'>; connected: boolean; mayText: boolean; openEmail?: () => void; close: () => void; onChanged: () => void;
 }) {
   const [revision, refresh] = useState(0)
   const [message, setMessage] = useState('')

@@ -4,10 +4,20 @@ import { randomUUID } from 'node:crypto'
 import { kinConnection, listKinTextReplies, loadKinTextThread } from '../leadSalesSms.js'
 
 import { validLeadSmsSignature } from '../leadSmsInbound.js'
-import { pendingInboundSms } from '../leadSmsConsent.js'
+import { pendingInboundSms, smsContactEligible } from '../leadSmsConsent.js'
 import { sendTwilioText } from '../leadSalesTwilio.js'
 import { mirrorKinStageOrder } from '../leadKinLayout.js'
 import { salesStages } from '../leadSalesStages.js'
+
+test('known member contacts can text despite uncertain enrollment dates, while identity safeguards fail closed', () => {
+  const row = { phone:'2025550123', review:true, identityReview:false, segment:'former', stage:'Former family', flags:['Enrollment dates uncertain'] }
+  assert.equal(smsContactEligible(row),true)
+  assert.equal(smsContactEligible({...row,identityReview:true}),false)
+  assert.equal(smsContactEligible({...row,identityReview:undefined}),false)
+  assert.equal(smsContactEligible({...row,phone:null}),false)
+  assert.equal(smsContactEligible({...row,segment:'archived'}),false)
+  assert.equal(smsContactEligible({...row,flags:['Archived account']}),false)
+})
 
 test('KIN text history only reads the exact linked recipient and facility', async t => {
   const env = { LEAD_KIN_FACILITY_ID: '2', LEAD_KIN_LOCATION_ID: 'location-2', LEAD_KIN_PRIVATE_TOKEN: 'test-token' }

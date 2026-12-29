@@ -8,6 +8,7 @@ import { loadAccountNotes } from './accountNotes.js'
 import { leadRow, listLeads } from './leads.js'
 import { readLeadSources } from './leadPipelineSource.js'
 import { buildLeadPipeline, inView, inquiryStatus, pipelineAnalytics, reasons, stages } from './leadPipelineModel.js'
+import { readSmsPreferences, smsPhone, smsPreferenceStatus } from './leadSmsConsent.js'
 
 const views=['actions','active','former','converted','lost','review','all']
 const labels={note:'Internal note',call:'Phone call',text:'Text message',visit:'In-person conversation',
@@ -55,7 +56,10 @@ export function pipelineList(snapshot, query={}, userId) {
 }
 
 export async function listPipeline(db,facilityId,query={},userId,financial=false) {
-  return pipelineList(await pipeline(db,facilityId,{financial}),query,userId)
+  const result=pipelineList(await pipeline(db,facilityId,{financial}),query,userId)
+  const preferences=await readSmsPreferences(db,facilityId,result.rows.map(row=>row.phone))
+  result.rows=result.rows.map(row=>({...row,smsPreference:smsPreferenceStatus(preferences.get(smsPhone(row.phone)))}))
+  return result
 }
 
 function timeline(snapshot, entry, notes, actionNotes) {

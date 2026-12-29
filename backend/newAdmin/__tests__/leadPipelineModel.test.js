@@ -27,6 +27,15 @@ function row(extra){
   return entries[0].row
 }
 
+test('shared primary phones remain identity-review cases rather than enrollment-history warnings',()=>{
+  const snapshot=model({families:[],members:[],leads:[
+    {...inquiry,id:1,email:'one@example.test',phone:'2025550123'},
+    {...inquiry,id:2,email:'two@example.test',phone:'2025550123'},
+  ]})
+  assert.equal(snapshot.entries.length,2)
+  assert.ok(snapshot.entries.every(entry=>entry.row.identityReview && entry.row.review))
+})
+
 test('the sales pipeline combines stages and shows the actual start date for new students',()=>{
   const project=extra=>{
     const {entries:[entry],data}=model(extra)
@@ -169,6 +178,7 @@ test('a class end in the future never turns an undated cancellation or a waitlis
   assert.equal(former.lastActiveOn,null)
   assert.ok(former.review)
   const uncertain=row({enrollments:[{...old,cancel_on:null}]})
+  assert.equal(uncertain.identityReview,false)
   assert.equal(uncertain.segment,'former')
   assert.equal(uncertain.daysSinceActive,null)
 })

@@ -5,6 +5,13 @@ export const smsOptOutFooter = 'Reply CANCEL or STOP to opt out.'
 const smsSender = 'Vortex Athletics: '
 export const smsBodyLimit = 1600 - smsSender.length - smsOptOutFooter.length - 2
 
+// Enrollment-history uncertainty is distinct from an ambiguous contact identity.
+// Missing identity metadata fails closed for older clients/fixtures.
+export function smsContactEligible(row) {
+  return Boolean(smsPhone(row.phone) && !(row.identityReview ?? row.review)
+    && row.segment !== 'archived' && row.stage !== 'Archived' && !row.flags?.includes('Archived account'))
+}
+
 export function smsPhone(value) {
   const digits = getPhoneDigits(value)
   return digits ? '+1' + digits : null

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Archive, ChartColumn, Columns3, FileText, Inbox, Plus, Search, X } from 'lucide-react'
 import { formatPhoneForDisplay } from '../../utils/phoneUtils'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
@@ -7,6 +7,7 @@ import { button, Dialog, Empty, ErrorNotice, input, Loading, Pager, primary } fr
 import { LeadFields } from './LeadInquiry'
 import { ActionTrigger, type LeadAction, type SelectAction } from './LeadPipelineActions'
 import { PipelineDialog } from './LeadPipelineDetail'
+import { salesPath, type ReplyState } from './leadSalesTypes'
 import {
   elapsedDays, pipelineDate, trialTime, pipelinePath, queueNames,
   type PipelineProps, type PipelineDetail, type PipelineList, type PipelineView, type PipelineRow, type Queue,
@@ -34,18 +35,23 @@ const aging = [
 const initialFilters = { query: '', source: '', owner: '', stage: '', age: '' }
 const preferenceLabels = { opted_in: 'Opted in', opted_out: 'Opted out', suppressed: 'Email blocked', unknown: 'Permission unknown' }
 
-function FamilyRow({ row, today, onSelect }: { row: PipelineRow; today: string; onSelect: SelectAction }) {
+function FamilyRow({ row, today, onSelect, textReply }: { row: PipelineRow; today: string; onSelect: SelectAction; textReply?: ReplyState }) {
   const overdue = Boolean(row.dueOn && row.dueOn < today)
   const flags = row.flags.filter(flag => !['Needs review', 'Needs reply', 'Overdue', 'Unassigned', row.stage].includes(flag))
   return <li className="lead-grid lead-family" data-queue={row.segment}>
     <div className="lead-identity min-w-0">
       <button type="button" onClick={() => onSelect(row, 'history')} className="text-left text-base font-semibold underline decoration-slate-300 underline-offset-4 hover:decoration-current">{row.name}</button>
+      {textReply && <button type="button" className="ml-2 inline-flex p-1" aria-label={textReply === 'unread' ? 'Unread text awaiting reply' : 'Seen text awaiting reply'}
+        title={textReply === 'unread' ? 'Unread text awaiting reply' : 'Seen text awaiting reply'} onClick={() => onSelect(row, 'texts')}>
+        <span aria-hidden="true" className={'h-3 w-3 rounded-full ' + (textReply === 'unread' ? 'bg-green-600' : 'bg-blue-600')} />
+      </button>}
       <p className="mt-1 text-xs text-slate-600">{row.source || 'Unknown source'}{row.firstContactOn && ' · ' + pipelineDate(row.firstContactOn)}</p>
       {row.children.length > 0 && <p className="mt-1 text-sm text-slate-700">{row.children.join(' · ')}</p>}
     </div>
     <div className="lead-contact min-w-0 space-y-1">
       <p>{row.email || 'No email recorded'}</p>
       {row.phone && <p>{formatPhoneForDisplay(row.phone) || row.phone}</p>}
+      {(row.smsPreference === 'opted_out' || row.smsPreference === 'carrier_blocked') && <span className="lead-attention">SMS opted out</span>}
       {row.email && <span className={'lead-preference ' + row.preference}>{preferenceLabels[row.preference]}</span>}
     </div>
     <div className="lead-stage min-w-0 space-y-1">
@@ -85,6 +91,7 @@ export default function LeadPipeline(props: PipelineProps) {
   const [selection, setSelection] = useState<{ row: PipelineRow; action: LeadAction; options: PipelineList } | null>(null)
   const [adding, setAdding] = useState(false)
   const [notice, setNotice] = useState('')
+  const [smsPoll, setSmsPoll] = useState(0)
   const [min, max] = filters.age.split('-')
   const search = useSearch(filters.query)
   const queue = view in queueNames ? view as Queue : null
@@ -99,6 +106,12 @@ export default function LeadPipeline(props: PipelineProps) {
   const activeDialog = selection ?? (initialKey && linked.data && data ? { row: linked.data, action: 'history' as const, options: data } : null)
   const canEdit = allowed(access, 'members.edit')
   const canMail = canEdit && allowed(access, 'marketing.manage')
+  const textReplies = useRead<Record<string, ReplyState>>(canMail && queue ? salesPath + '/text-replies' : null, revision + refreshKey + smsPoll, true)
+  useEffect(() => {
+    if (!queue || activeDialog || !canMail) return
+    const interval = window.setInterval(() => { if (document.visibilityState === 'visible') setSmsPoll(n => n + 1) }, 60_000)
+    return () => window.clearInterval(interval)
+  }, [queue, activeDialog, canMail])
   const refresh = () => setRefreshKey(n => n + 1)
   const updateFilters = (patch: Partial<typeof initialFilters>) => {
     setFilters(previous => ({ ...previous, ...patch }))
@@ -181,7 +194,7 @@ export default function LeadPipeline(props: PipelineProps) {
         <div className="lead-grid lead-head" aria-hidden="true">
           <span>Family & source</span><span>Contact</span><span>Stage & history</span><span>Next action & owner</span><span>Actions</span>
         </div>
-        <ul className="divide-y divide-slate-200">{data.rows.map(row => <FamilyRow key={row.key} row={row} today={data.today} onSelect={select} />)}</ul>
+        <ul className="divide-y divide-slate-200">{data.rows.map(row => <FamilyRow key={row.key} row={row} today={data.today} onSelect={select} textReply={textReplies.data?.[row.key]} />)}</ul>
       </> : <Empty>{Object.values(filters).some(Boolean) ? 'No families match these filters.' : queue === 'actions' ? 'No outstanding follow-ups.' : 'No families in this list.'}</Empty>}
       <Pager data={data} onPage={setPage} />
     </section>}
