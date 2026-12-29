@@ -95,6 +95,7 @@ export async function loadSchedulingCalendarRows(pool, options = {}) {
   ]
 
   if (publicOnly) {
+    filters.push("NOT (sg.schedule_mode='date' AND sg.max_participants=0)")
     filters.push('sf.is_active = TRUE')
     filters.push('p.is_active = TRUE')
     filters.push('COALESCE(p.is_trial_assessment, FALSE) = FALSE')

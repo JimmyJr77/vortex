@@ -897,6 +897,7 @@ function filterSlotRowsByVisibility(rows, _form, includeInactive) {
   if (includeInactive) return rows
   const today = new Date().toISOString().slice(0, 10)
   return rows.filter((slot) => {
+    if (slot.schedule_mode === 'date' && slot.max_participants === 0) return false
     if (slot.dates_tbd) return true
     const activeEnd =
       formatDateOnly(slot.active_end) ?? formatDateOnly(slot.end_date) ?? null

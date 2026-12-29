@@ -742,6 +742,8 @@ async function loadClassEnrollmentCatalog(pool, classEventId, currentOnly = fals
       SELECT sg.id,sg.offering_id,sg.active_start,sg.active_end,sg.dates_tbd
       FROM scheduling_slot_group sg JOIN scheduling_form sf ON sf.id=sg.form_id
       WHERE sg.form_id = $1 AND sg.is_active = TRUE
+        -- A closed, date-specific appointment is only for its existing visitor.
+        AND NOT (sg.schedule_mode='date' AND sg.max_participants=0)
       ${currentOnly ? currentScheduleWindow('sf') : ''}
     `,
     [formId],

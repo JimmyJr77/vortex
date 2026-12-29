@@ -551,6 +551,8 @@ test('lead invitations reserve shared class places, require new credentials, and
       await assert.rejects(() => completeLeadRegistration(pool,pending.id,{token:proof.token,session:opened.session}),/no longer open|already has an account/)
     })
     await t.test('invited parents see current class times instead of ended offerings', async () => {
+      const closedVisit = (await db.query("INSERT INTO scheduling_slot_group(form_id,schedule_mode,max_participants,is_active) VALUES($1,'date',0,TRUE) RETURNING id", [form.id])).rows[0]
+      await db.query("INSERT INTO scheduling_time_slot(form_id,slot_group_id,schedule_mode,specific_date,start_time,end_time,max_participants,is_active) VALUES($1,$2,'date',CURRENT_DATE+1,'14:00','15:00',0,TRUE)", [form.id, closedVisit.id])
       const expiredGroup = (await db.query('INSERT INTO scheduling_slot_group(form_id,max_participants,is_active,active_end) VALUES($1,2,TRUE,CURRENT_DATE-1) RETURNING id', [form.id])).rows[0]
       await db.query("INSERT INTO scheduling_time_slot(form_id,slot_group_id,day_of_week,start_time,end_time,is_active) VALUES($1,$2,1,'14:00','15:00',TRUE)", [form.id, expiredGroup.id])
       const routes = new Map()
@@ -567,6 +569,8 @@ test('lead invitations reserve shared class places, require new credentials, and
       assert.deepEqual(classes.map(item => item.id), [Number(klass.id)])
       const offerings = await loadCatalog('/api/signup/catalog/classes/:classEventId/offerings', { classEventId: klass.id }, query)
       assert.deepEqual(offerings.scheduleOptions.map(item => item.slotGroupId), [Number(group.id)])
+      const all = await loadCatalog('/api/signup/catalog/classes/:classEventId/offerings', { classEventId: klass.id }, {})
+      assert.ok(!all.scheduleOptions.some(item => item.slotGroupId === Number(closedVisit.id)))
     })
     await t.test('parent completes missing family, class, and date details in one invitation', async () => {
       const familyLead = await createLead(pool, facilityId, {
