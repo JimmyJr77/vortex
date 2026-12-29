@@ -5,6 +5,13 @@ export const smsOptOutFooter = 'Reply CANCEL or STOP to opt out.'
 const smsSender = 'Vortex Athletics: '
 export const smsBodyLimit = 1600 - smsSender.length - smsOptOutFooter.length - 2
 
+// Enrollment-history uncertainty is distinct from an ambiguous contact identity.
+// Missing identity metadata fails closed for older clients/fixtures.
+export function smsContactEligible(row) {
+  return Boolean(smsPhone(row.phone) && !(row.identityReview ?? row.review)
+    && row.segment !== 'archived' && row.stage !== 'Archived' && !row.flags?.includes('Archived account'))
+}
+
 export function smsPhone(value) {
   const digits = getPhoneDigits(value)
   return digits ? '+1' + digits : null
@@ -54,8 +61,7 @@ export async function changeSmsPreference(db, { facilityId, phone, optedIn, sour
   [facilityId, canonical, optedIn, source, userId, messageSid, carrier])
 }
 
-export function pendingInboundSms(texts, blocked = false) {
-  if (blocked) return null
+export function latestSmsActivity(texts) {
   let latest = null
   for (const item of texts) {
     const eligible = item.direction === 'inbound' ? !smsKeyword(item.body)
@@ -64,5 +70,10 @@ export function pendingInboundSms(texts, blocked = false) {
     const time = Date.parse(item.date)
     if (!latest || time > Date.parse(latest.date) || (time === Date.parse(latest.date) && item.direction === 'outbound')) latest = item
   }
+  return latest
+}
+
+export function pendingInboundSms(texts, blocked = false) {
+  const latest = blocked ? null : latestSmsActivity(texts)
   return latest?.direction === 'inbound' ? latest : null
 }

@@ -13,7 +13,7 @@ const titles = {
 }
 export type WriteAction = keyof typeof titles
 export type LeadAction = WriteAction | 'menu' | 'history' | 'lifecycle' | 'inquiry' | 'family' | 'member' | 'email' | 'preferences' | 'trial' | 'invite'
-  | 'email_inquiry' | 'email_trial'
+  | 'email_inquiry' | 'email_trial' | 'texts'
 export type SelectAction = (row: PipelineRow, action: LeadAction) => void
 
 function openForFollowUp(row: PipelineRow) {
@@ -60,6 +60,7 @@ export function ActionMenu({ row, access, today, onSelect, onClose }: {
       </section>
       {(editable || target) && <section className="space-y-2">
         <h3 className="font-semibold">Communication</h3>
+        {editable && row.phone && !(row.identityReview ?? row.review) && allowed(access, 'marketing.manage') && item('texts', 'Text conversation')}
         {target && editable && !row.review && allowed(access, 'marketing.manage') && item('email', row.needsReply ? 'Reply to family' : 'Team email')}
         {target && canReviewFollowUp(row, access) && <>
           {item('email_inquiry', `${followUpTemplateLabels.inquiry} email`)}

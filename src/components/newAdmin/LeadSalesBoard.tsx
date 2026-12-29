@@ -250,7 +250,7 @@ export default function LeadSalesBoard({ onChanged, ...props }: PipelineProps & 
       save={setPreferences} close={() => setModal(null)} />}
     {selected && board && (selected.action === 'texts'
       ? <LeadSalesTexts card={selected.card} connected={board.smsConnected} close={close} onChanged={onChanged}
-        mayText={canMail && !!selected.card.row.phone && !selected.card.row.review && !archivedFamily(selected.card.row)}
+        mayText={canMail && !!selected.card.row.phone && !(selected.card.row.identityReview ?? selected.card.row.review) && !archivedFamily(selected.card.row)}
         openEmail={canMail && contactTarget(selected.card.row) && !selected.card.row.review && !archivedFamily(selected.card.row)
           ? () => openAction(selected.card, 'email') : undefined} />
       : <LeadCardDialog key={selected.action} card={selected.card} mode={selected.action} board={board} access={access} onClose={close}

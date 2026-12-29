@@ -1,13 +1,50 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { kinConnection, listKinTextReplies, loadKinTextThread } from '../leadSalesSms.js'
+import { kinConnection, listKinTextReplies, loadKinTextThread, markKinTextSeen, validKinId } from '../leadSalesSms.js'
 
 import { validLeadSmsSignature } from '../leadSmsInbound.js'
-import { pendingInboundSms } from '../leadSmsConsent.js'
+import { latestSmsActivity, pendingInboundSms, smsContactEligible } from '../leadSmsConsent.js'
 import { sendTwilioText } from '../leadSalesTwilio.js'
 import { mirrorKinStageOrder } from '../leadKinLayout.js'
 import { salesStages } from '../leadSalesStages.js'
+
+test('known member contacts can text despite uncertain enrollment dates, while identity safeguards fail closed', () => {
+  const row = { phone:'2025550123', review:true, identityReview:false, segment:'former', stage:'Former family', flags:['Enrollment dates uncertain'] }
+  assert.equal(smsContactEligible(row),true)
+  assert.equal(smsContactEligible({...row,identityReview:true}),false)
+  assert.equal(smsContactEligible({...row,identityReview:undefined}),false)
+  assert.equal(smsContactEligible({...row,phone:null}),false)
+  assert.equal(smsContactEligible({...row,segment:'archived'}),false)
+  assert.equal(smsContactEligible({...row,flags:['Archived account']}),false)
+})
+
+test('Twilio phone conversation markers can be marked seen without broadening KIN identifiers', async () => {
+  const conversationId = 'twilio-+12025550123'
+  const messageAt = Date.now() - 1000
+  const writes = []
+  const db = { query: async (sql, params) => { writes.push({sql, params}); return {rowCount:1} } }
+  assert.equal(validKinId(conversationId),false)
+  assert.deepEqual(await markKinTextSeen(db,2,'family:7',{conversationId,messageAt}),{seen:true})
+  assert.deepEqual(writes[0].params,[2,'family:7',conversationId,messageAt])
+  assert.match(writes[0].sql,/greatest\(lead_sales_text_seen.message_at_ms,EXCLUDED.message_at_ms\)/)
+  for (const id of ['twilio-+1202555012','twilio-+442025550123','other-+12025550123']) {
+    await assert.rejects(markKinTextSeen(db,2,'family:7',{conversationId:id,messageAt}),{statusCode:400})
+  }
+  assert.equal(writes.length,1)
+})
+
+test('reply indicators retain unanswered texts after failed sends and clear after same-second accepted replies', () => {
+  const inbound = {direction:'inbound',body:'Hello',date:'2026-12-22T12:00:00Z',status:'received'}
+  const failed = {direction:'outbound',body:'Reply',date:'2026-12-22T12:00:01Z',status:'failed'}
+  const sent = {...failed,date:inbound.date,status:'sent'}
+  assert.equal(latestSmsActivity([inbound,failed]),inbound)
+  assert.equal(pendingInboundSms([inbound,failed]),inbound)
+  for (const items of [[inbound,sent],[sent,inbound]]) {
+    assert.equal(latestSmsActivity(items),sent)
+    assert.equal(pendingInboundSms(items),null)
+  }
+})
 
 test('KIN text history only reads the exact linked recipient and facility', async t => {
   const env = { LEAD_KIN_FACILITY_ID: '2', LEAD_KIN_LOCATION_ID: 'location-2', LEAD_KIN_PRIVATE_TOKEN: 'test-token' }

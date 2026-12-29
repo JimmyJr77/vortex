@@ -23,7 +23,7 @@ test('family actions, real bookings, conversion and history share one identity a
     await db.query('BEGIN')
     for(const name of ['882_lead_trial_contact_identity','883_lead_last_contacted_date','888_staff_reissued_free_trials',
       '890_family_enrollment_requests','891_crm_follow_up','892_crm_trial_attendance','895_account_identity_consolidation',
-      '898_family_lead_pipeline','899_lead_mailbox','898_family_lead_pipeline','899_lead_mailbox']) {
+      '898_family_lead_pipeline','899_lead_mailbox','898_family_lead_pipeline','899_lead_mailbox','905_lead_sms_consent']) {
       await db.query(await readFile(new URL('../../migrations/'+name+'.sql',import.meta.url),'utf8'))
     }
     const staff=await one('SELECT user_id,facility_id FROM v_app_user_access_context WHERE is_active AND can_access_admin_portal LIMIT 1')

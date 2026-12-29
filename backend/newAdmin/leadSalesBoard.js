@@ -13,8 +13,8 @@ import { kinConnection, listKinTextReplies, loadKinContact, loadKinTextThread, m
 import { leadTwilioConnection, listTwilioTexts, sendTwilioText } from './leadSalesTwilio.js'
 import { mirrorKinStageOrder } from './leadKinLayout.js'
 import { startKinLeadSync } from './leadKinSync.js'
-import { changeSmsPreference, pendingInboundSms, readSmsPreferences, smsBodyLimit, smsKeyword, smsOptOutFooter,
-  smsPhone, smsPreferenceStatus } from './leadSmsConsent.js'
+import { changeSmsPreference, latestSmsActivity, pendingInboundSms, readSmsPreferences, smsBodyLimit, smsOptOutFooter,
+  smsPhone, smsPreferenceStatus, smsContactEligible } from './leadSmsConsent.js'
 
 const base = '/api/admin/new-admin/sales-pipeline'
 const stageIds = salesStages.map(stage => stage.id)
@@ -341,7 +341,7 @@ async function textTarget(db, facilityId, key) {
   const entry = resolveCard(snapshot, key)
   const { row, group } = entry
   const phone = getPhoneDigits(row.phone)
-  if (!phone || row.review || row.segment === 'archived' || row.stage === 'Archived' || row.flags.includes('Archived account')) {
+  if (!smsContactEligible(row)) {
     throw inputError('Texting requires a verified family match and a primary phone number.', 409)
   }
   if (snapshot.entries.some(entry => entry.row.key !== row.key && getPhoneDigits(entry.row.phone) === phone)) {
@@ -398,9 +398,9 @@ async function listTextReplies(db, facilityId) {
   const smsPreferences = await readSmsPreferences(db, facilityId, texts.map(item => item.phone))
   const latestTwilio = new Map()
   for (const item of texts) {
-    if (item.direction === 'inbound' && smsKeyword(item.body)) continue
     const previous = latestTwilio.get(item.phone)
-    if (!previous || Date.parse(item.date) > Date.parse(previous.date)) latestTwilio.set(item.phone, item)
+    const latest = latestSmsActivity(previous ? [previous,item] : [item])
+    if (latest) latestTwilio.set(item.phone, latest)
   }
   const replies = [...kinReplies, ...Array.from(latestTwilio.values()).filter(x => x.direction === 'inbound'
     && !['opted_out', 'carrier_blocked'].includes(smsPreferenceStatus(smsPreferences.get(smsPhone(x.phone))))).map(x => ({
@@ -419,7 +419,7 @@ async function listTextReplies(db, facilityId) {
   const result = {}
   for (const reply of replies) {
     const row = byPhone.get(reply.phone)
-    if (!row || row.review || (reply.contactId && contactIds.get(reply.phone)?.size !== 1) || !automaticSalesStage({row})) continue
+    if (!row || !smsContactEligible(row) || (reply.contactId && contactIds.get(reply.phone)?.size !== 1)) continue
     const lastText = latestTwilio.get(reply.phone)
     if (lastText?.direction === 'outbound' && ['accepted','queued','sending','sent','delivered'].includes(lastText.status)
       && Date.parse(lastText.date) >= reply.messageAt) continue
@@ -451,6 +451,9 @@ export function registerLeadSalesBoardRoutes(app, pool, { allow }) {
     updateCard(pool, req.canonicalAccess, req.params.key, { version:req.body?.version, appointment:req.body?.appointment })))
   app.get(base + '/text-replies', allow(['members.edit', 'marketing.manage']), handler(req =>
     listTextReplies(pool, req.canonicalAccess.facilityId)))
+  app.get(base + '/text-connection', allow(['members.edit', 'marketing.manage']), handler(req => ({
+    connected: Boolean(kinConnection(req.canonicalAccess.facilityId) || leadTwilioConnection(req.canonicalAccess.facilityId)),
+  })))
   app.get(base + '/cards/:key/texts', allow(['members.edit', 'marketing.manage']), handler(async req => {
     const facilityId = req.canonicalAccess.facilityId
     return loadTextHistory(pool, facilityId, await textTarget(pool, facilityId, req.params.key), req.query.before)
