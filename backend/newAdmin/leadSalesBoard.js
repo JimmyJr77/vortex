@@ -13,7 +13,7 @@ import { kinConnection, listKinTextReplies, loadKinContact, loadKinTextThread, m
 import { leadTwilioConnection, listTwilioTexts, sendTwilioText } from './leadSalesTwilio.js'
 import { mirrorKinStageOrder } from './leadKinLayout.js'
 import { startKinLeadSync } from './leadKinSync.js'
-import { changeSmsPreference, pendingInboundSms, readSmsPreferences, smsBodyLimit, smsKeyword, smsOptOutFooter,
+import { changeSmsPreference, latestSmsActivity, pendingInboundSms, readSmsPreferences, smsBodyLimit, smsOptOutFooter,
   smsPhone, smsPreferenceStatus, smsContactEligible } from './leadSmsConsent.js'
 
 const base = '/api/admin/new-admin/sales-pipeline'
@@ -398,9 +398,9 @@ async function listTextReplies(db, facilityId) {
   const smsPreferences = await readSmsPreferences(db, facilityId, texts.map(item => item.phone))
   const latestTwilio = new Map()
   for (const item of texts) {
-    if (item.direction === 'inbound' && smsKeyword(item.body)) continue
     const previous = latestTwilio.get(item.phone)
-    if (!previous || Date.parse(item.date) > Date.parse(previous.date)) latestTwilio.set(item.phone, item)
+    const latest = latestSmsActivity(previous ? [previous,item] : [item])
+    if (latest) latestTwilio.set(item.phone, latest)
   }
   const replies = [...kinReplies, ...Array.from(latestTwilio.values()).filter(x => x.direction === 'inbound'
     && !['opted_out', 'carrier_blocked'].includes(smsPreferenceStatus(smsPreferences.get(smsPhone(x.phone))))).map(x => ({

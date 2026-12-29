@@ -61,8 +61,7 @@ export async function changeSmsPreference(db, { facilityId, phone, optedIn, sour
   [facilityId, canonical, optedIn, source, userId, messageSid, carrier])
 }
 
-export function pendingInboundSms(texts, blocked = false) {
-  if (blocked) return null
+export function latestSmsActivity(texts) {
   let latest = null
   for (const item of texts) {
     const eligible = item.direction === 'inbound' ? !smsKeyword(item.body)
@@ -71,5 +70,10 @@ export function pendingInboundSms(texts, blocked = false) {
     const time = Date.parse(item.date)
     if (!latest || time > Date.parse(latest.date) || (time === Date.parse(latest.date) && item.direction === 'outbound')) latest = item
   }
+  return latest
+}
+
+export function pendingInboundSms(texts, blocked = false) {
+  const latest = blocked ? null : latestSmsActivity(texts)
   return latest?.direction === 'inbound' ? latest : null
 }

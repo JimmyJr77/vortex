@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { kinConnection, listKinTextReplies, loadKinTextThread, markKinTextSeen, validKinId } from '../leadSalesSms.js'
 
 import { validLeadSmsSignature } from '../leadSmsInbound.js'
-import { pendingInboundSms, smsContactEligible } from '../leadSmsConsent.js'
+import { latestSmsActivity, pendingInboundSms, smsContactEligible } from '../leadSmsConsent.js'
 import { sendTwilioText } from '../leadSalesTwilio.js'
 import { mirrorKinStageOrder } from '../leadKinLayout.js'
 import { salesStages } from '../leadSalesStages.js'
@@ -32,6 +32,18 @@ test('Twilio phone conversation markers can be marked seen without broadening KI
     await assert.rejects(markKinTextSeen(db,2,'family:7',{conversationId:id,messageAt}),{statusCode:400})
   }
   assert.equal(writes.length,1)
+})
+
+test('reply indicators retain unanswered texts after failed sends and clear after same-second accepted replies', () => {
+  const inbound = {direction:'inbound',body:'Hello',date:'2026-12-22T12:00:00Z',status:'received'}
+  const failed = {direction:'outbound',body:'Reply',date:'2026-12-22T12:00:01Z',status:'failed'}
+  const sent = {...failed,date:inbound.date,status:'sent'}
+  assert.equal(latestSmsActivity([inbound,failed]),inbound)
+  assert.equal(pendingInboundSms([inbound,failed]),inbound)
+  for (const items of [[inbound,sent],[sent,inbound]]) {
+    assert.equal(latestSmsActivity(items),sent)
+    assert.equal(pendingInboundSms(items),null)
+  }
 })
 
 test('KIN text history only reads the exact linked recipient and facility', async t => {
