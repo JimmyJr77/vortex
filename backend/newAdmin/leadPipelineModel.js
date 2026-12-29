@@ -170,7 +170,7 @@ export function buildLeadPipeline(data) {
       lastActiveOn:coverage.lastActiveOn,daysSinceActive:distance(coverage.lastActiveOn,today),
       firstActiveOn:coverage.firstActiveOn,activeDays:coverage.activeDays,convertedOn:coverage.convertedOn,
       ownerId,ownerName:owners.get(ownerId) || null,nextAction,dueOn,lostReason,preference:preferences.get(emailKey(email)) || 'unknown',
-      needsReply,review}
+      needsReply,review,identityReview:!!(group.review || key.startsWith('signup:'))}
     row.version=createHash('sha256').update(JSON.stringify([row,actions.at(-1)?.id,leads.map(r=>r.updated_at),trial?.status,mail.at(-1)?.id,kin])).digest('hex').slice(0,24)
     const ages=unique(members.filter(m=>m.dob && ageOn(m.dob,today)<18).map(m=>ageOn(m.dob,firstContactOn)).concat(
       leads.flatMap(r=>[...(r.child_ages||[]),r.athlete_age]))).filter(age=>age>=0 && age<=120)

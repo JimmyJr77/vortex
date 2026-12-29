@@ -40,6 +40,8 @@ export interface PipelineRow {
   preference: 'opted_in' | 'opted_out' | 'unknown' | 'suppressed'
   needsReply: boolean
   review: boolean
+  identityReview?: boolean
+  smsPreference?: 'opted_in' | 'opted_out' | 'carrier_blocked' | 'unknown'
   version: string
 }
 export interface PipelineDetail extends PipelineRow {

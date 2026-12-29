@@ -86,7 +86,7 @@ export interface SalesBoard extends PipelineActionOptions {
   smsConnected: boolean
 }
 
-export const cardPath = (card: SalesCard) => salesPath + '/cards/' + encodeURIComponent(card.row.key)
+export const cardPath = (card: Pick<SalesCard, 'row'>) => salesPath + '/cards/' + encodeURIComponent(card.row.key)
 export const jsonBody = (method: 'PATCH' | 'POST' | 'PUT', body: unknown) => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 })

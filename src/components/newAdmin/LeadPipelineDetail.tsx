@@ -9,6 +9,8 @@ import CRMCommunication, { CRMFollowUpDialog } from './CRMCommunication'
 import ConvertLead from './ConvertLead'
 import TrialLead from './TrialLead'
 import LeadTrialBooking from './LeadTrialBooking'
+import LeadSalesTexts from './LeadSalesTexts'
+import { salesPath } from './leadSalesTypes'
 import { ActionForm, ActionMenu, ActionTrigger, canReviewFollowUp, type LeadAction, type SelectAction } from './LeadPipelineActions'
 import { archivedFamily, contactTarget, elapsedDays, pipelineDate, pipelinePath, recruitmentClosed, type PipelineActionOptions, type PipelineDetail, type PipelineProps, type PipelineRow } from './leadPipelineTypes'
 import { lazyWithRetry } from '../../utils/chunkLoadRecovery'
@@ -108,10 +110,19 @@ export function PipelineDialog(props: DialogProps) {
   const detail = useRead<PipelineDetail>(!loadedHistory && ['history', 'inquiry', 'trial', 'invite'].includes(action) ? path : null, retry)
   const history = useRead<LifecycleHistory>(crm && action === 'lifecycle' ? crm : null, revision + retry)
   const reload = () => setRetry(n => n + 1)
+  const smsConnection = useRead<{connected: boolean}>(action === 'texts' && canMail ? salesPath + '/text-connection' : null, revision + retry)
   const unavailable = () => <Dialog title={row.name} onClose={onClose}><Empty>This action is unavailable. Refresh the family and try again.</Empty></Dialog>
   const body = loadedHistory ?? detail.data
   const lead = changedLead ?? body?.lead
   if (action === 'menu') return <ActionMenu row={row} access={access} today={options.today} onSelect={onSelect} onClose={onClose} />
+  if (action === 'texts' && canMail) {
+    if (!smsConnection.data) return <Dialog title={'Conversations · ' + row.name} onClose={onClose}>
+      <ErrorNotice message={smsConnection.error} onRetry={reload} />
+      {smsConnection.loading && <Loading label="Loading texting connection…" />}
+    </Dialog>
+    return <LeadSalesTexts card={{row, title:row.name}} connected={smsConnection.data.connected}
+      mayText={!!row.phone && !(row.identityReview ?? row.review)} close={onClose} onChanged={onRefresh} />
+  }
   if (action === 'lifecycle' && target) return <Dialog title={'Trials & enrollment · ' + row.name} onClose={onClose}>
     <ErrorNotice message={history.error} onRetry={reload} />
     {history.loading && <Loading />}
@@ -151,7 +162,7 @@ export function PipelineDialog(props: DialogProps) {
       <LeadHistory data={body} access={access} onSelect={onSelect} />
     </>}
   </Dialog>
-  if (!canEdit || action === 'member' || action === 'family' || action === 'email' || action === 'lifecycle' || action === 'preferences') {
+  if (!canEdit || action === 'member' || action === 'family' || action === 'email' || action === 'lifecycle' || action === 'preferences' || action === 'texts') {
     return unavailable()
   }
   return <ActionForm row={row} options={options} action={action} onClose={onClose} onSaved={onSaved}
