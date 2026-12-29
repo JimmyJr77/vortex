@@ -38,7 +38,7 @@ test('Saturday has only two gymnastics blocks, with A4 Elite separate from Team'
 })
 
 test('Mommy & Me uses Saturday morning, protecting capacity and duplicate enrollments',()=>{
-  const rows=placements([1,2,3,4,4,5].map((member,i)=>({id:i+1,member,form:11,status:'confirmed'})))
+  const rows=placements([1,2,3,4,4,5].map((member,i)=>({id:i+1,member,form:11,day:6,start:'09:30',end:'10:30',status:'confirmed'})))
   assert.deepEqual(rows.slice(0,4).map(r=>key(r.target)),Array(4).fill('11/6/09:30/10:30'))
   assert.match(rows[4].reason,/already/)
   assert.match(rows[5].reason,/capacity/)
@@ -47,7 +47,7 @@ test('Mommy & Me uses Saturday morning, protecting capacity and duplicate enroll
 test('Fit & Flip follows age at transition, preserving each weekday, with concurrent trials',()=>{
   for (const [min,max,form] of [[7,9,'twisters'],[10,12,30],[13,15,31]]) {
     for(const day of [2,3,4,5]) for(const age of [min,max]) {
-      const slot=matchJanuary({day,form:30,age})
+      const slot=matchJanuary({day,form:30,age,start:'19:00',end:'20:30'})
       assert.equal(key(slot),[form,day,'19:00','20:30'].join('/'))
       const row={ageMin:min,ageMax:max,programName:'Fit & Flip',className:slot.title}
       assert.ok(matchesFreeTrialClass(row,'fit-flip',age))
@@ -55,7 +55,19 @@ test('Fit & Flip follows age at transition, preserving each weekday, with concur
       assert.ok(!matchesFreeTrialClass(row,'fit-flip',max+1))
     }
   }
-  for(const age of [6,16,21,null]) assert.ok(!matchJanuary({form:30,day:3,age}))
+  for(const age of [6,16,21,null]) assert.ok(!matchJanuary({form:30,day:3,age,start:'19:00',end:'20:30'}))
+})
+
+test('a different day or time needs review even for Dirt Devils and age-matched Fit & Flip', () => {
+  const rows = placements([
+    { id:1, member:1, form:11, day:2, start:'17:30', end:'18:30' },
+    { id:2, member:2, form:11, day:5, start:'17:30', end:'18:30' },
+    { id:3, member:3, form:30, day:3, start:'18:00', end:'19:30', age:10 },
+  ])
+  for (const row of rows) {
+    assert.equal(row.target,null)
+    assert.match(row.reason,/No exact match/)
+  }
 })
 
 test('staff placement report never crosses facilities',async()=>{

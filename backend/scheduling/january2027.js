@@ -33,10 +33,9 @@ export const key = slot => [slot.form, slot.day, slot.start, slot.end].join('/')
 const byTime = new Map(schedule.map(slot => [key(slot), slot]))
 
 export function matchJanuary(row) {
-  if (row.form === 11) return schedule.find(s => s.form === 11 && s.day === 6)
   if (row.form === 30 || row.form === 31) {
     const band = classes.find(c => c.min && row.age >= c.min && row.age <= c.max)
-    return band && schedule.find(s => s.form === band.form && s.day === row.day)
+    return band && byTime.get(key({ ...row, form: band.form }))
   }
   return byTime.get(key(row))
 }
@@ -52,7 +51,7 @@ export function placements(enrollments) {
     let reason
     if (!target) {
       if (row.form === 30 || row.form === 31) reason = row.age == null ? 'Missing date of birth'
-        : row.age < 7 || row.age > 15 ? 'Age ' + row.age + ' outside ages 7–15' : 'Day unavailable'
+        : row.age < 7 || row.age > 15 ? 'Age ' + row.age + ' outside ages 7–15' : 'No exact match for day and time'
       else reason = 'No exact match for level, day and time'
     } else {
       const slot = key(target)
