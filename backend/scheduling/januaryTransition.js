@@ -24,7 +24,43 @@ async function readPlan(db, state) {
 export async function januaryReview(db, facility) {
   if (Number(facility) !== facilityId) return null
   const state = await planState(db)
-  return state ? readPlan(db,state) : null
+  if (!state) return null
+  const review = await readPlan(db,state)
+  if (!state.applied_at) return review
+  // Do not include contact details, payment data or the swap's athlete snapshot.
+  // Use the actual attendance date, even when the original date is in the past.
+  const slotIds = review.schedule.map(s => s.slot)
+  const formIds = [...new Set([...forms, ...review.schedule.map(s => s.form)])]
+  const visits = await db.query(`SELECT d.id::int, m.id::int AS member,
+      coalesce(nullif(trim(concat_ws(' ',m.first_name,m.last_name)),''),
+        nullif(trim(concat_ws(' ',d.first_name,d.last_name)),''),'Unnamed athlete') AS name,
+      coalesce(sw.target_date,d.class_date)::text AS date,
+      d.benefit_type='free_trial' AS trial, sw.id IS NOT NULL AS swapped,
+      NOT coalesce(t.id=ANY($3::bigint[]),false) AS exception,
+      p.display_name AS title, p.programs_id=9 AS fit,
+      to_char(t.start_time,'HH24:MI') AS start, to_char(t.end_time,'HH24:MI') AS "end"
+    FROM drop_in_registration d
+    JOIN scheduling_form f ON f.id=d.form_id
+    JOIN program original ON original.id=f.program_id AND original.facility_id=$1
+    LEFT JOIN member m ON m.id=d.member_id AND m.facility_id=$1
+    LEFT JOIN scheduling_class_swap sw ON sw.facility_id=$1 AND sw.source_type='drop_in'
+      AND sw.source_id=d.id AND sw.source_date=d.class_date AND sw.source_form_id=d.form_id
+      AND sw.source_slot_group_id=d.slot_group_id
+    JOIN scheduling_form dest ON dest.id=coalesce(sw.target_form_id,d.form_id)
+    JOIN program p ON p.id=dest.program_id AND p.facility_id=$1
+    LEFT JOIN LATERAL (
+      SELECT ts.id,ts.start_time,ts.end_time FROM scheduling_time_slot ts
+      WHERE ts.slot_group_id=coalesce(sw.target_slot_group_id,d.slot_group_id)
+        AND ts.form_id=dest.id AND ts.is_active
+        AND (sw.id IS NULL OR ts.id=sw.target_time_slot_id)
+        AND (ts.specific_date=coalesce(sw.target_date,d.class_date)
+          OR (ts.schedule_mode='day' AND ts.day_of_week=extract(dow FROM coalesce(sw.target_date,d.class_date))))
+      ORDER BY ts.start_time,ts.id LIMIT 1
+    ) t ON true
+    WHERE d.status='confirmed' AND d.form_id=ANY($2::bigint[])
+      AND coalesce(sw.target_date,d.class_date)>=(now() AT TIME ZONE 'America/New_York')::date
+    ORDER BY coalesce(sw.target_date,d.class_date),t.start_time,d.id`,[facilityId,formIds,slotIds])
+  return { ...review, appliedAt:state.applied_at, oneTime:visits.rows }
 }
 
 async function lockSchedule(db) {

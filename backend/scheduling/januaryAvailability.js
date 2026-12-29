@@ -4,7 +4,7 @@ import { effectiveDate, forms, key, matchJanuary, readJanuaryRoster, schedule } 
 // These are the January bands, including the new Fit & Flip classes. The
 // gymnastics levels use the Bowie catalog minimums and have no upper limit.
 const ageRanges = new Map([
-  [11,[2,3]], [38,[4,5]], [9,[6]], [22,[6]], [29,[6]],
+  [11,[2,3]], [38,[4,5]], [9,[6]], [22,[6]], [14,[6]], [29,[6]],
   ['twisters',[7,9]], [30,[10,12]], [31,[13,15]],
 ])
 
@@ -27,16 +27,19 @@ export function blockedReason(row, slot, occupied, overrideAge = false) {
   return overrideAge === true ? null : ageRestriction(row,slot)
 }
 
+// Concurrent sections have the same class and clock time but independent seats.
+const sectionKey = slot => slot.section ? key(slot) + '/' + slot.group : key(slot)
+
 // A recurring seat must be available on every date, including the busiest
 // already-booked trial/drop-in date. Different dates do not stack.
 export function availability(slots, recurring, visits, swaps = new Map()) {
   return slots.map(slot => {
-    const code = key(slot)
-    const weekly = recurring.filter(r => r.target && key(r.target) === code &&
+    const code = sectionKey(slot)
+    const weekly = recurring.filter(r => r.target && sectionKey(r.target) === code &&
       ['confirmed','pending_setup'].includes(r.status)).length
     const dates = new Map()
     for (const visit of visits) {
-      if (visit.target && key(visit.target) === code) dates.set(visit.date,(dates.get(visit.date) ?? 0)+1)
+      if (visit.target && sectionKey(visit.target) === code) dates.set(visit.date,(dates.get(visit.date) ?? 0)+1)
     }
     for (const [change,delta] of swaps) {
       const [group,date] = change.split(':')
@@ -129,7 +132,12 @@ export async function activeJanuary(db,facility,state) {
       AND f.is_active AND f.deleted_at IS NULL AND g.is_active AND t.is_active
       AND t.schedule_mode='day' AND t.day_of_week IS NOT NULL
       AND least(g.active_end,t.active_end,f.end_date,o.end_date) IS NULL
-    ORDER BY f.id,t.day_of_week,t.start_time`,[state.history.slots.map(s=>s.slot),facility])).rows
+    ORDER BY f.id,t.day_of_week,t.start_time,t.id`,[state.history.slots.map(s=>s.slot),facility])).rows
+  const sections = new Map(state.history.slots.filter(s=>s.section).map(s=>[s.slot,s]))
+  for (const slot of slots) {
+    const info = sections.get(slot.slot)
+    if (info) Object.assign(slot, { section:info.section, sectionLimit:info.sectionLimit })
+  }
   const byGroup = new Map(slots.map(s=>[s.group,s]))
   const open = state.assignments.filter(row=>row.hold)
   const current = (await db.query(`SELECT s.id::int,s.member_id::int AS member,m.family_id::int AS family,
@@ -151,4 +159,50 @@ export async function activeJanuary(db,facility,state) {
   const today = (await db.query("SELECT (now() AT TIME ZONE 'America/New_York')::date::text AS date")).rows[0].date
   const swaps = await classSwapCapacityDeltas(db,{facilityId:facility,groupIds:[...byGroup.keys()],startDate:today})
   return reviewRows(waiting,availability(slots,current,visits,swaps),[...current,...visits])
+}
+
+// Families choose one weekly time. Route that choice to the first section
+// with a seat, including reservations on the busiest date. Leave a single
+// full choice for the normal waitlist if every section has filled.
+export async function selectJanuarySections(db, formId, options) {
+  if (![11,38].includes(formId)) return options
+  const times = new Map()
+  for (const item of options) {
+    if (item.scheduleMode !== 'day' || item.datesTbd) continue
+    const label = [item.offeringId,item.scheduleLabel].join('/')
+    if (!times.has(label)) times.set(label,[])
+    times.get(label).push(item)
+  }
+  const parallel = [...times.values()].filter(items => items.length > 1)
+  if (!parallel.length) return options
+  const groups = parallel.flat().map(s=>s.slotGroupId)
+  // The section setup is local to Bowie. Other databases use the normal catalog.
+  if (!(await db.query("SELECT to_regclass('public.bowie_january_sections') AS installed")).rows[0]?.installed) return options
+  const configured = (await db.query(`SELECT b.group_id::int AS "group", b.section_no AS section,
+      b.root_id::int AS root, g.max_participants AS capacity
+    FROM public.bowie_january_sections b JOIN scheduling_slot_group g ON g.id=b.group_id
+    WHERE b.group_id=ANY($1::bigint[]) AND b.opened_at IS NOT NULL AND g.form_id=$2`,[groups,formId])).rows
+  if (!configured.length) return options
+  const byId = new Map(configured.map(c=>[c.group,c]))
+  const occupied = (await db.query(`SELECT slot_group_id::int AS gid,status FROM scheduling_signup
+    WHERE slot_group_id=ANY($1::bigint[]) AND archived_at IS NULL AND orphaned_at IS NULL
+      AND (cancel_effective_date IS NULL OR cancel_effective_date>(now() AT TIME ZONE 'America/New_York')::date)
+      AND (status='confirmed' OR (status='pending_setup' AND reserved_until>now()))`,[groups])).rows
+  const visits = (await db.query(`SELECT slot_group_id::int AS gid, class_date::text AS date FROM drop_in_registration
+    WHERE slot_group_id=ANY($1::bigint[]) AND class_date>=(now() AT TIME ZONE 'America/New_York')::date
+      AND (status='confirmed' OR (status IN ('account_required','payment_pending') AND (expires_at IS NULL OR expires_at>now())))`,[groups])).rows
+  for (const row of [...occupied,...visits]) row.target=byId.get(row.gid)
+  const swaps = await classSwapCapacityDeltas(db,{facilityId:1,groupIds:groups,
+    startDate:new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York'}).format(new Date())})
+  const seats = availability(configured,occupied,visits,swaps)
+  const remaining = new Map(seats.map(s=>[s.group,s.remaining]))
+  const omit = new Set()
+  for (const items of parallel) {
+    const sections = configured.filter(c=>items.some(i=>i.slotGroupId===c.group))
+      .sort((a,b)=>a.section-b.section)
+    if (sections.length!==items.length || sections.some(c=>!remaining.has(c.group) || c.root!==sections[0].root)) continue
+    const chosen = sections.find(c=>remaining.get(c.group)>0) ?? sections[0]
+    for (const s of sections) if (s!==chosen) omit.add(s.group)
+  }
+  return options.filter(item=>!omit.has(item.slotGroupId))
 }
