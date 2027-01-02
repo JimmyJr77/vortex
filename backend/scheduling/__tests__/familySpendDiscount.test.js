@@ -186,6 +186,7 @@ test('persisted 50% rule reduces spend before the later family tier is selected'
   const result = computeOrderDiscounts({
     lines,
     rules: [familySpendRule, halfTimeRule],
+    now: Date.parse('2026-12-15T12:00:00.000Z'),
     promoCodes: [],
     caps: {},
   })
