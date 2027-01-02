@@ -147,6 +147,22 @@ export async function buildAdminClassRegistrationSummaries(pool) {
         ${activeProgramClause}
         AND sg.is_active = TRUE
         AND (ts.id IS NULL OR ts.is_active = TRUE)
+        -- Preserve the actual visit in the trial roster, but omit its closed, single-date placeholder.
+        AND NOT (
+          sg.schedule_mode = 'date' AND sg.max_participants = 0
+          AND ts.schedule_mode = 'date' AND ts.max_participants = 0
+          AND ts.exclude_from_drop_ins IS TRUE AND ts.allow_free_trials IS FALSE
+          AND (
+            SELECT bool_and(d.benefit_type = 'free_trial')
+            FROM drop_in_registration d
+            WHERE d.slot_group_id = sg.id AND d.class_date = ts.specific_date
+          ) IS TRUE
+          AND NOT EXISTS (
+            SELECT 1 FROM scheduling_signup s
+            WHERE s.slot_group_id = sg.id AND s.orphaned_at IS NULL AND s.archived_at IS NULL
+              AND s.status IN ('confirmed', 'waitlisted', 'paused')
+          )
+        )
       ORDER BY sport_name NULLS LAST, program_name, class_name, offering_label, ts.day_of_week, ts.start_time
     `,
   )

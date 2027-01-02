@@ -73,9 +73,38 @@ test('monthly enrollment schedules exclude inactive catalog entries and preserve
     await enroll('paused')
     await enroll('confirmed', true)
 
+    const dated = async (name, capacity = 0) => {
+      const entry = await addClass(name, { withSlot: false })
+      await db.query(`UPDATE scheduling_slot_group SET schedule_mode='date',max_participants=$2 WHERE id=$1`,
+        [entry.groupId, capacity])
+      const { id } = await one(`INSERT INTO scheduling_time_slot
+        (form_id,slot_group_id,schedule_mode,specific_date,start_time,end_time,max_participants,is_active,exclude_from_drop_ins,allow_free_trials)
+        VALUES($1,$2,'date','2027-01-08','18:00','19:30',$3,TRUE,TRUE,FALSE) RETURNING id`,
+      [entry.formId, entry.groupId, capacity])
+      return { ...entry, slotId: Number(id) }
+    }
+    const visit = (entry, kind = 'free_trial') => db.query(`INSERT INTO drop_in_registration
+      (form_id,slot_group_id,class_date,first_name,last_name,email,benefit_type,status)
+      VALUES($1,$2,'2027-01-08','Trial','Fixture',$3,$4,'confirmed')`,
+    [entry.formId, entry.groupId, `${entry.groupId}-${kind}-${suffix}@example.test`, kind])
+    const trialOnly = await dated('Trial-only exception')
+    const openClass = await dated('Dated class with capacity', 10)
+    const mixed = await dated('Mixed visits')
+    const enrolled = await dated('Class with a signup')
+    const empty = await dated('Empty date')
+    for (const entry of [active, trialOnly, openClass, mixed, enrolled]) await visit(entry)
+    await visit(mixed, 'paid')
+    await db.query(`INSERT INTO scheduling_signup
+      (form_id,slot_group_id,time_slot_id,first_name,last_name,email,status,enrollment_start_date)
+      VALUES($1,$2,$3,'Active','Fixture',$4,'confirmed','2027-01-08')`,
+    [enrolled.formId, enrolled.groupId, enrolled.slotId, `enrolled-${suffix}@example.test`])
+
     const result = await buildAdminClassRegistrationSummaries(db)
     const fixtureRows = result.rows.filter(row => fixtureFormIds.includes(row.formId))
-    assert.deepEqual(fixtureRows.map(row => row.formId).sort((a, b) => a - b), [active.formId, groupOnly.formId].sort((a, b) => a - b))
+    const expected = [active, groupOnly, openClass, mixed, enrolled, empty]
+    assert.deepEqual(fixtureRows.map(row => row.formId).sort((a, b) => a - b), expected.map(entry => entry.formId).sort((a, b) => a - b))
+    assert.ok(!fixtureRows.some(row => row.formId === trialOnly.formId))
+    assert.equal((await one('SELECT status FROM drop_in_registration WHERE slot_group_id=$1', [trialOnly.groupId])).status, 'confirmed')
     assert.ok(excluded.every(klass => !fixtureRows.some(row => row.formId === klass.formId)))
     assert.ok(!fixtureRows.some(row => row.timeSlotId === inactiveSibling), 'inactive sibling times must not leak alongside active times')
     const visible = fixtureRows.find(row => row.formId === active.formId)
