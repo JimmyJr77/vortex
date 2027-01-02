@@ -83,6 +83,7 @@ import { refreshMemberProfileComplete } from './members/createMemberStub.js'
 import { isAdultInTimeZone, isValidCalendarDate } from './members/dateOnlyAge.js'
 import { registerDevMemberRoutes } from './members/devMemberRoutes.js'
 import { DEV_TEST_FLAG } from './members/seedDevTestMembers.js'
+import { registerMemberClassSwitch } from './scheduling/memberClassSwitch.js'
 import { getMemberArchivePreflight, setMemberArchived } from './members/memberArchive.js'
 import { deleteArchivedMember } from './members/memberDeletion.js'
 import { deleteArchivedFamily } from './members/familyDeletion.js'
@@ -8333,6 +8334,8 @@ app.post('/api/members/family/:id/mark-for-removal', authenticateMember, async (
     })
   }
 })
+
+registerMemberClassSwitch(app, pool, authenticateMember)
 
 // Get family enrollments
 app.get('/api/members/enrollments', authenticateMember, async (req, res) => {
