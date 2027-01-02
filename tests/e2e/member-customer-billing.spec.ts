@@ -389,6 +389,10 @@ test.describe('Member family billing', () => {
     await expect.poll(() => captured.transactionRequests).toBeGreaterThan(initialTransactionRequests)
 
     await page.getByRole('button', { name: 'New Enrollment', exact: true }).click()
+    const options = page.getByRole('navigation', { name: 'Class options' })
+    await expect(options.getByRole('button', { name: 'Additional Sign-ups' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByText('No classes are listed at this time.')).toBeVisible()
+    await options.getByRole('button', { name: 'Current Classes' }).click()
     await expect(page.getByRole('heading', { name: 'Enrollments', exact: true })).toBeVisible()
   })
 

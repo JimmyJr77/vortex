@@ -2,6 +2,7 @@ import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calendar, CheckCircle2, Loader2, UserMinus, X, Zap } from 'lucide-react'
 import { enrollmentClassHeading, enrichEnrollmentsFromClassesOffered, memberEnrollmentCancelHeading } from '../../utils/enrollmentDisplayLine'
+import { getEasternDateString } from '../../utils/dateUtils'
 import { memberCancelEnrollment, type MemberEnrollmentCancelResult } from '../../utils/schedulingApi'
 import type { PublicProgramOffered } from '../../utils/publicClassesApi'
 
@@ -556,13 +557,19 @@ export default function MemberEnrollmentsPanel({
     return () => window.clearTimeout(timer)
   }, [showCancellationToast])
 
-  const displayEnrollments = useMemo(
-    () => enrichEnrollmentsFromClassesOffered(
-      enrollments.filter((row) => row.status.toLowerCase() !== 'pending_setup'),
-      classesOffered,
-    ),
-    [enrollments, classesOffered],
-  )
+  const [includePast, setIncludePast] = useState(false)
+  const today = getEasternDateString()
+  const { displayEnrollments, hasPast } = useMemo(() => {
+    const visible = enrollments.filter(row => row.status.toLowerCase() !== 'pending_setup')
+    const current = visible.filter(row => !['cancelled', 'completed'].includes(row.status.toLowerCase())
+      && (!row.cancel_effective_date || row.cancel_effective_date > today)
+      && (row.attendance_date ?? row.attendanceDate ?? row.offering_end_date ?? today) >= today)
+    return {
+      displayEnrollments: enrichEnrollmentsFromClassesOffered(
+        readOnly || embedded || includePast ? visible : current, classesOffered),
+      hasPast: visible.length > current.length,
+    }
+  }, [enrollments, classesOffered, readOnly, embedded, includePast, today])
   const manageableMemberIdSet = useMemo(
     () => new Set(manageableMemberIds.map(Number).filter(Number.isSafeInteger)),
     [manageableMemberIds],
@@ -629,8 +636,12 @@ export default function MemberEnrollmentsPanel({
             Enrollments
           </h2>
           <p className="text-gray-600 text-sm mt-1">
-            Current and past monthly, temporary, one-time, and drop-in class registrations for your family.
+            Your family’s class registrations, waitlist spots and drop-in visits.
           </p>
+          {!readOnly && hasPast && <label className="mt-2 flex items-center gap-2 text-sm font-medium">
+            <input type="checkbox" checked={includePast} onChange={e => setIncludePast(e.target.checked)} />
+            Show past registrations
+          </label>}
         </div>
         {displayEnrollments.length > 0 && !hideViewToggle && (
           <div className="portal-section-tabs inline-flex rounded-lg border border-gray-300 overflow-hidden bg-white">
@@ -686,7 +697,7 @@ export default function MemberEnrollmentsPanel({
         ) : displayEnrollments.length === 0 ? (
           <p className="text-gray-600 flex items-center gap-2 py-4">
             <Calendar className="w-4 h-4 shrink-0" />
-            No enrollments yet. Sign up for a class from the schedule below.
+            {hasPast ? 'No current enrollments.' : 'No enrollments yet.'}{!readOnly && ' Choose Additional Sign-ups to browse classes.'}
           </p>
         ) : embedded ? (
           <EnrollmentTable

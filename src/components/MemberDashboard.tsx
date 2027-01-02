@@ -17,6 +17,7 @@ import { confirmEnrollmentCheckoutSession, clearPendingEnrollmentId, readPending
 import { trackEvent } from '../utils/analyticsClient'
 import { pushGtmEvent, getGaClientId, getGaSessionId } from '../utils/googleAnalytics'
 import { getActiveConsent } from '../utils/consent'
+import MemberClassSwitch, { ClassNavigation, type ClassView } from './member/MemberClassSwitch'
 import MemberClassesOfferedEnroll, { type EnrollableMember } from './member/MemberClassesOfferedEnroll'
 import EventAttachedSignup from './EventAttachedSignup'
 import { MemberTrainingTab, MemberProgressTab, MemberMessagesTab } from './MemberTraining'
@@ -345,7 +346,16 @@ export default function MemberDashboard({
   const [, setExpandedFamilyMemberId] = useState<string | null>(null)
   const [editingMemberId, setEditingMemberId] = useState<number | null>(null)
   
-  // Classes tab state
+  // Enrollment invitations and payment returns go straight back to the right panel.
+  const [classView, setClassView] = useState<ClassView>(() => {
+    const params = new URLSearchParams(window.location.search)
+    return ['browse', 'checkout', 'review', 'cancelled'].includes(params.get('enrollment') ?? '')
+      || params.get('billing')?.startsWith('membership-') ? 'signup' : 'current'
+  })
+  const [switchMessage, setSwitchMessage] = useState('')
+  const manageableMemberIds = members.filter(m => m.canEditProfile === true || m.id === Number(profileData?.id)
+    || profileData?.householdAccess?.isPayer === true).map(m => m.id)
+
   const [enrollments, setEnrollments] = useState<MemberEnrollmentRow[]>([])
   const [enrollmentsLoading, setEnrollmentsLoading] = useState(false)
   const [classesOffered, setClassesOffered] = useState<PublicProgramOffered[]>([])
@@ -2560,8 +2570,18 @@ export default function MemberDashboard({
                 transition={{ duration: 0.3 }}
                 className="flex flex-col gap-6"
               >
-                <div className="order-last">
-                <MemberEnrollmentsPanel
+                <ClassNavigation view={classView} onChange={view => { setSwitchMessage(''); setClassView(view) }} />
+                {switchMessage && <p role="status" className="rounded-lg bg-emerald-50 p-4 text-sm font-semibold text-emerald-900">{switchMessage}</p>}
+                {classView === 'switch' && (enrollmentsLoading || !token ? <p role="status">Loading enrollments…</p> :
+                  <MemberClassSwitch enrollments={enrollments} manageableMemberIds={manageableMemberIds} token={token}
+                    onChanged={message => {
+                      setSwitchMessage(message)
+                      setClassView('current')
+                      void fetchEnrollments(true)
+                      void loadClassesOffered()
+                    }} />
+                )}
+                {classView === 'current' && <MemberEnrollmentsPanel
                   enrollments={enrollments}
                   loading={enrollmentsLoading}
                   currentMemberId={profileData?.id != null ? Number(profileData.id) : undefined}
@@ -2591,12 +2611,9 @@ export default function MemberDashboard({
                     classesRemaining: p.classesRemaining,
                     classCountPurchased: p.classCountPurchased,
                   }))}
-                />
-
-                </div>
-                {/* Classes Offered */}
-                <div className="portal-panel bg-white p-4 md:p-6 rounded-lg shadow-lg border border-gray-200">
-                  {classesOfferedLoading && (
+                />}
+                {classView === 'signup' && <div className="portal-panel bg-white p-4 md:p-6 rounded-lg shadow-lg border border-gray-200">
+                  {(classesOfferedLoading || enrollmentsLoading || enrollmentConfirming) && (
                     <div className="text-center py-12 text-gray-600">Loading classes…</div>
                   )}
                   {classesOfferedError && (
@@ -2631,7 +2648,7 @@ export default function MemberDashboard({
                       Class enrollment is managed by your household payer. Ask the payer to sign in to add or purchase an enrollment.
                     </div>
                   )}
-                </div>
+                </div>}
               </motion.div>
             )}
 
@@ -3079,7 +3096,7 @@ export default function MemberDashboard({
                   onManagePayment={handleManagePayment}
                   onSetAnnualMembershipAutoRenewal={handleAnnualMembershipAutoRenewal}
                   onRefresh={() => void fetchBillingStatements(true)}
-                  onEnroll={() => setActiveTab('classes')}
+                  onEnroll={() => { setClassView('signup'); setActiveTab('classes') }}
                   onLoadMoreTransactions={() => void fetchCustomerTransactions(true)}
                   transactionsLoading={customerTransactionsLoading}
                   transactionsLoadingMore={customerTransactionsLoadingMore}

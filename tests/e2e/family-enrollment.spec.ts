@@ -442,3 +442,69 @@ for (const action of ['close', 'keep', 'expired', 'changed', 'same-key'] as cons
     if (dialogs.length) expect(dialogs[0]).toContain('$85.00 annual membership')
   })
 }
+
+for (const unassigned of [false, true]) test(`member classes navigation and ${unassigned ? 'unassigned placement on mobile' : 'weekly switch'}`, async ({page}) => {
+  const captured = await setupMemberEntry(page)
+  if (unassigned) await page.setViewportSize({width:375,height:812})
+  const from = { member:101,form:3,group:4,slot:unassigned ? null : 5,day:unassigned ? null : 1,
+    start:unassigned ? null : '16:00',end:unassigned ? null : '17:00' }
+  const to = { group:7,slot:8,day:4,start:'15:00',end:'16:00',remaining:2 }
+  let moved = false
+  let attempts = 0
+  await page.route('**/api/members/enrollments', route => route.fulfill({json:{success:true,enrollments:[
+    {id:42,member_id:101,member_first_name:'Parent',member_last_name:'Example',class_name:'Test Class',
+      source:'scheduling',form_id:3,status:'confirmed',billing_type:'recurring',slot_group_id:moved?7:4,
+      time_slot_id:moved?8:from.slot,slot_label:moved?'Thursday afternoon':unassigned?'TBD':'Monday afternoon'},
+    {id:43,member_id:101,member_first_name:'Parent',member_last_name:'Example',class_name:'Trial',
+      status:'confirmed',source:'drop_in',slot_label:'Saturday'},
+  ]}}))
+  await page.route('**/api/members/enrollments/42/switch', route => {
+    expect(route.request().headers().authorization).toBe('Bearer member-session')
+    if (route.request().method()==='GET') return json(route,{from,choices:[to]})
+    expect(route.request().postDataJSON()).toEqual({from,to})
+    if (++attempts===1 && !unassigned) return route.fulfill({status:409,json:{success:false,message:'Time changed.'}})
+    moved=true
+    return json(route,{signupId:42,to})
+  })
+  await page.goto('/')
+  await page.getByRole('button',{name:'Necessary only',exact:true}).click()
+  await page.evaluate(member=>{
+    localStorage.setItem('vortex_member_token','member-session')
+    localStorage.setItem('vortex_member',JSON.stringify(member))
+  },portalMember)
+  await page.goto(unassigned ? '/?enrollment=browse' : '/?login=1')
+  const nav=page.getByRole('navigation',{name:'Class options'})
+  if (!unassigned) {
+    await page.getByRole('navigation',{name:'Member navigation'}).getByRole('button',{name:'Classes',exact:true}).click()
+    await expect(nav.getByRole('button',{name:'Current Classes'})).toHaveAttribute('aria-pressed','true')
+    await nav.getByRole('button',{name:'Additional Sign-ups'}).click()
+  }
+  await expect(nav.getByRole('button',{name:'Additional Sign-ups'})).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByLabel('Enroll athlete',{exact:true})).toBeVisible()
+  await nav.getByRole('button',{name:'Current Classes'}).click()
+  await expect(page.getByRole('heading',{name:'Enrollments',exact:true})).toBeVisible()
+  await expect(page.getByLabel('Enroll athlete',{exact:true})).toHaveCount(0)
+  await nav.getByRole('button',{name:'Switch Classes'}).click()
+  await expect(page.getByLabel('Athlete and enrollment').locator('option')).toHaveCount(1)
+  const option=page.getByRole('radio',{name:/Thursday/})
+  await expect(option).toBeVisible()
+  if (unassigned) await expect(page.getByText(/No time assigned/)).toBeVisible()
+  await option.check()
+  await page.getByRole('button',{name:'Cancel',exact:true}).click()
+  expect(attempts).toBe(0)
+  await option.check()
+  await expect.poll(() => nav.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const confirm=page.getByRole('button',{name:unassigned?'Confirm time':'Confirm switch'})
+  await confirm.click()
+  if (!unassigned) {
+    await expect(page.getByRole('alert')).toContainText('Time changed.')
+    await page.getByRole('button',{name:'Refresh times'}).click()
+    await expect(option).not.toBeChecked()
+    await option.check()
+    await confirm.click()
+  }
+  await expect(nav.getByRole('button',{name:'Current Classes'})).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByText(/now attends Test Class on Thursday/)).toBeVisible()
+  await expect(page.getByText('Thursday afternoon',{exact:true})).toBeVisible()
+  expect(captured.batches).toHaveLength(0)
+})
